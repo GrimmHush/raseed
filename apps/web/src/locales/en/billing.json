@@ -42,8 +42,7 @@
     "projectsUnlimited": "{{used}} (no limit)",
     "seats": "Seats per project",
     "seatUsage_one": "{{used}} of {{total}} seat used",
-    "seatUsage_other": "{{used}} of {{total}} seats used",
-    "nextPayment": "Next payment on"
+    "seatUsage_other": "{{used}} of {{total}} seats used"
   },
   "plans": {
     "BASIC": "Basic",
@@ -171,9 +170,8 @@
     "title": "Cancel subscription",
     "warning": "Your plan ends on {{date}}. You keep full access until then; after that the app becomes read-only. Unused time is not refunded, except in a dispute or, on an annual plan, if you reject a change to our terms. You can pay again at any time to reactivate.",
     "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it. You can pay again at any time to reactivate.",
-    "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",
-    "scheduled": "Cancels on {{date}}; full access until then",
+    "scheduled": "Your subscription ends on {{date}} and does not renew. You keep full access until then.",
     "undo": "Undo cancellation",
     "reasonLegend": "Why are you cancelling? (optional)",
     "reasons": {
@@ -186,7 +184,8 @@
     },
     "noReason": "Prefer not to say",
     "noteLabel": "Anything else you want to tell us? (optional)",
-    "noteHint": "Up to {{max}} characters. Please do not include personal details, such as names or phone numbers: this note is kept with the cancellation record."
+    "noteHint": "Up to {{max}} characters. Please do not include personal details, such as names or phone numbers: this note is kept with the cancellation record.",
+    "keep": "Keep subscription"
   },
   "unavailable": {
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
@@ -225,8 +224,7 @@
     "project_MONTHLY": "An extra project costs {{price}} per month.",
     "project_ANNUAL": "An extra project costs {{price}} per month. On your annual plan it is billed for 12 months: {{year}} per year.",
     "month": "{{price}} per month",
-    "year": "{{price}} per year",
-    "annualNote": "Extra seats and extra projects are priced per month. On an annual plan they are billed for 12 months at once."
+    "year": "{{price}} per year"
   },
   "subscribe": {
     "title": "Subscribe",
@@ -236,7 +234,7 @@
     "tryLabel": "Switch the trial to {{plan}}, free",
     "trialKept": "You keep the unused days of your trial.",
     "renews": "The subscription renews automatically, and your card is charged each period, until you cancel.",
-    "seller": "Paddle is the seller and takes the payment. Tax is added at checkout.",
+    "seller": "Paddle is the seller and takes the payment.",
     "addOns": "Your extra seats and extra projects are added to the price at checkout.",
     "later": "Your paid time ends on {{date}} and does not renew by itself. You can subscribe here once it has ended."
   },
@@ -262,7 +260,8 @@
     "donePaid": "Done. Your card was charged. The payment and its exact amount appear in the list below within a few minutes.",
     "done": "Done. The change was made.",
     "doneDowngrade": "Done. You are on the smaller plan, and your next payment will be lower.",
-    "lowerNote": "Lowering it refunds nothing for this period. Your next payment will be lower."
+    "lowerNote": "Lowering it refunds nothing for this period. Your next payment will be lower.",
+    "plan": "Change plan"
   },
   "payments": {
     "title": "Payments",
@@ -282,8 +281,7 @@
     "chargebackReversed": "Bank dispute closed: {{amount}}",
     "invoice": "Invoice",
     "invoiceLabel": "Open invoice {{number}}",
-    "invoiceDateLabel": "Open the invoice of {{date}}",
-    "earlierInvoices": "Earlier invoices"
+    "invoiceDateLabel": "Open the invoice of {{date}}"
   },
   "paid": {
     "confirming": "Confirming your payment… This can take a minute. You can stay on this page.",
@@ -297,5 +295,29 @@
     "pay": "Pay",
     "missing": "This payment link is missing its reference.",
     "back": "Back to billing"
+  },
+  "state": {
+    "price_MONTHLY": "{{price}} per month, before tax",
+    "price_ANNUAL": "{{price}} per year, before tax",
+    "saving": "Saves {{price}} a year",
+    "renews": "Renews automatically on {{date}}. Your card is charged then.",
+    "paidUntil": "Paid until {{date}}.",
+    "trial": "Your free trial ends on {{date}}. Subscribe to keep working after that.",
+    "grace": "The last payment did not go through. The app becomes read-only on {{date}} unless it is paid.",
+    "lapsed": "Your paid time has ended. The app becomes read-only on {{date}} unless you subscribe.",
+    "readOnly": "The app is read-only. Your data is safe, and everything works again as soon as you pay.",
+    "cancelled": "Your subscription is cancelled and the app is read-only. You can subscribe again at any time."
+  },
+  "usage": {
+    "title": "Projects and seats",
+    "extra": "{{n}} extra",
+    "addSeats": "Add seats",
+    "addSeatsLabel": "Add seats to {{name}}",
+    "addProjects": "Add projects",
+    "fewerProjects": "Fewer extra projects",
+    "setProjects": "Set extra projects",
+    "seatsQty": "Extra seats to buy",
+    "continue": "Continue",
+    "nextStep": "You see the exact charge next, before you pay."
   }
 }

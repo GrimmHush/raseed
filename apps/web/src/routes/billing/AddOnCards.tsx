@@ -73,14 +73,12 @@ export function SeatsCard({ seats, trialing, price, busy, onBuy }: {
 }
 
 /** Extra projects: set freely in the trial, bought while active, and lowered at any time. */
-export function ExtraProjectsCard({ owned, trialing, canBuy, price, busy, lowerNote, onBuy, onSet }: {
+export function ExtraProjectsCard({ owned, trialing, canBuy, price, busy, onBuy, onSet }: {
   owned: number;
   trialing: boolean;
   canBuy: boolean;
   price: ReactNode;
   busy: boolean;
-  /** What else lowering does, under the standard note. */
-  lowerNote?: string;
   onBuy: (count: number) => void;
   /** Saves the count; true once saved. */
   onSet: (count: number) => Promise<boolean>;
@@ -93,7 +91,7 @@ export function ExtraProjectsCard({ owned, trialing, canBuy, price, busy, lowerN
       {trialing && <p className="text-sm text-ink">{t('billing:extraProjects.trialNote')}</p>}
       <ReadOnlyReason />
       {canBuy && <BuyProjects busy={busy} onBuy={onBuy} />}
-      {(trialing || owned > 0) && <SetProjects owned={owned} trialing={trialing} busy={busy} lowerNote={lowerNote} onSet={onSet} />}
+      {(trialing || owned > 0) && <SetProjects owned={owned} trialing={trialing} busy={busy} onSet={onSet} />}
     </Card>
   );
 }
@@ -125,11 +123,10 @@ function BuyProjects({ busy, onBuy }: { busy: boolean; onBuy: (count: number) =>
   );
 }
 
-function SetProjects({ owned, trialing, busy, lowerNote, onSet }: {
+function SetProjects({ owned, trialing, busy, onSet }: {
   owned: number;
   trialing: boolean;
   busy: boolean;
-  lowerNote?: string;
   onSet: (count: number) => Promise<boolean>;
 }) {
   const { t } = useTranslation('billing');
@@ -160,7 +157,6 @@ function SetProjects({ owned, trialing, busy, lowerNote, onSet }: {
         <Button loading={busy} onClick={() => void save()}>{t(trialing ? 'billing:extraProjects.save' : 'billing:extraProjects.lower')}</Button>
       </div>
       {!trialing && <p className="text-xs text-ink-subtle">{t('billing:extraProjects.lowerNote')}</p>}
-      {!trialing && lowerNote && <p className="text-xs text-ink-subtle">{lowerNote}</p>}
     </div>
   );
 }

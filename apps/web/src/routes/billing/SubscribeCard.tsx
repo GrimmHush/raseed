@@ -1,16 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SubscriptionStatus, type BillingIntervalValue, type BillingPlan, type BillingSummary } from '@raseed/shared';
+import { BillingInterval, SubscriptionStatus, type BillingIntervalValue, type BillingPlan, type BillingSummary } from '@raseed/shared';
 import { Button } from '../../components/ui/Button';
-import type { DowngradeBlock } from './DowngradeBlocked';
-import { IntervalSelect } from './IntervalSelect';
-import { UsdPlansCard } from './UsdPlansCard';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { PlanOptions } from './PlanOptions';
 
 /** For a company with no card subscription and no paid time left: pick a plan and go to Paddle's checkout. */
-export function SubscribeCard({ plans, summary, blocked, busy, onSubscribe, onChoose }: {
+export function SubscribeCard({ plans, summary, busy, onSubscribe, onChoose }: {
   plans: readonly BillingPlan[];
   summary: BillingSummary;
-  blocked: DowngradeBlock | null;
   busy: boolean;
   onSubscribe: (planId: BillingPlan['id'], interval: BillingIntervalValue) => void;
   /** Tries another plan in the trial, free. */
@@ -26,7 +24,12 @@ export function SubscribeCard({ plans, summary, blocked, busy, onSubscribe, onCh
     const name = t(`billing:plans.${plan.id}`);
     return (
       <div className="flex flex-wrap gap-2">
-        <Button loading={busy} aria-label={t('billing:subscribe.buttonLabel', { plan: name })} onClick={() => onSubscribe(plan.id, interval)}>
+        <Button
+          variant={plan.id === sub.planId ? 'primary' : 'secondary'}
+          loading={busy}
+          aria-label={t('billing:subscribe.buttonLabel', { plan: name })}
+          onClick={() => onSubscribe(plan.id, interval)}
+        >
           {t('billing:subscribe.button')}
         </Button>
         {trialing && plan.id !== sub.planId && (
@@ -39,14 +42,30 @@ export function SubscribeCard({ plans, summary, blocked, busy, onSubscribe, onCh
   };
 
   return (
-    <UsdPlansCard title={t('billing:subscribe.title')} plans={plans} summary={summary} interval={interval} blocked={blocked} action={action}>
-      <ul className="list-disc space-y-1 ps-5 text-sm text-ink">
-        {trialing && <li>{t('billing:subscribe.trialKept')}</li>}
-        <li>{t('billing:subscribe.renews')}</li>
-        <li>{t('billing:subscribe.seller')}</li>
-        {hasAddOns && <li>{t('billing:subscribe.addOns')}</li>}
-      </ul>
-      <IntervalSelect value={interval} onChange={setInterval} label={t('billing:renew.interval')} />
-    </UsdPlansCard>
+    <PlanOptions
+      title={t('billing:subscribe.title')}
+      plans={plans}
+      currentId={sub.planId}
+      interval={interval}
+      action={action}
+      footer={(
+        <ul className="list-disc space-y-1 ps-5 text-sm text-ink-muted">
+          {trialing && <li>{t('billing:subscribe.trialKept')}</li>}
+          <li>{t('billing:subscribe.renews')}</li>
+          <li>{t('billing:subscribe.seller')}</li>
+          {hasAddOns && <li>{t('billing:subscribe.addOns')}</li>}
+        </ul>
+      )}
+    >
+      <SegmentedControl
+        name="subscribe-interval"
+        variant="toggle"
+        label={t('billing:renew.interval')}
+        labelHidden
+        value={interval}
+        onChange={(value) => setInterval(value as BillingIntervalValue)}
+        options={Object.values(BillingInterval).map((value) => ({ value, label: t(`billing:interval.${value}`) }))}
+      />
+    </PlanOptions>
   );
 }

@@ -30,7 +30,7 @@ describe('subscribing', () => {
     expect(screen.getByText(enBilling.subscribe.trialKept)).toBeInTheDocument();
     expect(screen.getByText(enBilling.subscribe.renews)).toBeInTheDocument();
     expect(screen.getByText(enBilling.subscribe.seller)).toBeInTheDocument();
-    await u.selectOptions(screen.getByLabelText('Billing period'), 'ANNUAL');
+    await u.click(screen.getByRole('radio', { name: 'Annual' }));
     await u.click(subscribe);
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://pay.example/pay?_ptxn=txn_1'));
     expect(bodyOf(postsTo(mock, '/billing/paddle/checkout')[0])).toEqual({ planId: 'BASIC', interval: 'ANNUAL' });
@@ -38,11 +38,14 @@ describe('subscribing', () => {
 
   it('prices are in USD only; an annual choice shows add-ons for 12 months', async () => {
     openPaddleBilling(TRIAL, NO_CARD);
-    const row = (await screen.findByRole('table', { name: 'Plans' })).querySelector('tbody tr') as HTMLElement;
-    expect(within(row).getAllByRole('cell').slice(0, 6).map((c) => c.textContent)).toEqual(['$75', '$750', '2', '3', '$15 per month', '$40 per month']);
-    await userEvent.setup().selectOptions(screen.getByLabelText('Billing period'), 'ANNUAL');
-    expect(within(row).getAllByRole('cell')[4]).toHaveTextContent('$15 per month$180 per year');
-    expect(screen.getByText(enBilling.addOnPrice.annualNote)).toBeInTheDocument();
+    const basic = await screen.findByTestId('plan-BASIC');
+    const facts = () => [...basic.querySelectorAll('dd')].map((d) => d.textContent);
+    expect(basic).toHaveTextContent('$75 per month');
+    expect(facts()).toEqual(['2', '3', '$15 per month', '$40 per month']);
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'Annual' }));
+    expect(basic).toHaveTextContent('$750 per year');
+    expect(basic).toHaveTextContent('Saves $150 a year');
+    expect(facts()).toEqual(['2', '3', '$180 per year', '$480 per year']);
     expect(document.body.textContent).not.toMatch(/KES|M-Pesa/);
   });
 
@@ -64,7 +67,7 @@ describe('subscribing', () => {
   it('ACTIVE without a card subscription: says when the paid time ends and offers nothing to buy', async () => {
     openPaddleBilling(ACTIVE, NO_CARD);
     expect(await screen.findByText(/Your paid time ends on/)).toHaveTextContent('Your paid time ends on 2026-12-30');
-    expect(screen.queryByRole('button', { name: /^(Subscribe|Upgrade|Buy)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Subscribe|Change plan|Upgrade|Add)/ })).not.toBeInTheDocument();
   });
 
   it('ALREADY_SUBSCRIBED and an unreachable Paddle each read their own copy', async () => {
@@ -111,8 +114,8 @@ describe('the card', () => {
 
   it('a subscription Paddle has ended: the end date and when to subscribe again, and no Undo', async () => {
     openPaddleBilling(ACTIVE, { ...NO_CARD, ended: true }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z' } });
-    expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30');
-    expect(screen.getByText(/Your paid time ends on/)).toHaveTextContent('You can subscribe here once it has ended');
+    expect(await screen.findByText(/Your paid time ends on/)).toHaveTextContent('You can subscribe here once it has ended');
+    expect(screen.queryByTestId('cancel-scheduled')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo cancellation' })).not.toBeInTheDocument();
   });
 
@@ -128,18 +131,19 @@ describe('the card', () => {
   it('a scheduled cancel offers nothing to buy or lower, and says why', async () => {
     openPaddleBilling(ACTIVE, { subscription: card({ nextBilledAt: null }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z', extraProjects: 2 } });
     expect(await screen.findByText(enBilling.change.cancelling)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Upgrade|Downgrade|Buy|Lower)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Change plan|Upgrade|Downgrade|Add|Fewer)/ })).not.toBeInTheDocument();
   });
 
   it('cancelling takes away the notice of an earlier change', async () => {
     const cancelled = summaryOf(ACTIVE, WITH_CARD, { cancelsAt: '2026-12-30T00:00:00.000Z' });
     openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/plan': reply(200, summaryOf(ACTIVE, WITH_CARD)), '/billing/cancel': reply(200, cancelled) } });
     const u = userEvent.setup();
+    await u.click(await button('Change plan'));
     await u.click(await button('Downgrade to Basic'));
     await u.click(await button('Confirm downgrade'));
     expect(await screen.findByText(enBilling.change.doneDowngrade)).toBeInTheDocument();
-    await u.type(screen.getByLabelText(/Type .* to confirm/), 'Nairobi Contractors Ltd');
     await u.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel subscription' }));
     expect(await button('Undo cancellation')).toBeEnabled();
     expect(screen.queryByText(enBilling.change.doneDowngrade)).not.toBeInTheDocument();
   });
@@ -147,16 +151,72 @@ describe('the card', () => {
   it('a cancel Paddle could not be told about says it was NOT cancelled', async () => {
     openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/cancel': reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
     const u = userEvent.setup();
-    await u.type(await screen.findByLabelText(/Type .* to confirm/), 'Nairobi Contractors Ltd');
-    await u.click(screen.getByRole('button', { name: 'Cancel subscription' }));
-    expect(await screen.findByText(enBilling.failure.cancel)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeEnabled();
+    await u.click(await button('Cancel subscription'));
+    const dialog = within(screen.getByRole('dialog'));
+    await u.click(dialog.getByRole('button', { name: 'Cancel subscription' }));
+    expect(await dialog.findByText(enBilling.failure.cancel)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Cancel subscription' })).toBeEnabled();
+  });
+});
+
+describe('the subscription at the top (D-220)', () => {
+  it('one price for the plan and its extras, with the parts, and when the card is charged', async () => {
+    const withSeats = summaryOf(ACTIVE, WITH_CARD, { extraProjects: 2 });
+    const summary = { ...withSeats, usage: { ...withSeats.usage, seats: withSeats.usage.seats.map((s) => ({ ...s, extraSeats: 1, total: 4 })) } };
+    openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/summary': reply(200, summary) } });
+    const price = await screen.findByTestId('billing-price');
+    expect(price).toHaveTextContent('$235 per month, before tax');
+    expect([...price.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Professional: $140', 'Extra seats: 1 × $15', 'Extra projects: 2 × $40']);
+    expect(screen.getByTestId('billing-next-payment')).toHaveTextContent('Renews automatically on 2026-12-30. Your card is charged then.');
+  });
+
+  it('a yearly price counts 12 months of an extra', async () => {
+    openPaddleBilling({ ...ACTIVE, interval: 'ANNUAL' }, WITH_CARD, { over: { extraProjects: 1 } });
+    expect(await screen.findByTestId('billing-price')).toHaveTextContent('$1,880 per year, before tax');
+  });
+
+  it('a trial has no price and nothing to cancel, and no empty payments', async () => {
+    openPaddleBilling(TRIAL, NO_CARD);
+    expect(await screen.findByTestId('billing-period-end')).toHaveTextContent('Your free trial ends on 2026-12-13.');
+    expect(screen.queryByTestId('billing-price')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No payments yet.')).not.toBeInTheDocument();
+  });
+
+  it('paid time that ran out with no card says so, not that a payment failed', async () => {
+    openPaddleBilling(pro(GRACE_3), NO_CARD);
+    expect(await screen.findByTestId('billing-period-end')).toHaveTextContent(/^Your paid time has ended\. .* unless you subscribe\.$/);
+    expect(await button('Subscribe to Professional')).toBeEnabled();
+  });
+
+  it('an older error does not come back when a downgrade is dismissed', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card(), payments: [payment()] }, { handlers: { [`/billing/paddle/payments/${PAYMENT}/invoice`]: reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
+    const u = userEvent.setup();
+    await u.click(await button('Open invoice 123-10001'));
+    expect(await screen.findByText(enBilling.failure.paddle)).toBeInTheDocument();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Downgrade to Basic'));
+    await u.click(await button('Cancel'));
+    expect(screen.queryByText(enBilling.failure.paddle)).not.toBeInTheDocument();
+  });
+
+  it('a card that can still be charged can be cancelled after the app became read-only', async () => {
+    openPaddleBilling(pro(READ_ONLY), { subscription: card({ status: 'past_due' }), payments: [] });
+    expect(await button('Cancel subscription')).toBeEnabled();
+  });
+
+  it('a cancel made at Paddle says when it ends, and offers no Undo it could not do', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card({ nextBilledAt: null, cancelsAt: '2026-12-30T00:00:00.000Z' }), payments: [] });
+    expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('ends on 2026-12-30');
+    expect(screen.queryByRole('button', { name: /Undo|Cancel subscription/ })).not.toBeInTheDocument();
   });
 });
 
 describe('payments', () => {
   const open = (payments: ReturnType<typeof payment>[], more = {}) => openPaddleBilling(ACTIVE, { subscription: card(), payments }, more);
-  const rows = async () => within(await screen.findByRole('table', { name: 'Payments' })).getAllByRole('row').slice(1);
+  const rows = async () => within(await screen.findByRole('list', { name: 'Payments' })).getAllByRole('listitem');
+  /** What it was for with any badges, and the amount; the date between them is the same in all. */
+  const said = (row: HTMLElement) => [row.firstElementChild!.textContent!.replace(/\d{4}-\d{2}-\d{2}/, ''), within(row).getByTestId('payment-amount').textContent];
 
   it('lists what each was for, the total and its refund or dispute', async () => {
     const adjusted = (action: string, status: string, totalMinor = 1005) => [{ action, status, totalMinor }];
@@ -168,7 +228,7 @@ describe('payments', () => {
       payment({ id: 'f', origin: 'subscription_charge' }),
       payment({ id: 'e', adjustments: adjusted('chargeback_warning', 'pending_approval') }),
     ]);
-    const cells = (await rows()).map((row) => within(row).getAllByRole('cell').slice(0, 2).map((c) => c.textContent));
+    const cells = (await rows()).map(said);
     expect(cells).toEqual([
       ['Subscription', '$162.40'],
       ['RenewalRefunded: $10.05', '$162.40'],
@@ -191,25 +251,25 @@ describe('payments', () => {
     expect(await button('Open the invoice of 2026-12-01')).toBeEnabled();
   });
 
-  it('old invoices are hidden when there are none, and cannot be paid when there are', async () => {
+  it('an invoice from before is a row of the same history, and cannot be paid', async () => {
     const invoice = { id: 'i', number: 7, displayNumber: 'INV-000007', kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 12000, effect: {}, description: 'Professional', createdAt: '2026-11-01T08:00:00.000Z', paidAt: null, voidedAt: null };
     open([], { invoices: [invoice] });
-    expect(await screen.findByRole('table', { name: 'Earlier invoices' })).toBeInTheDocument();
+    const row = (await rows())[0]!;
+    expect(said(row)).toEqual(['ProfessionalOpen', 'KES 12,000']);
     expect(screen.getByRole('button', { name: 'Download INV-000007 as PDF' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Pay INV-000007' })).not.toBeInTheDocument();
   });
 
-  it('with neither: says no payments yet, and shows no invoices', async () => {
+  it('with neither: says no payments yet', async () => {
     open([]);
     expect(await screen.findByText('No payments yet.')).toBeInTheDocument();
-    expect(screen.queryByText('Earlier invoices')).not.toBeInTheDocument();
   });
 
   it('Arabic: Western digits, the currency word isolated with its number', async () => {
     await setLocale('ar');
     open([payment()]);
-    const table = await screen.findByRole('table', { name: arBilling.payments.title });
-    const amount = within(table).getByText('162.40 دولارًا');
+    const list = await screen.findByRole('list', { name: arBilling.payments.title });
+    const amount = within(list).getByText('162.40 دولارًا');
     expect(amount.tagName).toBe('BDI');
     expect(document.body.textContent).not.toMatch(/[\u0660-\u0669]|شلن/);
   });

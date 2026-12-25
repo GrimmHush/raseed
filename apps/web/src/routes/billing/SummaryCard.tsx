@@ -10,12 +10,10 @@ function endDateOf(sub: BillingSummary['subscription']) {
   return { labelKey: 'billing:summary.periodEnd', value: sub.periodEndsAt };
 }
 
-/** The subscription at a glance. `nextPayment` and `children` are the card page's additions. */
-export function SummaryCard({ summary, day, nextPayment, children }: {
+/** The subscription at a glance, on the invoice page (the card page has PlanCard). */
+export function SummaryCard({ summary, day }: {
   summary: BillingSummary;
   day: (iso: string) => string;
-  nextPayment?: string | null;
-  children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation('billing');
   const locale = i18n.language as LocaleValue;
@@ -35,7 +33,6 @@ export function SummaryCard({ summary, day, nextPayment, children }: {
           {t(`billing:plans.${sub.planId}`)} · {t(`billing:interval.${sub.interval}`)}
         </Item>
         {endDate.value && <Item label={t(endDate.labelKey)} testId="billing-period-end">{day(endDate.value)}</Item>}
-        {nextPayment && <Item label={t('billing:summary.nextPayment')} testId="billing-next-payment">{day(nextPayment)}</Item>}
         <Item label={t('billing:summary.projects')} testId="billing-projects">
           {summary.usage.projects.max === null
             ? t('billing:summary.projectsUnlimited', { used: formatInt(summary.usage.projects.used, locale) })
@@ -55,7 +52,6 @@ export function SummaryCard({ summary, day, nextPayment, children }: {
           ))}
         </ul>
       </div>
-      {children}
     </Card>
   );
 }

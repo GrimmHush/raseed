@@ -68,7 +68,12 @@ export function useBillingAct() {
     }
   }, [textFor]);
 
-  return { busy, error, setError, blocked, act };
+  const clear = useCallback(() => {
+    setError(null);
+    setBlocked(null);
+  }, []);
+
+  return { busy, error, setError, blocked, act, clear };
 }
 
 export type Act = ReturnType<typeof useBillingAct>['act'];

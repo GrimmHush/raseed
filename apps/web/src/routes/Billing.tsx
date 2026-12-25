@@ -44,7 +44,7 @@ export function Billing() {
   const Version = summary.paddle ? PaddleBilling : KesBilling;
   return (
     <Shell title={t('billing:page.title')}>
-      <Version plans={plans} summary={summary} data={data} companyName={session.company.name} day={day} />
+      <Version plans={plans} summary={summary} data={data} day={day} />
     </Shell>
   );
 }

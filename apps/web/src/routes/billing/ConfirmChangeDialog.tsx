@@ -3,13 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { PaddlePreview } from '@raseed/shared';
 import { isolateValues } from '../../components/isolateName';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { FocusOnShow } from './FocusOnShow';
+import { Dialog } from '../../components/ui/Dialog';
 import { useMoney } from './money';
 import type { PendingChange } from './useCardPurchases';
 
 /** The last step before a card is charged or a plan gets smaller. */
-export function ConfirmChangeCard({ pending, day, busy, onConfirm, onDismiss }: {
+export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }: {
   pending: PendingChange;
   day: (iso: string) => string;
   busy: boolean;
@@ -18,19 +17,23 @@ export function ConfirmChangeCard({ pending, day, busy, onConfirm, onDismiss }: 
 }) {
   const { t } = useTranslation('billing');
   const purchase = pending.kind === 'purchase';
-  const title = purchase ? pending.title : t('billing:change.downgradeTitle', { plan: t(`billing:plans.${pending.planId}`) });
   return (
-    <FocusOnShow>
-      <Card title={title} className="space-y-3 !border-brand-300">
-        {purchase
-          ? <Charge preview={pending.preview} day={day} />
-          : <p className="text-sm text-ink">{t('billing:change.downgradeBody')}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button writes loading={busy} onClick={onConfirm}>{t(purchase ? 'billing:change.confirm' : 'billing:change.confirmDowngrade')}</Button>
+    <Dialog
+      open
+      // Not while it is being charged: the answer must be seen.
+      onClose={busy ? () => undefined : onDismiss}
+      title={purchase ? pending.title : t('billing:change.downgradeTitle', { plan: t(`billing:plans.${pending.planId}`) })}
+      footer={(
+        <>
           <Button variant="ghost" disabled={busy} onClick={onDismiss}>{t('billing:quote.dismiss')}</Button>
-        </div>
-      </Card>
-    </FocusOnShow>
+          <Button writes loading={busy} onClick={onConfirm}>{t(purchase ? 'billing:change.confirm' : 'billing:change.confirmDowngrade')}</Button>
+        </>
+      )}
+    >
+      {purchase
+        ? <div className="space-y-3"><Charge preview={pending.preview} day={day} /></div>
+        : <p className="text-sm text-ink">{t('billing:change.downgradeBody')}</p>}
+    </Dialog>
   );
 }
 
@@ -41,7 +44,7 @@ function Charge({ preview, day }: { preview: PaddlePreview; day: (iso: string) =
   return (
     <>
       <p className="text-sm text-ink">{t('billing:change.chargedNow')}</p>
-      <dl data-testid="charge-today" className="max-w-sm space-y-1 text-sm text-ink">
+      <dl data-testid="charge-today" className="space-y-1 text-sm text-ink">
         <Line label={t('billing:change.net')}>{amount(preview.netMinor)}</Line>
         <Line label={t('billing:change.tax')}>{amount(preview.taxMinor)}</Line>
         <Line label={t('billing:change.total')} strong>{amount(preview.totalMinor)}</Line>

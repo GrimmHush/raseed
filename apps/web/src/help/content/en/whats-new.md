@@ -4,6 +4,7 @@ The newest changes come first.
 
 # December 2026
 
+- **A simpler Billing screen.** Your plan, its price and when it renews are at the top, projects and seats are together, and all payments are in one list.
 - **Answers come to you.** When a manager decides on your edit request, a small card says so on every screen until you open it.
 - **Clearer edit requests.** The item card shows **Change requested** while a request waits. Your requests show the old and new values, who decided, and why one was rejected.
 - **Alerts you can act on.** A storekeeper sees receipts without a price only in projects where storekeepers enter prices.

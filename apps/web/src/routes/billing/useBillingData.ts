@@ -61,6 +61,5 @@ export interface BillingPageProps {
   plans: BillingPlan[];
   summary: BillingSummary;
   data: BillingData;
-  companyName: string;
   day: (iso: string) => string;
 }
