@@ -17,7 +17,7 @@
   "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
   "CANNOT_RESET_OWN_PASSWORD": "You cannot reset your own password. Change it from your account instead.",
   "PLAN_PROJECT_LIMIT": "Your plan does not allow more projects. Upgrade to add another.",
-  "NEXT_PAYMENT_LIMIT": "Your subscription gets smaller at the next payment, and this would no longer fit. Ask management to undo that change in Billing first.",
+  "NEXT_PAYMENT_LIMIT": "This won't fit the smaller plan that starts at your next payment. Undo that change in Billing first.",
   "SEAT_LIMIT": "All seats for this project are in use. Add an extra seat or deactivate a user.",
   "SUBSCRIPTION_READ_ONLY": "Your subscription has expired. You can view data but not change it. Management can renew it under Billing.",
   "TENANT_CONTEXT_MISSING": "Something went wrong. Please try again.",
