@@ -508,7 +508,26 @@ async function eachMovementType(page: Page, copy: Copy, screen: string): Promise
   return names;
 }
 
-// Each group below is whole and in order, but CI may run the groups on different machines (D-232).
+/** Opens pages in this language, each in a context of its own; the group that calls it closes them all at its end. */
+function pagesIn(lang: 'en' | 'ar') {
+  let contexts: BrowserContext[] = [];
+  test.afterAll(async () => {
+    await Promise.all(contexts.map((c) => c.close()));
+    contexts = [];
+  });
+  return async (browser: Browser): Promise<Page> => {
+    const context = await browser.newContext({
+      baseURL: ORIGIN,
+      viewport: DESKTOP,
+      storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [{ name: 'raseed.locale', value: lang }] }] },
+    });
+    contexts = [...contexts, context];
+    return context.newPage();
+  };
+}
+
+// Each group below is whole and in order, but CI may run the groups on different machines (D-232), so each one makes its
+// own company and signs in for itself.
 test.describe.configure({ mode: 'parallel' });
 
 for (const lang of ['en', 'ar'] as const) {
@@ -516,27 +535,12 @@ for (const lang of ['en', 'ar'] as const) {
   const { alerts, assets, auth, billing, catalog, common, guide, imports, landing, movements, offline, plan, reports, settings, transfers } = copy;
 
   test.describe.serial(`accessibility (axe) in ${lang}`, () => {
-    let contexts: BrowserContext[] = [];
+    const newPage = pagesIn(lang);
     let page: Page;
     let seeded: SeededScreens;
 
-    const newPage = async (browser: Browser) => {
-      const context = await browser.newContext({
-        baseURL: ORIGIN,
-        viewport: DESKTOP,
-        storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [{ name: 'raseed.locale', value: lang }] }] },
-      });
-      contexts.push(context);
-      return context.newPage();
-    };
-
     test.beforeAll(async ({ browser }) => {
       page = await newPage(browser);
-    });
-
-    test.afterAll(async () => {
-      await Promise.all(contexts.map((c) => c.close()));
-      contexts = [];
     });
 
     test('landing', async () => {
@@ -955,14 +959,21 @@ for (const lang of ['en', 'ar'] as const) {
       await signedOut.getByRole('button', { name: auth.mfa.verify.submit }).click();
       await visit(signedOut, `login-mfa-codes-left-${lang}`, { url: /\/login$/, h1: auth.mfa.recoveryUsed.title, loaded: signedOut.getByText(auth.mfa.recoveryUsed.low) });
       await signedOut.context().close();
-      contexts = contexts.filter((c) => c !== signedOut.context());
     });
+
+  });
+
+  test.describe.serial(`accessibility (axe) of the stores' screens, in ${lang}`, () => {
+    const newPage = pagesIn(lang);
+    let page: Page;
+    let seeded: SeededScreens;
 
     // ---- STORES_MANAGER ---------------------------------------------------------------------------------------------
 
     test('movement entry, every type, the picker with results, and the hover state', async ({ browser }) => {
       // Six types, each scanned at two sizes.
       test.slow();
+      seeded = await seedScreens(lang, 'a11ystores');
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
       await workerReady(page);

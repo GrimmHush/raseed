@@ -221,15 +221,15 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
 
   browser:
-    name: browser e2e (Playwright) (${{ matrix.shard }} of 5)
+    name: browser e2e (Playwright) (${{ matrix.shard }} of 9)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # As for the API suite: five machines, each with its own API and database (D-232).
+    # As for the API suite: nine machines, each with its own API and database (D-232).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # A run that writes every screenshot baseline takes longer: each failure restarts the worker and reseeds.
     timeout-minutes: 20
     services:
@@ -304,8 +304,12 @@ jobs:
       # the root @playwright/test pinning the same browser revision.
       - name: Install Chromium for the API
         run: pnpm --filter @raseed/api exec playwright-core install --with-deps chromium
+      # Playwright shares tests out by count, and theirs differ from 1 to 66 seconds. These are the tests for each machine,
+      # in file order, so that each has about 100 seconds of them (D-232). New tests only move the cuts: every test still
+      # runs once. Playwright does not document this variable; without it the shares are even, and the run is slower.
       - name: browser e2e
-        run: pnpm test:e2e:browser --shard=${{ matrix.shard }}/5
+        env: { PWTEST_SHARD_WEIGHTS: '36:16:36:25:8:13:17:12:35' }
+        run: pnpm test:e2e:browser --shard=${{ matrix.shard }}/9
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7

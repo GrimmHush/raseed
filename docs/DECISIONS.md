@@ -20,13 +20,16 @@ Find the change by its symbol, file or commit subject instead.
 API suite empties every table before each test, which Postgres made safe against a power cut each time.
 
 **Decision.**
-- **No test is dropped or skipped.** The API files run on four machines and the browser specs on five, each with its own database; the web's unit
+- **No test is dropped or skipped.** The API files run on four machines and the browser specs on nine, each with its own database; the web's unit
   tests have one of their own. `gate` still needs every one of them.
 - **The database of a check does not wait for its disk** (`scripts/ci/fast-postgres.sh`, refused outside CI).
 - **The passwords keep their real cost.** The app refuses a weaker one, in tests too, and that rule is worth more than the seconds.
 - **Not done: several API test files at once on one machine.** Some change process settings or wait on locks, so they could fail by chance.
 
-**Consequences.** `a11y.spec.ts` and `keyboard-routes.spec.ts` are shared out by language; each group is still whole and in order. Artifacts carry the machine's
+**Consequences.** `a11y.spec.ts` and `keyboard-routes.spec.ts` are shared out by language, and the accessibility scans
+also by office and stores; each group is still whole and in order, with its own company. `PWTEST_SHARD_WEIGHTS` in `ci.yml` says how many tests each browser
+machine takes: when one becomes much slower than the rest, move its share. One run uses about 20 machines, GitHub's limit at once for a free
+account, so a second run at the same time waits its turn. Artifacts carry the machine's
 number (`playwright-report-3`). More machines cost nothing while the repository is public.
 
 ## D-230 — What is new is said once by a card; Install can be put off for a day or for good (M35)
