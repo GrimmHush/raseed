@@ -232,7 +232,7 @@ export function Imports() {
           actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('guideLink')}</Link>}
         />
 
-        <Card>
+        <Card tour="add">
           <form onSubmit={(event) => void upload(event)} className="space-y-4" noValidate>
             <div className="grid gap-3 sm:grid-cols-2">
               <SelectField id="import-kind" label={t('kind')} className="min-h-11" value={kind} onChange={(event) => chooseKind(event.target.value as ImportKindValue)}>

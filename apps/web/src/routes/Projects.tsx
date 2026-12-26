@@ -265,7 +265,7 @@ export function Projects() {
         )}
 
         {canAdd && data && (
-          <Card>
+          <Card tour="add">
             <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="max-w-md space-y-3">
               {createError && <Alert>{createError}</Alert>}
               <Field

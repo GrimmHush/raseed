@@ -235,7 +235,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
 
   return (
     <div className="space-y-6">
-      <Card>
+      <Card tour="pick">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => persisted.setMany({ report: event.target.value }, { drop: ['sort', 'dir'] })}>
             {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}

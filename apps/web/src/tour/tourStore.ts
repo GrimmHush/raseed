@@ -20,6 +20,15 @@ export function subscribeTour(listener: () => void): () => void {
 export const tourVersion = (): number => version;
 export const tourAsked = (): boolean => asked;
 
+let ready = false;
+/** The shell says when its first load has settled, so the walkthrough does not open over a half-built screen. */
+export function setScreenReady(value: boolean): void {
+  if (ready === value) return;
+  ready = value;
+  emit();
+}
+export const isScreenReady = (): boolean => ready;
+
 /** From Help & support. It starts once the user's home screen is open. */
 export function askForTour(): void {
   asked = true;
