@@ -378,11 +378,11 @@ describe('/projects', () => {
       await ctx.owner.user.createMany({ data: rows });
     }
 
-    it('refuses lowering extraSeats below the active users with SEAT_LIMIT and the usage', async () => {
+    it('refuses lowering extraSeats below the active users with EXTRA_SEATS_IN_USE and the usage', async () => {
       await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 2 } }); // 5 seats
       await seatUsers(p, 5);
       const res = await patch(`/projects/${p}`, { extraSeats: 1 }).expect(409);
-      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 5, total: 4 } });
+      expect(res.body).toMatchObject({ code: ERROR_CODES.EXTRA_SEATS_IN_USE, details: { used: 5, total: 4 } });
       expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(2);
     });
 
@@ -452,7 +452,7 @@ describe('/projects', () => {
         await addActiveUsers(tx, p, 1);
       });
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 4, total: 3 } });
+      expect(res.body).toMatchObject({ code: ERROR_CODES.EXTRA_SEATS_IN_USE, details: { used: 4, total: 3 } });
       expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(1);
     });
 
@@ -467,7 +467,7 @@ describe('/projects', () => {
         await addActiveUsers(tx, p, 4);
       });
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 7, total: 5 } });
+      expect(res.body).toMatchObject({ code: ERROR_CODES.EXTRA_SEATS_IN_USE, details: { used: 7, total: 5 } });
       expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(4);
     });
 

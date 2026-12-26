@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BillingInterval, InvoiceKind, InvoiceStatus, PlanId, SubscriptionStatus } from '../enums';
 import { paddleBillingSchema } from './paddle-billing';
+import { EXTRA_SEATS_MAX } from './project';
 
 /**
  * `GET /me`'s `company.subscription` (D-049): the subscription as resolved at the server's clock, not the
@@ -41,6 +42,10 @@ export type UpgradeInput = z.infer<typeof upgradeSchema>;
 /** `POST /billing/extra-seats` (D-050, ACTIVE only): seats for one project for the rest of the period. */
 export const extraSeatsPurchaseSchema = z.object({ projectId: z.string().uuid(), qty: seatQty }).strict();
 export type ExtraSeatsPurchaseInput = z.infer<typeof extraSeatsPurchaseSchema>;
+
+/** `PUT /billing/extra-seats` (D-233): sets one project's count, by the same rules as `PUT /billing/extra-projects`. */
+export const extraSeatsSetSchema = z.object({ projectId: z.string().uuid(), extraSeats: z.number().int().min(0).max(EXTRA_SEATS_MAX) }).strict();
+export type ExtraSeatsSetInput = z.infer<typeof extraSeatsSetSchema>;
 
 /** Extra projects bought in one purchase (M8). */
 export const EXTRA_PROJECTS_PURCHASE_MAX = 50;

@@ -24,6 +24,7 @@ import {
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
+  type ExtraSeatsSetInput,
   type InvoiceKindValue,
   type InvoiceStatusValue,
   type LocaleValue,
@@ -471,6 +472,37 @@ export class BillingService {
     });
     await this.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'EXTRA_PROJECTS_CHANGED' });
     return { extraProjects: next };
+  }
+
+  /**
+   * `PUT /billing/extra-seats` (D-233): `setExtraProjects` for one project's seats. The project's version is not bumped,
+   * as when seats are bought, so an open settings form does not go stale.
+   */
+  async setExtraSeats({ projectId, extraSeats: next }: ExtraSeatsSetInput) {
+    const sub = await this.locked();
+    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { status: true } });
+    if (!project) throw DomainException.notFound('project');
+    if (project.status !== ProjectStatus.ACTIVE) throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId });
+    const { previous } = await this.entitlements.assertExtraSeatsFit(projectId, next);
+    if (next === previous) return { projectId, extraSeats: previous };
+    if (next > previous && !subscriptionWritable(sub.status)) {
+      throw new DomainException(ERROR_CODES.SUBSCRIPTION_READ_ONLY, HttpStatus.FORBIDDEN, { status: sub.status });
+    }
+    if (next > previous && sub.status !== 'TRIALING') {
+      throw DomainException.conflict(ERROR_CODES.EXTRA_SEATS_PAYMENT_REQUIRED, { projectId, status: sub.status });
+    }
+    if (next < previous) await this.assertNotAtRenewal(sub.status);
+    await this.prisma.db.project.updateMany({ where: { id: projectId }, data: { extraSeats: next } });
+    if (next < previous) await lowerWaiting(this.prisma.db, { seats: { [projectId]: next } });
+    await this.audit.record({
+      action: 'PROJECT_UPDATED',
+      entity: 'Project',
+      entityId: projectId,
+      before: { extraSeats: previous },
+      after: { extraSeats: next },
+    });
+    await this.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'EXTRA_SEATS_CHANGED' });
+    return { projectId, extraSeats: next };
   }
 
   /**

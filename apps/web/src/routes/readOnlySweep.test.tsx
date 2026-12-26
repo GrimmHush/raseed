@@ -11,6 +11,7 @@ import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { I1, P1, referenceData } from '../test/offlineFixtures';
 import { reply, stubApi } from '../test/stubApi';
+import enBilling from '../locales/en/billing.json';
 import { READ_ONLY, READ_ONLY_REASON, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { Assets } from './Assets';
 import { AssetDetail } from './AssetDetail';
@@ -66,6 +67,8 @@ function mount(ui: ReactElement, role: string, handlers: Parameters<typeof stubA
   );
   return mock;
 }
+
+const USERS_REASON = enBilling.readOnly.users;
 
 /** The control is disabled (a button) or marked disabled (a link) once /me has said READ_ONLY, and the reason is shown. */
 async function expectLocked(query: () => HTMLElement, reason: string = READ_ONLY_REASON) {
@@ -123,7 +126,7 @@ describe('read-only sweep (D-054)', () => {
     await expectLocked(() => screen.getByRole('button', { name: 'Save' }));
   });
 
-  it('Users, AddUserForm and UserRow: Add user, Edit, Deactivate', async () => {
+  it('Users, AddUserForm and UserRow: Add user and Edit; Deactivate stays, it only frees a seat (D-233)', async () => {
     const person = (id: string, name: string) => ({
       id, name, email: `${id}@example.co.ke`, phone: null, role: 'STOREKEEPER', homeProjectId: P1, locale: 'en', active: true,
       lastLoginAt: null, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
@@ -132,9 +135,9 @@ describe('read-only sweep (D-054)', () => {
       '/projects': reply(200, { projects: [proj(P1, 'Westlands Tower')], usage: { used: 1, max: 3 } }),
       [`/users?projectId=${P1}`]: reply(200, { users: [person('u2', 'Amina Wanjiru')], seats: { used: 1, total: 3 } }),
     });
-    await expectLocked(() => screen.getByRole('button', { name: 'Add user' }));
-    await expectLocked(() => screen.getByRole('button', { name: 'Edit Amina Wanjiru' }));
-    await expectLocked(() => screen.getByRole('button', { name: 'Deactivate Amina Wanjiru' }));
+    await expectLocked(() => screen.getByRole('button', { name: 'Add user' }), USERS_REASON);
+    await expectLocked(() => screen.getByRole('button', { name: 'Edit Amina Wanjiru' }), USERS_REASON);
+    expect(screen.getByRole('button', { name: 'Deactivate Amina Wanjiru' })).toBeEnabled();
   });
 
   it('Projects: Add project and the project toggles', async () => {

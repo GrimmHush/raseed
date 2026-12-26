@@ -88,7 +88,7 @@ export class EntitlementsService {
   /**
    * Locks the company row, then refuses an `extraSeats` value that would leave the
    * project with more active users than seats (HANDOVER section 5: a reduction must
-   * fit current usage, as a downgrade must). Throws SEAT_LIMIT with the same
+   * fit current usage, as a downgrade must). Throws EXTRA_SEATS_IN_USE with the same
    * details as assertCanAddSeat.
    *
    * Whether the value is a reduction is decided HERE, from the project's extraSeats
@@ -112,7 +112,7 @@ export class EntitlementsService {
     const used = await this.prisma.db.user.count({ where: { homeProjectId: projectId, active: true } });
     const total = seatsPerProject + extraSeats;
     if (used > total) {
-      throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
+      throw DomainException.conflict(ERROR_CODES.EXTRA_SEATS_IN_USE, { projectId, used, total });
     }
     return { previous };
   }

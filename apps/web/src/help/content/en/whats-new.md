@@ -4,6 +4,7 @@ The newest changes come first.
 
 # December 2026
 
+- **Extra seats in the trial.** Add or remove them on the [Billing](/settings/billing) screen, free until you subscribe. Each plan shows its full price with your extras. When a seat or project can't be removed because it is in use, the screen says so and takes you to where you can free one.
 - **Dark mode.** Press your initials and choose Light, Dark or Auto under **Appearance**. Auto follows your device.
 - **A walk through the app.** New users are taken to each screen their role needs, with a few words on what it is for. It takes about two minutes. To see it again, choose **Show me around** in Help & support.
 - **New urgent alerts speak up.** A small card tells you when something new is urgent, until you open it or dismiss it. The dashboard lists the most urgent ones by name.

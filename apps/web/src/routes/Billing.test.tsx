@@ -697,7 +697,7 @@ describe('Billing', () => {
     expect(bodyOf(posts(mock, '/billing/extra-seats')[0])).toEqual({ projectId: P1, qty: 2 });
   });
 
-  it('TRIALING tells the user seats are changed on the Projects screen', async () => {
+  it('TRIALING says extra seats are free, and sells none', async () => {
     open(PRO_TRIAL);
     expect(await screen.findByText(/free during the trial/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Extra seats for Westlands Tower')).not.toBeInTheDocument();

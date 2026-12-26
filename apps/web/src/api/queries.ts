@@ -21,7 +21,7 @@ import type {
   CheckoutInput,
   ExtraProjectsPurchaseInput,
   ExtraProjectsSetInput,
-  ExtraSeatsPurchaseInput,
+  ExtraSeatsPurchaseInput, ExtraSeatsSetInput,
   Invoice,
   PaddleChangeInput,
   PaddlePreview,
@@ -548,6 +548,7 @@ export function createApi(fetcher: Fetcher) {
     billingBuyExtraSeats: (input: ExtraSeatsPurchaseInput) => fetcher<Invoice>('/billing/extra-seats', json('POST', input)),
     billingBuyExtraProjects: (qty: number) => fetcher<Invoice>('/billing/extra-projects', json('POST', { qty } satisfies ExtraProjectsPurchaseInput)),
     billingSetExtraProjects: (extraProjects: number) => fetcher<{ extraProjects: number }>('/billing/extra-projects', json('PUT', { extraProjects } satisfies ExtraProjectsSetInput)),
+    billingSetExtraSeats: (input: ExtraSeatsSetInput) => fetcher<ExtraSeatsSetInput>('/billing/extra-seats', json('PUT', input)),
     billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
     /** M18 (O7, D-168): the optional reason code and note ride along with the confirmation. */
     billingCancel: (why: Omit<CancelInput, 'confirm'> = {}) => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true, ...why } satisfies CancelInput)),

@@ -26,6 +26,13 @@ export function useSubscriptionActions(act: Act, { setSummary, load }: BillingDa
       await load();
     });
 
+  /** The same for one project's seats (D-233). */
+  const setExtraSeats = (projectId: string, extraSeats: number) =>
+    act(async () => {
+      await api.billingSetExtraSeats({ projectId, extraSeats });
+      await load();
+    });
+
   const cancel = (why: Omit<CancelInput, 'confirm'>) =>
     act(async () => {
       setSummary(await api.billingCancel(why));
@@ -45,5 +52,5 @@ export function useSubscriptionActions(act: Act, { setSummary, load }: BillingDa
       setSummary(await api.billingRequestExport());
     });
 
-  return { choosePlan, setExtraProjects, cancel, undoCancel, requestExport };
+  return { choosePlan, setExtraProjects, setExtraSeats, cancel, undoCancel, requestExport };
 }

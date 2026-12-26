@@ -51,6 +51,8 @@ migration, `provider_subscriptions.nextChanges`). Released the same day as `rele
 Then a card that names what is new, "Remind me later" and "Don't show again" on the Install card, and "Current plan" only on the
 billing period paid for (D-230), released the same day as `release-2026-12-26.4` (PR #99 and #100). Then a larger plan lets go of the extra
 projects it includes (D-231), released the same day as `release-2026-12-26.5` (PR #101).
+Then extra seats set on Billing in the trial, extras that can be removed before paying, and clear words when a seat or project is in use
+(D-233), as `release-2026-12-27`.
 
 ## Owed before Paddle goes live
 

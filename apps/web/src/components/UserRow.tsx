@@ -132,9 +132,9 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
               {t('settings:users.edit')}
             </Button>
             {user.active ? (
+              // Not `writes`: it only frees a seat, so a read-only company may do it (D-233), as it may archive.
               <Button
                 variant="ghost"
-                writes
                 className="min-h-11"
                 disabled={busy}
                 aria-label={t('settings:users.deactivateFor', { name: user.name })}

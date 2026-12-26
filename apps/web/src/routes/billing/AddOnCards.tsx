@@ -16,7 +16,7 @@ function quantity(text: string, max: number): number | null {
   return Number.isInteger(count) && count >= 1 && count <= max ? count : null;
 }
 
-/** Extra seats per project: set on the Projects screen in the trial, bought here afterwards. */
+/** Extra seats per project: free in the trial, bought here afterwards. */
 export function SeatsCard({ seats, trialing, price, busy, onBuy }: {
   seats: readonly Seat[];
   trialing: boolean;

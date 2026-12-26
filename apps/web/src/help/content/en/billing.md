@@ -16,6 +16,8 @@ Under **Projects and seats** the Billing screen shows how many you use:
 - **Add projects**: projects beyond what the plan allows.
 - **Fewer seats** and **Fewer extra projects** lower the number again, from your next payment.
 
+Only what nobody uses can be removed. When every seat in a project is in use, first deactivate someone on the [Users](/settings/users) screen: their records stay, and they just can't log in. When every project is active, first archive one that has finished on the [Projects](/settings/projects) screen: you can still view its history, but it can't be reopened.
+
 Choose **Change plan** to move to another plan, and choose **Monthly** or **Annual** above the plans. What you change decides when it starts:
 
 - **A larger plan, more seats or more projects**: you choose. **Start now** and pay for the time left until your next payment, or start with your next payment and pay nothing today.
@@ -28,7 +30,9 @@ What is waiting is listed under your plan, with the date and the new price. Unti
 
 If these buttons are grey, the screen says why: a payment failed, the subscription is set to cancel, or you have already paid ahead without a card.
 
-During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, anything you start now charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar.
+During the trial, extra seats and extra projects are free: choose **Set extra seats** beside a project, or **Set extra projects**. They are added to the price when you subscribe, and each plan shows its full price with your extras before you pay. If the trial has ended and you have not paid, you can still remove extras nobody uses, but not add any.
+
+Once you are paying, anything you start now charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar.
 
 # Paying and renewing
 
@@ -40,7 +44,7 @@ The subscription **renews automatically**: your card is charged at the start of 
 
 If your card is refused at a renewal, choose **Update card and pay** on the Billing screen. If the renewal is not paid by the end of the paid period, the status becomes **Payment overdue**. You get 5 days in which the app still works, with a banner counting down the days. After that the status becomes **Read-only**.
 
-When a subscription is read-only, or cancelled, you can still look at your records, but changes and downloads are turned off, and entries recorded offline are not accepted until the company pays again. Management can still pay, and can ask for one export of the company's data. Paying again restores the app.
+When a subscription is read-only, or cancelled, you can still look at your records, but changes and downloads are turned off (except deactivating people, archiving projects and removing extras), and entries recorded offline are not accepted until the company pays again. Management can still pay, and can ask for one export of the company's data. Paying again restores the app.
 
 # Cancelling
 

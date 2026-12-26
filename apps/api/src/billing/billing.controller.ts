@@ -7,6 +7,7 @@ import {
   extraProjectsPurchaseSchema,
   extraProjectsSetSchema,
   extraSeatsPurchaseSchema,
+  extraSeatsSetSchema,
   formatInvoiceNumber,
   pageQuerySchema,
   payInvoiceSchema,
@@ -19,6 +20,7 @@ import {
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
+  type ExtraSeatsSetInput,
   type PageQuery,
   type PayInvoiceInput,
   type PlanChangeInput,
@@ -50,7 +52,7 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
  * the POSTs, checkout, pay, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or
  * CANCELLED company needs them to pay, cancel or ask for its export (D-049). So is `PUT /billing/extra-projects`
  * (Ruling T4-a): a lapsed company may lower its extra projects to renew smaller, as it may archive (D-049 I2);
- * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
+ * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. `PUT /billing/extra-seats` follows it (D-233). Upgrade, extra seats, the
  * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
  * The invoice PDF (D-131, P-b) is a file route that is NOT `@SubscriptionExport()`: a lapsed company downloads its invoices.
  *
@@ -188,6 +190,14 @@ export class BillingController {
   @RetryOnDeadlock()
   async setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
     return this.card.afterLowering(await this.billing.setExtraProjects(body));
+  }
+
+  /** D-233: one project's extra seats, by the same rules: a raise is free only in the trial, a lower must fit its active users. */
+  @Put('extra-seats')
+  @AllowWhenReadOnly()
+  @RetryOnDeadlock()
+  async setExtraSeats(@Body(new ZodValidationPipe(extraSeatsSetSchema)) body: ExtraSeatsSetInput) {
+    return this.card.afterLowering(await this.billing.setExtraSeats(body));
   }
 
   @Post('plan')
