@@ -13,6 +13,7 @@ import { DowngradeBlocked } from './DowngradeBlocked';
 import { FocusOnShow } from './FocusOnShow';
 import { useAddOnPrice } from './money';
 import { DoneNotice, PaidNotice, PaymentFailedNotice } from './PaddleNotices';
+import { HoldReason } from './HoldReason';
 import { PaymentsCard } from './PaymentsCard';
 import { PlanCard } from './PlanCard';
 import { PlanOptions } from './PlanOptions';
@@ -22,6 +23,7 @@ import { useBillingAct } from './useBillingAct';
 import type { BillingPageProps } from './useBillingData';
 import { useCardPurchases } from './useCardPurchases';
 import { usePaidReturn } from './usePaidReturn';
+import { purchaseHold } from './purchaseHold';
 import { useSubscriptionActions } from './useSubscriptionActions';
 
 /**
@@ -60,7 +62,11 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
   // Once Paddle has ended the subscription nothing would renew, so there is nothing to undo.
   const undoable = scheduledCancel(sub) !== null && !summary.paddle?.ended;
   const subscribed = active && card !== null;
-  const canBuy = subscribed && !cancelling;
+  // Not while a payment is failing: Paddle would go on asking for the old amount.
+  const canBuy = subscribed && !cancelling && !overdue;
+  // Paying customers always see what they could change; while they cannot, the page says why and what to do (D-223).
+  const hold = canBuy ? null : purchaseHold({ trialing, active, hasCard: card !== null, cancelling, overdue });
+  const showsPlans = !awaitingPayment && (card !== null || active);
   // An error belongs in the dialog that asked; the page shows it once none is open.
   const inDialog = pending !== null || addOn !== null || cancelDialog.open;
 
@@ -70,14 +76,14 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
   const updateCard = () => goTo(() => api.paddleCardPage());
 
   const changeAction = (plan: BillingPlan) => {
-    if (plan.id === sub.planId || !canBuy) return null;
+    if (plan.id === sub.planId) return null;
     const name = t(`billing:plans.${plan.id}`);
     return plan.monthlyPriceUsd > current.monthlyPriceUsd ? (
-      <Button writes loading={busy} aria-label={t('billing:change.upgradeLabel', { plan: name })} onClick={() => void preview(t('billing:quote.upgradeTitle', { plan: name }), { kind: 'PLAN', planId: plan.id })}>
+      <Button writes loading={busy} disabled={!canBuy} aria-label={t('billing:change.upgradeLabel', { plan: name })} onClick={() => void preview(t('billing:quote.upgradeTitle', { plan: name }), { kind: 'PLAN', planId: plan.id })}>
         {t('billing:actions.upgrade')}
       </Button>
     ) : (
-      <Button writes variant="ghost" loading={busy} aria-label={t('billing:change.downgradeLabel', { plan: name })} onClick={() => { clear(); askDowngrade(plan.id); }}>
+      <Button writes variant="ghost" loading={busy} disabled={!canBuy} aria-label={t('billing:change.downgradeLabel', { plan: name })} onClick={() => { clear(); askDowngrade(plan.id); }}>
         {t('billing:actions.downgrade')}
       </Button>
     );
@@ -122,13 +128,13 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
         day={day}
         nextPayment={overdue || cancelling ? null : (card?.nextBilledAt ?? null)}
         renews={card !== null}
-        actions={!awaitingPayment && !overdue && (card || undoable) && (
+        actions={(showsPlans || (undoable && !awaitingPayment)) && (
           <>
-            {canBuy && (
+            {showsPlans && (
               <Button variant="secondary" aria-expanded={choosingPlan} onClick={() => setChoosingPlan((shown) => !shown)}>{t('billing:change.plan')}</Button>
             )}
-            {undoable && <Button loading={busy} onClick={() => { dismiss(); void undoCancel(); }}>{t('billing:cancel.undo')}</Button>}
-            {card && <Button variant="secondary" loading={busy} onClick={updateCard}>{t('billing:card.update')}</Button>}
+            {undoable && !overdue && <Button loading={busy} onClick={() => { dismiss(); void undoCancel(); }}>{t('billing:cancel.undo')}</Button>}
+            {card && !overdue && <Button variant="secondary" loading={busy} onClick={updateCard}>{t('billing:card.update')}</Button>}
           </>
         )}
         footer={!cancelling && offersCancel(sub, card !== null) && (
@@ -145,11 +151,21 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
           onChoose={(planId) => void choosePlan(planId)}
         />
       )}
-      {canBuy && choosingPlan && (
-        <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={sub.planId} interval={sub.interval} action={changeAction} />
+      {showsPlans && choosingPlan && (
+        <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={sub.planId} interval={sub.interval} action={changeAction}>
+          {hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
+        </PlanOptions>
       )}
 
-      <UsageCard summary={summary} trialing={trialing} canBuy={canBuy} cancelling={cancelling} busy={busy} onAsk={askAddOn} />
+      <UsageCard
+        summary={summary}
+        trialing={trialing}
+        canBuy={canBuy}
+        cancelling={cancelling}
+        busy={busy}
+        reason={!awaitingPayment && hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
+        onAsk={askAddOn}
+      />
 
       {(!trialing || payments.length > 0 || invoices.length > 0) && (
         <PaymentsCard

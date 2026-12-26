@@ -1,17 +1,14 @@
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../../auth/AuthProvider';
 import { initI18n, setLocale } from '../../i18n';
-import { capture, resetInstallStore } from '../../pwa/installStore';
 import { AccountMenu, initialsOf } from './AccountMenu';
 
 describe('AccountMenu', () => {
   const onSupport = vi.fn();
   beforeEach(async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
-    resetInstallStore();
     await initI18n();
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
@@ -19,7 +16,7 @@ describe('AccountMenu', () => {
     } as unknown as ReturnType<typeof auth.useAuth>);
     render(<MemoryRouter><AccountMenu onSupport={onSupport} /><button type="button">Elsewhere</button></MemoryRouter>);
   });
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => vi.restoreAllMocks());
 
   const button = () => screen.getByRole('button', { name: /^Account/ });
 
@@ -57,24 +54,6 @@ describe('AccountMenu', () => {
     await userEvent.click(button());
     await userEvent.click(screen.getByText('Elsewhere'));
     expect(screen.queryByText('Amina Noor')).toBeNull();
-  });
-
-  it('offers Install app once the browser has a prompt, and shows it', async () => {
-    await userEvent.click(button());
-    expect(screen.queryByRole('button', { name: 'Install app' })).toBeNull();
-    const event = Object.assign(new Event('beforeinstallprompt'), { prompt: vi.fn(async () => {}), userChoice: new Promise<never>(() => {}) });
-    act(() => capture(event));
-    await userEvent.click(screen.getByRole('button', { name: 'Install app' }));
-    expect(event.prompt).toHaveBeenCalledTimes(1);
-    expect(button()).toHaveFocus();
-  });
-
-  it('on an iPhone opens the how-to instead', async () => {
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1', standalone: false });
-    act(() => resetInstallStore());
-    await userEvent.click(button());
-    await userEvent.click(screen.getByRole('button', { name: 'Install app' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Add to Home Screen');
   });
 
   it('takes initials from the first and last word, in any script', () => {

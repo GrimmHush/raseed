@@ -64,10 +64,17 @@ describe('subscribing', () => {
     expect(screen.queryByText(enBilling.subscribe.trialKept)).not.toBeInTheDocument();
   });
 
-  it('ACTIVE without a card subscription: says when the paid time ends and offers nothing to buy', async () => {
+  it('ACTIVE without a card subscription: shows the plans and add-ons turned off, and says from when (D-223)', async () => {
     openPaddleBilling(ACTIVE, NO_CARD);
     expect(await screen.findByText(/Your paid time ends on/)).toHaveTextContent('Your paid time ends on 2026-12-30');
-    expect(screen.queryByRole('button', { name: /^(Subscribe|Change plan|Upgrade|Add)/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('purchase-hold')).toHaveTextContent('After 2026-12-30 you can subscribe here');
+    expect(await button('Add projects')).toBeDisabled();
+    expect(await button('Add seats to Westlands Tower')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Subscribe/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(await button('Change plan'));
+    expect(await button('Upgrade to Enterprise')).toBeDisabled();
+    expect(await button('Downgrade to Basic')).toBeDisabled();
+    expect(screen.getByTestId('plan-ENTERPRISE')).toHaveTextContent('$230 per month');
   });
 
   it('ALREADY_SUBSCRIBED and an unreachable Paddle each read their own copy', async () => {
@@ -106,6 +113,18 @@ describe('the card', () => {
     await waitFor(() => expect(postsTo(mock, '/billing/paddle/card')).toHaveLength(1));
   });
 
+  it('while a payment is failing nothing can be changed, a smaller plan included (D-223)', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card({ status: 'past_due' }), payments: [] });
+    expect(await screen.findByTestId('purchase-hold')).toHaveTextContent(enBilling.hold.overdue);
+    await userEvent.setup().click(await button('Change plan'));
+    for (const name of ['Downgrade to Basic', 'Upgrade to Enterprise', 'Add projects', 'Add seats to Westlands Tower']) expect(await button(name)).toBeDisabled();
+  });
+
+  it('read-only with a card that is not failing: does not point at plans that are not on the page', async () => {
+    openPaddleBilling(pro(READ_ONLY), WITH_CARD);
+    expect(await screen.findByTestId('purchase-hold')).toHaveTextContent(enBilling.hold.inactive);
+  });
+
   it('a scheduled cancel: no next payment, and Undo is offered', async () => {
     openPaddleBilling(ACTIVE, { subscription: card({ cancelsAt: '2026-12-30T00:00:00.000Z' }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z' } });
     expect(await button('Undo cancellation')).toBeEnabled();
@@ -128,10 +147,11 @@ describe('the card', () => {
     expect(await screen.findByText(enBilling.unavailable.SUBSCRIPTION_ENDED)).toBeInTheDocument();
   });
 
-  it('a scheduled cancel offers nothing to buy or lower, and says why', async () => {
+  it('a scheduled cancel turns off buying, offers nothing to lower, and says why', async () => {
     openPaddleBilling(ACTIVE, { subscription: card({ nextBilledAt: null }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z', extraProjects: 2 } });
     expect(await screen.findByText(enBilling.change.cancelling)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Change plan|Upgrade|Downgrade|Add|Fewer)/ })).not.toBeInTheDocument();
+    for (const add of screen.getAllByRole('button', { name: /^Add/ })) expect(add).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Fewer/ })).not.toBeInTheDocument();
   });
 
   it('cancelling takes away the notice of an earlier change', async () => {

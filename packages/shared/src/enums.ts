@@ -193,6 +193,11 @@ export const AlertType = {
 } as const;
 export type AlertTypeValue = (typeof AlertType)[keyof typeof AlertType];
 
+/** The types that need acting on now (M21): red in the app, and the ones `GET /alerts` names one by one in `urgent` (D-223). */
+export const URGENT_ALERT_TYPES: readonly AlertTypeValue[] = [
+  AlertType.MIN_QTY, AlertType.EXPIRED, AlertType.PLAN_EXCEEDED, AlertType.TRANSFER_OVERDUE, AlertType.TRANSFER_SHORT,
+];
+
 /** Days a short-received transfer keeps raising TRANSFER_SHORT. */
 export const TRANSFER_SHORT_ALERT_DAYS = 30;
 /** Company default for how far ahead EXPIRY_SOON looks. */

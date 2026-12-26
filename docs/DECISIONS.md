@@ -11,6 +11,40 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-224 — Installing the app is offered by a card, again and again (M35)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner). Replaces D-217's Install entry in the account menu.
+
+**Decision.** A card offers to install the app once it has been of use: after a saved movement, or on opening the app more than an
+hour after the first time. Dismissed, it is back after 48 hours on a phone or tablet and after a week on a computer. Once the app is
+installed it never asks again, and it never shows inside the installed app. Refusing the browser's own dialog is a dismissal. The account
+menu has no Install entry; Help & support has it for whoever looks for it.
+
+**Consequences.** Chrome and Edge tell us when the app is installed; Safari does not, so the iPhone guide has "I've added it", which ends the
+asking. The card is decided as a screen opens, so it never pushes a form down in use. Firefox offers no installing on a computer, so
+nothing shows there. The record is per browser (`raseed.installAsk`).
+
+## D-223 — What is urgent is said once by a card, and by name on the dashboard; Billing always shows what can be bought (M35)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: the alerts became too quiet, and the options to add seats or change plan could not be found; no early
+subscription for a prepaid company; the rest are agent rulings)
+
+**Decision, alerts.**
+- A small white card says how many urgent alerts are new, on every screen but the dashboard and the alerts page. "Dismiss" or opening
+  the alerts page ends it until there is another one. One that cleared and came back is new.
+- The dashboard names up to four urgent alerts, one of each kind first.
+- The installed app's icon carries the number where the device can draw it.
+- Alerts are derived and have no id, so `GET /alerts` names each urgent one by a short hash of what it is about (`urgent`).
+
+**Decision, Billing.** Change plan, the plans, Add seats and Add projects always show to a paying company. While they cannot be used they are
+turned off, with the reason and what to do: update the card, undo the cancellation, or wait for the prepaid date. The server's
+rules are unchanged.
+
+**Consequences.** The icon's number is as new as the last time the app was open: there are no push messages. A new urgent `AlertType` goes in
+`URGENT_ALERT_TYPES` (shared) and in `alertSeverity.ts`; a test holds them together.
+
 ## D-222 — The smaller fixes of the walkthrough (M34, step 4)
 
 **Date:** 2026-12-25

@@ -8,6 +8,7 @@ import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthPro
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { BarChart } from '../components/charts/BarChart';
+import { NeedsAttention } from '../components/NeedsAttention';
 import { SetupChecklist } from '../components/SetupChecklist';
 import { displayName } from '../components/itemName';
 import { isolateName, isolateValues } from '../components/isolateName';
@@ -180,6 +181,8 @@ export function Dashboard() {
             noteTestId="urgent-alerts"
           />
         </StatStrip>
+
+        {companyWide && alertCounts && urgent > 0 && <NeedsAttention counts={alertCounts} />}
 
         {/* M18 Task 9 (D-173): below the figures while setup is unfinished; it hides itself when done or dismissed. */}
         {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}

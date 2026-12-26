@@ -9,6 +9,12 @@
   "decided_one": "A manager answered your edit request.",
   "decided_other": "A manager answered {{n}} of your edit requests.",
   "decidedAction": "See the answer",
+  "fresh_one": "{{n}} new urgent alert",
+  "fresh_other": "{{n}} new urgent alerts",
+  "view": "View",
+  "needsAttention": "Needs attention",
+  "seeAll": "See all alerts",
+  "dismiss": "Dismiss",
   "tiers": {
     "urgent": "Urgent",
     "attention": "To check",

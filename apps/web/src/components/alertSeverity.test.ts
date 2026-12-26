@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AlertType } from '@raseed/shared';
+import { AlertType, URGENT_ALERT_TYPES } from '@raseed/shared';
 import { countBySeverity, SEVERITY_ORDER, severityOf, severityOfRow, totalOf } from './alertSeverity';
 
 describe('alert severity', () => {
@@ -19,6 +19,10 @@ describe('alert severity', () => {
     const types = Object.values(AlertType);
     expect(Object.keys(expected).sort()).toEqual([...types].sort());
     for (const type of types) expect.soft(severityOf(type), type).toBe(expected[type]);
+  });
+
+  it('agrees with the server on which types are urgent (D-223)', () => {
+    expect(Object.values(AlertType).filter((type) => severityOf(type) === 'urgent').sort()).toEqual([...URGENT_ALERT_TYPES].sort());
   });
 
   it('orders the tiers most pressing first', () => {

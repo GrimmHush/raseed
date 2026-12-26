@@ -1000,12 +1000,14 @@ for (const lang of ['en', 'ar'] as const) {
       await page.emulateMedia({ reducedMotion: null });
     });
 
-    test('Install app in the account menu, once the browser offers it (M13-g, D-217)', async () => {
+    test('Install app in Help & support, once the browser offers it (M13-g, D-224)', async () => {
       await page.goto('/movements/new');
       await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
-      const account = page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) });
-      const install = page.getByRole('button', { name: common.install.install, exact: true });
-      await account.click();
+      await page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) }).click();
+      await page.getByRole('button', { name: common.support.open, exact: true }).last().click();
+      const dialog = page.getByRole('dialog');
+      const install = dialog.getByRole('button', { name: common.install.install, exact: true });
+      await expect(dialog).toBeVisible();
       await expect(install).toHaveCount(0);
       // Chromium offers no install prompt in the suite: hand the page the event it would fire.
       await page.evaluate(() => {
@@ -1013,8 +1015,7 @@ for (const lang of ['en', 'ar'] as const) {
       });
       await expect(install).toBeVisible();
       await settle(page);
-      // At desktop size only: on a phone the menu lies over the page's own text, which axe then cannot judge.
-      await axe(page, `account-menu-install-${lang}`);
+      await axe(page, `support-install-${lang}`);
       await page.keyboard.press('Escape');
     });
 

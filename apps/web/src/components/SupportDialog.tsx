@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { recentRequestIds } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from '../offline/OfflineProvider';
+import { prompt, readInstall, subscribeInstall } from '../pwa/installStore';
 import { buildDiagnostic } from '../support/diagnostic';
 import { displayWhatsapp, mailtoLink, supportConfig, whatsappLink } from '../support/supportConfig';
+import { IosInstallSteps } from './IosInstallGuide';
 import { Button, buttonLinkClass } from './ui/Button';
 import { CONTROL } from './ui/control';
 import { Dialog } from './ui/Dialog';
 
-type Mode = 'support' | 'report' | 'suggest';
+type Mode = 'support' | 'report' | 'suggest' | 'install';
 
 const LINK = 'font-medium text-brand-700 underline-offset-2 hover:underline';
 /** A mailto: link carries the message, and mail apps cut long ones. */
@@ -32,6 +34,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [report, setReport] = useState('');
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
+  const install = useSyncExternalStore(subscribeInstall, readInstall);
   const { email, whatsapp, statusUrl } = supportConfig();
 
   // T10 review I1 (WCAG 2.4.3): a mode switch unmounts the button that had focus. Focus moves to the new mode's title,
@@ -95,7 +98,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
     </div>
   );
 
-  const titleText = mode === 'report' ? t('support.reportTitle') : mode === 'suggest' ? t('support.suggestTitle') : t('support.title');
+  const titleText = t({ support: 'support.title', report: 'support.reportTitle', suggest: 'support.suggestTitle', install: 'install.guide.title' }[mode]);
   const title = <span ref={titleRef} tabIndex={-1} data-testid="support-dialog-title">{titleText}</span>;
   const back = mode !== 'support' && (
     <Button variant="ghost" onClick={() => { setMessage(''); setMode('support'); }}>{t('support.back')}</Button>
@@ -106,7 +109,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
       open={open}
       onClose={close}
       title={title}
-      describedBy="support-dialog-intro"
+      describedBy={mode === 'install' ? undefined : 'support-dialog-intro'}
       footer={<>{back}<Button variant="secondary" onClick={close}>{t('support.close')}</Button></>}
     >
       {mode === 'support' && (
@@ -152,8 +155,22 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
             <Button variant="secondary" onClick={showReport}>{t('support.report')}</Button>
             <Button variant="secondary" onClick={() => setMode('suggest')}>{t('support.suggest')}</Button>
           </div>
+          {session && install.available && (
+            <div className="border-t border-slate-200 pt-4">
+              <p className="mb-2 text-ink-muted">{t('install.message')}</p>
+              {/* The browser's own dialog where it has one; on an iPhone or iPad, how to do it by hand. */}
+              <Button variant="secondary" onClick={() => {
+                if (!install.canPrompt) return setMode('install');
+                // The button goes with the question it asks, so the focus stays in the dialog.
+                titleRef.current?.focus();
+                void prompt();
+              }}>{t('install.install')}</Button>
+            </div>
+          )}
         </div>
       )}
+
+      {mode === 'install' && <IosInstallSteps />}
 
       {mode === 'report' && (
         <div className="space-y-3 text-sm">

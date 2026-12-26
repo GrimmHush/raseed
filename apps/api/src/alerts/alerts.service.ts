@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -7,6 +8,7 @@ import {
   Role,
   TRANSFER_SHORT_ALERT_DAYS,
   TransferStatus,
+  URGENT_ALERT_TYPES,
   addDays,
   dayInZone,
   zonedDayBounds,
@@ -70,6 +72,15 @@ function itemFields(item: ItemRef) {
   return { itemId: item.id, itemCode: item.code, itemNameEn: item.nameEn, itemNameAr: item.nameAr };
 }
 
+/**
+ * What an urgent alert is about, as a short opaque id: the same alert has the same id on every read, so a client can tell
+ * a new one from one it has shown (D-223). Alerts are derived and have no id of their own.
+ */
+function urgentId(a: Alert): string {
+  const parts = [a.type, a.projectId, a.itemId, a.transferId, a.movementId, a.planLineId];
+  return createHash('sha256').update(parts.map((part) => part ?? '').join('|')).digest('base64url').slice(0, 12);
+}
+
 /** Type order, then project, then item code; then the day and the row's own id, so equal keys never swap. */
 function compare(a: Alert, b: Alert): number {
   const keys = (x: Alert) => [
@@ -110,7 +121,7 @@ export class AlertsService {
     private readonly clock: AlertsClock,
   ) {}
 
-  async list(): Promise<{ alerts: Alert[]; counts: Record<AlertTypeValue, number> }> {
+  async list(): Promise<{ alerts: Alert[]; counts: Record<AlertTypeValue, number>; urgent: string[] }> {
     const { role } = currentTenant();
     const { projectId: scope } = this.projects.scopeFilter();
     const company = await this.prisma.db.company.findFirstOrThrow({
@@ -188,7 +199,8 @@ export class AlertsService {
     alerts.sort(compare);
     const counts = Object.fromEntries(TYPE_ORDER.map((type) => [type, 0])) as Record<AlertTypeValue, number>;
     for (const alert of alerts) counts[alert.type] += 1;
-    return { alerts, counts };
+    const urgent = alerts.filter((alert) => URGENT_ALERT_TYPES.includes(alert.type)).map(urgentId);
+    return { alerts, counts, urgent };
   }
 
   /**

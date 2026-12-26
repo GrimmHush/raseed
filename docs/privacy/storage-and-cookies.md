@@ -29,7 +29,8 @@ in again (`apps/web/src/platform/platformClient.ts`).
 | `raseed.mfaNudgeDismissed.<userId>` | When the "turn on two-step sign-in" reminder was dismissed (a time only) | Kept, so the dismissal lasts its 30 days | `localUserState.ts` (`MFA_NUDGE_PREFIX`); D-110 |
 | `raseed.setupChecklistDismissed.<userId>` | The dashboard's setup checklist was hidden by this user (the value is `1`, nothing else) | Kept, so it stays hidden after the next sign-in | `apps/web/src/components/SetupChecklist.tsx` (`SETUP_DISMISS_PREFIX`); M18, D-173 |
 | `raseed.graceBannerDismissed.<companyId>.<day>` | The grace banner was dismissed that day | Kept | `apps/web/src/components/SubscriptionBanner.tsx` |
-| `raseed.installDismissedAt` | When the install prompt was dismissed | Kept | `apps/web/src/pwa/installStore.ts` |
+| `raseed.installAsk` | When the app was first used on this browser, when the install card was dismissed, and whether the app was installed | Kept | `apps/web/src/pwa/installStore.ts`; D-224 |
+| `raseed.seenAlerts.<userId>` | Which urgent alerts this user has dismissed or opened (short ids that name nothing) | Kept; ids of cleared alerts are dropped | `apps/web/src/offline/seenAlerts.ts`; D-223 |
 | `raseed.syncLease` | Which browser tab runs sync (a lock between tabs) | Overwritten while the app runs | `apps/web/src/offline/sync.ts` (`LEASE_KEY`) |
 
 ## sessionStorage
