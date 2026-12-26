@@ -11,6 +11,22 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-230 — What is new is said once by a card; Install can be put off for a day or for good (M35)
+
+**Date:** 2026-12-26
+**Status:** Decided (owner). Amends D-224 (when the Install card is back).
+
+**Decision.**
+- **A card names what is new** (`NewsNotice`), with a link to What's new. It goes once it is opened or dismissed, and comes back only for something newer.
+  Someone who has not had the walkthrough does not get it: to them everything is new.
+- **New features are not emailed.** Emails are kept for what a customer must know. A Terms version already emails every manager (D-161).
+- **Install:** "Remind me later" brings the card back after 24 hours on every device; "Don't show again" ends it. Help & support goes on offering it.
+- **One card at a time:** Install waits until the news card has been answered.
+- **"Current plan"** is marked only on the billing period the company is on. A trial has no period, so its plan is marked on both.
+
+**Consequences.** A release with something worth telling changes `LATEST_NEWS` (`news/latestNews.ts`) and `news.message` in both languages; a small
+fix changes neither (`docs/OPERATIONS.md`, releasing). "Seen" is kept in the browser, per user. The browser suites read it as seen (`e2e/fixtures.ts`).
+
 ## D-229 — A subscriber chooses when a larger purchase starts; anything smaller waits for the next payment (M35)
 
 **Date:** 2026-12-26
@@ -31,8 +47,8 @@ console paths are unchanged.
 - **Lowered at once meanwhile** (a payment is overdue, or a cancel is scheduled): a waiting number that is not smaller still is forgotten.
 - Archiving a project frees its paid seats at once, as before. Cancelling is unchanged.
 
-**Consequences.** Terms section 11 (clauses 1 and 2) says a smaller plan takes effect at once. The new rule is better for the customer, and the drafts are
-updated, but publishing a new version is the owner's step. Audit action: `SUBSCRIPTION_NEXT_CHANGED`.
+**Consequences.** Terms section 11 (clauses 1 and 2) said a smaller plan takes effect at once. Version 2026-12-26, published the same day, says the new
+rule; it applies from 2027-01-26 (`docs/legal/publish/2026-12-26/`). Audit action: `SUBSCRIPTION_NEXT_CHANGED`.
 
 ## D-228 — The walkthrough opens every screen a role needs (M35)
 

@@ -34,7 +34,7 @@ English and Arabic summaries and bodies (Markdown). A published version is never
 
 In production, run it in the api container, as for `set-plan-price` (`docs/runbooks/plan-prices.md`; the script is
 `dist/scripts/legal-publish.js`; the files must be inside the container, so stream or copy them in first, for example
-with `railway ssh`, or run the command from a workstation that has the production `PLATFORM_DATABASE_URL`). Locally or
+with `railway ssh`, as `docs/legal/publish/2026-12-26/README.md` shows, or run the command from a workstation that has the production `PLATFORM_DATABASE_URL`). Locally or
 on staging: `pnpm --filter @raseed/api legal:publish ...`.
 
 1. **Dry run** (no `--execute`). It reads both bodies, runs every check, prints what it would publish and writes

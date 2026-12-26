@@ -9,7 +9,7 @@ The newest changes come first.
 - **New urgent alerts speak up.** A small card tells you when something new is urgent, until you open it or dismiss it. The dashboard lists the most urgent ones by name.
 - **Billing shows every option.** Changing plan and adding seats or projects are always on the screen. When one can't be used yet, it says why and what to do.
 - **You choose when a change starts.** A larger plan, more seats or more projects can start now or with your next payment. Smaller ones, and a move between monthly and annual, start with your next payment. Billing lists what is waiting, and you can undo it.
-- **Put Raseed Stock on your device.** A small card offers to install the app. You can also install it from **Help & support**.
+- **Put Raseed Stock on your device.** A small card offers to install the app; you can put it off for a day or turn it off. You can also install it from **Help & support**.
 - **Newest first.** The item card starts with the latest movements, carries the item's name, and shows the reason for a return or an adjustment.
 - **Prices in one place.** Enter missing prices on the [Alerts](/alerts) screen. Saving one opens the next. In reports, stock without a price has a blank value, not 0.00.
 - **Reports on a phone.** Each row is a card, so no figure is off to the side. Very long reports stay a table.
