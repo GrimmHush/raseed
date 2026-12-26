@@ -39,6 +39,7 @@ const RETRY_REVIEWED = [
   'POST /billing/extra-seats',
   'POST /billing/extra-projects',
   'PUT /billing/extra-projects',
+  'PUT /billing/extra-seats',
   'POST /billing/plan',
   'POST /billing/export-request',
   'POST /projects',

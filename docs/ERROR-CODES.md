@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-113 codes.
+114 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -96,7 +96,8 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `SUBSCRIPTION_RENEWAL_DUE` | 409 | Your subscription needs renewing first. Choose the plan you want when you renew. | يجب تجديد اشتراكك أولاً. اختر الخطة التي تريدها عند التجديد. | (text only) |
 | `EXTRA_SEATS_PAYMENT_REQUIRED` | 409 | Extra seats must be purchased. Buy them from the billing page. | يجب شراء المقاعد الإضافية. اشترها من صفحة الفوترة. | (text only) |
 | `EXTRA_PROJECTS_PAYMENT_REQUIRED` | 409 | Extra projects must be purchased. Buy them from the billing page. | يجب شراء المشاريع الإضافية. اشترها من صفحة الفوترة. | (text only) |
-| `EXTRA_PROJECTS_IN_USE` | 409 | You have more active projects than that limit allows. Archive projects first. | لديك مشاريع نشطة أكثر مما يسمح به هذا الحد. أرشف بعض المشاريع أولاً. | (text only) |
+| `EXTRA_PROJECTS_IN_USE` | 409 | These projects are active. To remove an extra project, first archive a project that has finished. | هذه المشاريع نشطة. لإزالة مشروع إضافي، أرشف أولاً مشروعًا انتهى العمل فيه. | (text only) |
+| `EXTRA_SEATS_IN_USE` | 409 | These seats are in use. To remove an extra seat, first deactivate someone in this project. | هذه المقاعد مستخدمة. لإزالة مقعد إضافي، أوقف أولاً أحد مستخدمي هذا المشروع. | (text only) |
 | `EXTRA_PROJECTS_MAX` | 409 | A company can have at most 500 extra projects. | لا يمكن أن يتجاوز عدد المشاريع الإضافية للشركة 500 مشروع. | (text only) |
 | `PLAN_DOWNGRADE_BLOCKED` | 409 | Your company does not fit the smaller plan yet. Archive the listed projects or free up seats first. | شركتك لا تناسب الخطة الأصغر بعد. أرشف المشاريع المذكورة أو حرّر بعض المقاعد أولاً. | `routes/billing/useBillingAct.ts` |
 | `EXPORT_ALREADY_REQUESTED` | 409 | Your data export has already been requested. | تم طلب تصدير بياناتك بالفعل. | (text only) |

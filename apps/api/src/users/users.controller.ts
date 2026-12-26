@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { Request } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { MfaService } from '../auth/mfa.service';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -90,7 +91,9 @@ export class UsersController {
     });
   }
 
+  /** Allowed while read-only (D-233), as archiving a project is: it only frees a seat, to subscribe with fewer. */
   @Post(':id/deactivate')
+  @AllowWhenReadOnly()
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)
   @RetryOnDeadlock()

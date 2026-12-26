@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { flushSync } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Project, type User, type UserList } from '../api/queries';
@@ -39,7 +40,9 @@ export function Users() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   // Every user, company-wide roles included, carries a home project (D-015): the users are asked for at once from it
   // (M22 Task 7), and the list of projects confirms or replaces it when it arrives.
-  const [projectId, setProjectId] = useState(() => session?.user.homeProjectId ?? '');
+  // Billing links here for one project's people (`?project=`, D-233); one the list does not have is replaced as any other.
+  const [params] = useSearchParams();
+  const [projectId, setProjectId] = useState(() => params.get('project') ?? session?.user.homeProjectId ?? '');
   const [data, setData] = useState<UserList | null>(null);
   // The projects' own failure, and the users read's failure with the project it belongs to: the failure of a project
   // the list has not confirmed is not shown (the list may replace it).
@@ -252,7 +255,7 @@ export function Users() {
             </div>
           )}
           {actionError && <div ref={actionErrorRef} tabIndex={-1}><Alert>{actionError}</Alert></div>}
-          {canManage && <ReadOnlyReason />}
+          {canManage && <ReadOnlyReason kind="users" />}
           {mfaResetName && (
             <p ref={mfaResetDoneRef} tabIndex={-1} role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
               {isolateName(t, 'settings:users.mfaReset.done', mfaResetName)}

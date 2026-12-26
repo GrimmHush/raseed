@@ -97,6 +97,14 @@ describe('Users', () => {
       expect(callsTo(mock, `/users?projectId=${P2}`)).toHaveLength(1);
     });
 
+    it('opens on the project a link names (D-233)', async () => {
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, { [`/users?projectId=${P2}`]: list([], { used: 0, total: 5 }) });
+      render(<AuthProvider><MemoryRouter initialEntries={[`/settings/users?project=${P2}`]}><Users /></MemoryRouter></AuthProvider>);
+      expect(await screen.findByText('0 of 5 seats used')).toBeInTheDocument();
+      expect(screen.getByLabelText('Project')).toHaveValue(P2);
+      expect(callsTo(mock, LIST)).toHaveLength(0);
+    });
+
     // M22 Task 7: company-wide users carry a home project (D-015), so the users are asked for at once.
     it('asks for the users before the project list answers', async () => {
       const projects = deferred<Reply>();

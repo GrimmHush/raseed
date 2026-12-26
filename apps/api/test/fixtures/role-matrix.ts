@@ -82,6 +82,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /billing/export-request': tenant([M]),
   'POST /billing/extra-projects': tenant([M]),
   'PUT /billing/extra-projects': tenant([M]),
+  'PUT /billing/extra-seats': tenant([M]),
   'POST /billing/extra-seats': tenant([M]),
   'POST /billing/fake/complete': PUBLIC,
   'GET /billing/invoices': tenant([M]),

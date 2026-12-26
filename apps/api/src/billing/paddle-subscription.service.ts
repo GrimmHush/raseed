@@ -302,7 +302,16 @@ export class PaddleSubscriptionService {
       const plan = await db.plan.findUnique({ where: { id: to.planId } });
       if (!plan) throw DomainException.notFound('plan');
       const fit = await this.entitlements.downgradeFit(plan, to);
-      if (!fit.fits) throw DomainException.conflict(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED, fit.details);
+      if (fit.fits) continue;
+      const { activeProjects, maxProjects, seatOverflows } = fit.details;
+      const samePlan = to.planId === from.planId;
+      // Only fewer add-ons were asked for, so no smaller plan is named (D-233).
+      if (samePlan && to.extraProjects < from.extraProjects && maxProjects !== null && activeProjects > maxProjects) {
+        throw DomainException.conflict(ERROR_CODES.EXTRA_PROJECTS_IN_USE, { active: activeProjects, max: maxProjects });
+      }
+      const seats = seatOverflows.find(({ projectId }) => (to.seats[projectId] ?? 0) < (from.seats[projectId] ?? 0));
+      if (samePlan && seats) throw DomainException.conflict(ERROR_CODES.EXTRA_SEATS_IN_USE, { ...seats });
+      throw DomainException.conflict(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED, fit.details);
     }
   }
 

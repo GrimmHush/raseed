@@ -3,7 +3,8 @@
   "refundRule": "Payments are not refunded for unused time, except in a dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done.",
   "readOnly": {
     "reason": "Your subscription is read-only, so changes are turned off.",
-    "download": "Your subscription is read-only, so downloads are turned off."
+    "download": "Your subscription is read-only, so downloads are turned off.",
+    "users": "Your subscription is read-only, so changes are turned off. You can still deactivate people."
   },
   "banner": {
     "trialing_one": "Trial ends in {{count}} day",
@@ -105,7 +106,7 @@
   "seats": {
     "title": "Extra seats",
     "price": "An extra seat costs {{price}} for the rest of the period.",
-    "trialNote": "During the trial you change seats per project on the Projects screen. It is free during the trial.",
+    "trialNote": "Extra seats are free during the trial.",
     "qty": "Extra seats for {{name}}",
     "buy": "Buy",
     "buyLabel": "Buy extra seats for {{name}}",
@@ -245,8 +246,9 @@
     "trialKept": "You keep the unused days of your trial.",
     "renews": "The subscription renews automatically, and your card is charged each period, until you cancel.",
     "seller": "Paddle is the seller and takes the payment.",
-    "addOns": "Your extra seats and extra projects are added to the price at checkout.",
-    "later": "Your paid time ends on {{date}} and does not renew by itself. You can subscribe here once it has ended."
+    "later": "Your paid time ends on {{date}} and does not renew by itself. You can subscribe here once it has ended.",
+    "total_MONTHLY": "With your extras: {{price}} per month",
+    "total_ANNUAL": "With your extras: {{price}} per year"
   },
   "card": {
     "update": "Update card",
@@ -260,7 +262,8 @@
     "prepaid": "When your paid time ends you can subscribe here, then change your plan and add seats or projects. To change something sooner, write to us from Help & support.",
     "overdue": "Update your card to change your plan or add seats and projects.",
     "inactive": "Your subscription is not active, so nothing can be added now. Update your card, or write to us from Help & support.",
-    "noSubscription": "Subscribe to a plan above to add seats or projects."
+    "noSubscription": "Subscribe to a plan above to add seats or projects. You can still remove extra ones that are not in use.",
+    "trial": "Extra seats and extra projects are free during the trial. Add or remove them here."
   },
   "change": {
     "upgradeLabel": "Upgrade to {{plan}}",
@@ -358,7 +361,15 @@
     "fewerSeatsLabel": "Fewer extra seats for {{name}}",
     "keepSeats": "Extra seats to keep",
     "keepProjects": "Extra projects to keep",
-    "fewerNote": "You keep what you have until your next payment, which is then lower. Nothing is refunded."
+    "fewerNote": "You keep what you have until your next payment, which is then lower. Nothing is refunded.",
+    "setSeats": "Set extra seats",
+    "setSeatsLabel": "Set extra seats for {{name}}",
+    "setSeatsCount": "Number of extra seats",
+    "trialPrice_seat": "Free during the trial, then {{price}} a month for each extra seat.",
+    "trialPrice_project": "Free during the trial, then {{price}} a month for each extra project.",
+    "trialNote": "The number you keep is added to your plan's price when you subscribe.",
+    "beforePayingNote": "This applies at once. The price you see when you subscribe is then lower.",
+    "overdueNote": "This applies at once. The payment that is overdue now stays the same; the ones after it are lower."
   },
   "next": {
     "title": "From {{date}}:",
@@ -368,5 +379,25 @@
     "projects": "Extra projects: {{n}}",
     "seats": "Extra seats for {{name}}: {{n}}",
     "undo": "Undo these changes"
+  },
+  "inUse": {
+    "seatsShort_one": "The {{total}} seat is in use. To remove one, first deactivate someone.",
+    "seatsShort_other": "All {{total}} seats are in use. To remove one, first deactivate someone.",
+    "projectsShort_one": "Your {{total}} project is active. To remove one, first archive a project.",
+    "projectsShort_other": "Your {{total}} projects are all active. To remove one, first archive a project.",
+    "seatsAll_one": "The {{total}} seat in {{name}} is in use.",
+    "seatsAll_other": "All {{total}} seats in {{name}} are in use.",
+    "seatsHow": "To remove one, first deactivate someone in this project. Their records stay, and they just can't log in.",
+    "seatsSome_one": "{{used}} of the {{total}} seat in {{name}} is in use, so you can remove up to {{free}}.",
+    "seatsSome_other": "{{used}} of the {{total}} seats in {{name}} are in use, so you can remove up to {{free}}.",
+    "seatsHowMore": "To remove more, first deactivate someone in this project. Their records stay, and they just can't log in.",
+    "projectsAll_one": "Your {{total}} project is active.",
+    "projectsAll_other": "Your {{total}} projects are all active.",
+    "projectsHow": "To remove one, first archive a project that has finished. You can still view its history, but it can't be reopened.",
+    "projectsSome_one": "{{used}} of your {{total}} project is active, so you can remove up to {{free}}.",
+    "projectsSome_other": "{{used}} of your {{total}} projects are active, so you can remove up to {{free}}.",
+    "projectsHowMore": "To remove more, first archive a project that has finished. You can still view its history, but it can't be reopened.",
+    "openUsers": "Open Users",
+    "openProjects": "Open Projects"
   }
 }

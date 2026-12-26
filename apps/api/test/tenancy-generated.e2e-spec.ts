@@ -207,6 +207,7 @@ const returnBody = (ids: Record<string, string>) => movementBody(ids, { returnRe
  */
 export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
   'POST /billing/extra-seats': { cases: [{ body: (ids) => ({ projectId: ids.projectP1, qty: 1 }), ids: { projectId: 'projectP1' } }] },
+  'PUT /billing/extra-seats': { cases: [{ body: (ids) => ({ projectId: ids.projectP1, extraSeats: 3 }), ids: { projectId: 'projectP1' } }] }, // D-233: what it has (tenancy-fixtures.ts)
   'POST /assets/:id/assign': {
     cases: [{ body: (ids) => ({ qty: 1, projectId: ids.projectP1, issuedAt: anHourAgoIso() }), ids: { projectId: 'projectP1' } }],
   },

@@ -48,6 +48,9 @@ const NOT_WRITE_ALLOWLIST = [
   // D-049 / Ruling T4-a (M8): lowering extra projects only reduces what a renewal bills, like archiving; the
   // service refuses a raise in READ_ONLY or CANCELLED with the same SUBSCRIPTION_READ_ONLY.
   'PUT /billing/extra-projects',
+  // D-233: the same for one project's extra seats, and deactivating the people who hold them.
+  'PUT /billing/extra-seats',
+  'POST /users/:id/deactivate',
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/paddle/checkout', // M31 (D-201): the same, through Paddle

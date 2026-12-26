@@ -11,6 +11,28 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-233 — Extra seats are set on Billing in the trial, and "in use" says what to do (M35)
+
+**Date:** 2026-12-27
+**Status:** Decided (owner). Extends D-070's rule for extra projects to seats; amends D-049.
+
+**Context.** Seats were free in the trial, but no screen could set them, and the help named one that could not. After the trial an unpaid company could
+not take off extras it would be charged for. Removing a seat or project in use was refused as "your company does not fit the smaller plan".
+
+**Decision.**
+- **In the trial, Billing sets each project's extra seats,** free, with the later price beside it. Each plan shows its full price with the extras before
+  the company subscribes.
+- **After the trial, unpaid: fewer, not more.** People can be deactivated while read-only, as projects can be archived: it only frees a seat.
+  Reactivating stays refused.
+- **What is in use is named.** The button is off with the reason beside it, and the dialog says how many can go. Both link to the project's people or to
+  the projects.
+
+- **A first payment keeps only the seats it paid for.** Someone could open the checkout, add free seats, then pay the old price. Seats nobody uses go
+  first; the owner is told, as before.
+
+**Consequences.** Without a card subscription, fewer applies at once, with no refund, as for extra projects. Users takes `?project=`. The page counts
+from its last read; the server decides, with `EXTRA_SEATS_IN_USE` and `EXTRA_PROJECTS_IN_USE`.
+
 ## D-232 — The checks run on several machines, and their database does not wait for its disk
 
 **Date:** 2026-12-26

@@ -30,6 +30,15 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M35: extra seats in the trial, and what is in use (D-233, `release-2026-12-27`)
+
+`CLIENT_LEVEL` stays 2.
+
+- New: `PUT /billing/extra-seats` `{ projectId, extraSeats }` (0 to 500, as `PATCH /projects/:id` now takes too; it was 100), MANAGEMENT, by the rules of `PUT /billing/extra-projects`: more is free only in the trial; fewer in every status, read-only included, while the seats are not in use.
+- New code `EXTRA_SEATS_IN_USE` (409, `{ projectId, used, total }`). `PATCH /projects/:id` answers it, instead of `SEAT_LIMIT`, when `extraSeats` is lowered too far.
+- `POST /billing/paddle/change` and `/change/preview`: `FEWER_SEATS` and `FEWER_PROJECTS` that do not fit answer `EXTRA_SEATS_IN_USE` or `EXTRA_PROJECTS_IN_USE`, no longer `PLAN_DOWNGRADE_BLOCKED`.
+- `POST /users/:id/deactivate` is allowed while the company is read-only or cancelled.
+
 ### M35: extra projects a larger plan includes (D-231, `release-2026-12-26.5`)
 
 `CLIENT_LEVEL` stays 2.

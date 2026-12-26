@@ -166,6 +166,22 @@ describe('payments through Paddle (M31, D-201)', () => {
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
   });
 
+  it('seats added free in the trial after the checkout was priced are not kept by its payment (D-233)', async () => {
+    const [busy, quiet] = await Promise.all(['Busy', 'Quiet'].map((name) => ctx.owner.project.create({ data: { companyId, name } })));
+    await ctx.owner.user.createMany({
+      data: Array.from({ length: 4 }, (_, i) => ({ companyId, homeProjectId: busy!.id, role: 'STOREKEEPER' as const, name: `Seat ${i}`, email: `seat-${i}@paddle-trial.test`, passwordHash: 'x' })),
+    });
+    const set = (projectId: string, extraSeats: number) => http().put('/billing/extra-seats').set('Authorization', `Bearer ${token}`).send({ projectId, extraSeats }).expect(200);
+    await set(busy!.id, 1);
+    await checkout().expect(200);
+    await set(quiet!.id, 20);
+    await send(paid('txn_1', T0, month(1), { items: [item(PRODUCTS.BASIC, 1), item(PRODUCTS.EXTRA_SEAT, 1)] })).expect(200);
+    const seats = async (id: string) => (await ctx.owner.project.findUniqueOrThrow({ where: { id } })).extraSeats;
+    expect((await subscription()).status).toBe('ACTIVE');
+    // The seat in use was paid for and stays; the free ones go.
+    expect([await seats(busy!.id), await seats(quiet!.id)]).toEqual([1, 0]);
+  });
+
   it('when Paddle cannot be reached to keep the trial days, access stands and the next delivery finishes it', async () => {
     await checkout().expect(200);
     const event = paid('txn_1', T0, month(1));
@@ -507,6 +523,21 @@ describe('payments through Paddle (M31, D-201)', () => {
       for (const name of ['One', 'Two']) await addProject(name);
       const before = patches().length;
       expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.code).toBe(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED);
+      expect(patches()).toHaveLength(before);
+    });
+
+    it('extra projects or seats in use are refused as in use, not as a smaller plan (D-233)', async () => {
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      const site = await addProject('One');
+      await addProject('Two');
+      expect((await change({ kind: 'FEWER_PROJECTS', qty: 1 }).expect(409)).body).toMatchObject({ code: ERROR_CODES.EXTRA_PROJECTS_IN_USE, details: { active: 2, max: 1 } });
+      await change({ kind: 'EXTRA_SEATS', projectId: site, qty: 1 }).expect(200);
+      const seated = await ctx.owner.user.count({ where: { homeProjectId: site, active: true } });
+      await ctx.owner.user.createMany({
+        data: Array.from({ length: 4 - seated }, (_, i) => ({ companyId, homeProjectId: site, role: 'STOREKEEPER' as const, name: `Seat ${i}`, email: `seat-${i}@paddle-in-use.test`, passwordHash: 'x' })),
+      });
+      const before = patches().length;
+      expect((await change({ kind: 'FEWER_SEATS', projectId: site, qty: 1 }).expect(409)).body).toMatchObject({ code: ERROR_CODES.EXTRA_SEATS_IN_USE, details: { projectId: site, used: 4, total: 3 } });
       expect(patches()).toHaveLength(before);
     });
 
