@@ -234,9 +234,13 @@ async function signIn(page: Page, lang: Lang, who: Credentials): Promise<void> {
   await expect(homeHeading(page, lang)).toBeVisible();
 }
 
+// CI may run the two languages and the console on different machines (D-232); each stays together, so it is seeded once.
+test.describe.configure({ mode: 'parallel' });
+
 for (const lang of ['en', 'ar'] as const) {
   // Not serial: a finding on one role must not hide the next one's.
   test.describe(`every screen by keyboard, in ${lang}`, () => {
+    test.describe.configure({ mode: 'default' });
     let seeded: SeededScreens;
     test.use({
       viewport: DESKTOP,

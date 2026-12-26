@@ -508,6 +508,9 @@ async function eachMovementType(page: Page, copy: Copy, screen: string): Promise
   return names;
 }
 
+// Each group below is whole and in order, but CI may run the groups on different machines (D-232).
+test.describe.configure({ mode: 'parallel' });
+
 for (const lang of ['en', 'ar'] as const) {
   const copy = COPY[lang];
   const { alerts, assets, auth, billing, catalog, common, guide, imports, landing, movements, offline, plan, reports, settings, transfers } = copy;
