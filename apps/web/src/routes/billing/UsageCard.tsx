@@ -95,7 +95,7 @@ function Row({ name, used, note, testId, children }: { name: ReactNode; used: st
         <p className="font-semibold text-ink">{name}</p>
         <p className="text-sm text-ink-muted">{used}{note && <> ({note})</>}</p>
       </div>
-      <div className="flex flex-wrap gap-2 sm:max-w-md sm:justify-end">{children}</div>
+      <div className="flex flex-wrap gap-2 sm:max-w-2xl sm:justify-end">{children}</div>
     </li>
   );
 }

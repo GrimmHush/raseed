@@ -66,7 +66,6 @@ export function SubscribeCard({ plans, summary, busy, onSubscribe, onChoose }: {
           {trialing && <li>{t('billing:subscribe.trialKept')}</li>}
           <li>{t('billing:subscribe.renews')}</li>
           <li>{t('billing:subscribe.seller')}</li>
-          {hasAddOns && <li>{t('billing:subscribe.addOns')}</li>}
         </ul>
       )}
     >

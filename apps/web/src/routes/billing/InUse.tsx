@@ -36,7 +36,7 @@ export function InUseReason({ held, id }: { held: Held; id: string }) {
   const total = (held.included ?? 0) + held.owned;
   const count = { count: total, total: formatInt(total, i18n.language as LocaleValue) };
   return (
-    <div className="flex w-full flex-wrap items-center gap-x-3 text-sm text-ink">
+    <div className="flex w-full flex-wrap items-center gap-x-3 text-sm text-ink sm:justify-end">
       <p id={id}>{t(held.project ? 'billing:inUse.seatsShort' : 'billing:inUse.projectsShort', count)}</p>
       <span className="text-brand-700"><MakeRoomLink project={held.project} /></span>
     </div>

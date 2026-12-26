@@ -106,7 +106,7 @@ describe('a paying company', () => {
     expect(seats).toHaveAccessibleDescription(/All 4 seats are in use/);
     const projects = await button('Fewer extra projects');
     expect(projects).toBeDisabled();
-    expect(projects).toHaveAccessibleDescription(/All 11 of your projects are active/);
+    expect(projects).toHaveAccessibleDescription(/Your 11 projects are all active/);
     expect(screen.getByRole('link', { name: 'Open Users' })).toHaveAttribute('href', `/settings/users?project=${P1}`);
     expect(screen.getByRole('link', { name: 'Open Projects' })).toBeInTheDocument();
   });
