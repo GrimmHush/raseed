@@ -34,7 +34,7 @@ Routes are written without the `/api` prefix the web origin adds.
 
 `CLIENT_LEVEL` stays 2.
 
-- `POST /billing/paddle/change` and `/change/preview`: `PLAN` takes an optional `extraProjects`, how many stay from the next payment. Left out, all do.
+- `POST /billing/paddle/change` and `/change/preview`: `PLAN` takes an optional `extraProjects`, how many there are from the next payment. Left out, that number stays as it is.
 
 ### M35: when a change starts (D-229, released 2026-12-26 as `.2`)
 

@@ -24,10 +24,11 @@ though Professional alone includes 3 for $140.
 - **They end with the next payment,** also when the plan starts now, with no refund: D-229's rule for anything that gets smaller.
 - **Extra seats always stay:** every plan has the same seats per project. **Downgrading keeps every extra,** which may be what makes the smaller plan fit.
 - **The dialog lists what is paid for from the next payment** whenever there are extras.
-- **Turning back from a larger plan that waits brings the extra projects back.**
+- **A change made while another waits** counts from the projects ordered for the next payment, so turning back from a larger plan, or choosing a smaller
+  one after it, brings the extra projects back.
 
 **Consequences.** The browser works out the number and sends it (`extraProjects` on `PLAN`); the server never lets it be more than the company has. A
-request without it keeps them all, so an installed older app behaves as before. The first subscription is unchanged: there the extras are chosen freely in the trial.
+request without it leaves the number for the next payment as it is, so an installed older app behaves as before. The first subscription is unchanged: there the extras are chosen freely in the trial.
 
 ## D-230 — What is new is said once by a card; Install can be put off for a day or for good (M35)
 

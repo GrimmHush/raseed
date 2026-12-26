@@ -9,10 +9,15 @@ import type { PlanStep } from './useCardPurchases';
 
 export type NextPurchase = NonNullable<NonNullable<PaddleBilling['subscription']>['next']>;
 
-/** The extra projects still needed on `to` to have as many projects as on `from` with `extras` (D-231). */
-function neededOn(from: BillingPlan, to: BillingPlan, extras: number): number {
-  if (to.maxProjects === null || from.maxProjects === null) return to.maxProjects === null ? 0 : extras;
-  return Math.min(extras, Math.max(0, from.maxProjects + extras - to.maxProjects));
+/**
+ * How many extra projects go with `plan` (D-231): as many as it takes to have the projects ordered for the next payment,
+ * on whichever is larger of today's plan and the one that comes then. Never more than there are, today or then.
+ */
+function neededOn(plan: BillingPlan, current: BillingPlan, comes: BillingPlan, extras: { today: number; waiting: number }): number {
+  if (plan.id === comes.id) return extras.waiting;
+  if (plan.maxProjects === null) return 0;
+  const ordered = Math.max(current.maxProjects ?? Infinity, comes.maxProjects ?? Infinity) + extras.waiting;
+  return Math.min(Math.max(extras.today, extras.waiting), Math.max(0, ordered - plan.maxProjects));
 }
 
 /**
@@ -41,18 +46,19 @@ export function ChangePlanCard({ plans, current, interval, extras, next, renewsA
   const renewsOn = { planId: next?.planId ?? current.id, interval: next?.interval ?? interval };
   const [shown, setShown] = useState<BillingIntervalValue>(renewsOn.interval);
   const waiting = next?.extraProjects ?? extras.extraProjects;
-  const comes = plans.find((p) => p.id === renewsOn.planId);
-  // A larger plan that waits may have let some go: another choice starts again from what the company has.
-  const owned = comes && comes.monthlyPriceUsd > current.monthlyPriceUsd ? Math.max(extras.extraProjects, waiting) : waiting;
+  const comes = plans.find((p) => p.id === renewsOn.planId) ?? current;
+  const most = Math.max(extras.extraProjects, waiting);
   const date = renewsAt && <bdi className="whitespace-nowrap tabular-nums">{day(renewsAt)}</bdi>;
 
   const action = (plan: BillingPlan) => {
     const name = t(`billing:plans.${plan.id}`);
     const larger = plan.monthlyPriceUsd > current.monthlyPriceUsd;
     const chosen = plan.id === renewsOn.planId && shown === renewsOn.interval;
-    // The one that waits was settled when it was chosen.
-    const extraProjects = chosen ? waiting : owned;
-    const needed = larger && !chosen ? neededOn(current, plan, owned) : extraProjects;
+    const needed = neededOn(plan, current, comes, { today: extras.extraProjects, waiting });
+    // What can be kept is asked once, for a larger plan: a larger one that waits may already have let some go.
+    const asks = larger && plan.id !== comes.id;
+    const kept = comes.monthlyPriceUsd > current.monthlyPriceUsd ? most : waiting;
+    const extraProjects = asks ? Math.max(needed, kept) : needed;
     const step: PlanStep = { plan, interval: shown, extraSeats: next?.extraSeats ?? extras.extraSeats, extraProjects, needed };
     const change = { kind: 'PLAN' as const, planId: plan.id, interval: shown, ...(needed === waiting ? {} : { extraProjects: needed }) };
     const button = (label: string, title: string, variant: 'primary' | 'secondary' | 'ghost', changes: PaddleChangeInput[]) => (

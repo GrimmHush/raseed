@@ -279,6 +279,35 @@ describe('extras when the plan changes (D-231)', () => {
     await waitFor(() => expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY', extraProjects: 2 }]));
   });
 
+  type Next = NonNullable<NonNullable<Parameters<typeof card>[0]>['next']>;
+  /** Basic 1 project, Professional 3, Enterprise 5, as sold. What is asked for when `press` is chosen while `next` waits. */
+  const asked = async (planId: 'BASIC' | 'PROFESSIONAL', today: number, next: Partial<Next>, press: string, annual = false) => {
+    const limits: Record<string, number> = { BASIC: 1, PROFESSIONAL: 3, ENTERPRISE: 5 };
+    const plans = PLANS.map((p) => ({ ...p, maxProjects: limits[p.id]! }));
+    const sub = { ...ACTIVE, planId };
+    const live = { subscription: card({ next: { planId, interval: 'MONTHLY', extraProjects: today, extraSeats: 0, seats: [], ...next } }), payments: [] };
+    const mock = openPaddleBilling(sub, live, { over: { extraProjects: today }, handlers: { '/billing/plans': reply(200, { plans }), [PREVIEW]: previews } });
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    if (annual) await u.click(screen.getByRole('radio', { name: 'Annual' }));
+    await u.click(await button(press));
+    await waitFor(() => expect(postsTo(mock, PREVIEW).length).toBeGreaterThan(0));
+    // Left out: the number that waits stays as it is.
+    return (bodyOf(postsTo(mock, PREVIEW)[0]) as { extraProjects?: number }).extraProjects ?? next.extraProjects ?? today;
+  };
+
+  it.each([
+    ['a smaller plan after an upgrade that let them go: all are back, as before the upgrade', 'PROFESSIONAL', 2, { extraProjects: 0 }, 'Downgrade to Basic', false, 2],
+    ['the other billing period keeps projects added for the next payment', 'BASIC', 2, { planId: 'PROFESSIONAL', extraProjects: 5 }, 'Switch to Professional, billed annually', true, 5],
+    ['the other billing period of a second upgrade', 'PROFESSIONAL', 5, { planId: 'ENTERPRISE', extraProjects: 1 }, 'Switch to Enterprise, billed annually', true, 1],
+    ['a second upgrade while the first lets some go', 'PROFESSIONAL', 5, { extraProjects: 3 }, 'Upgrade to Enterprise', false, 1],
+    ['turning back from a smaller plan keeps what it had', 'PROFESSIONAL', 3, { planId: 'BASIC' }, 'Keep Professional', false, 3],
+    ['turning back from a smaller plan keeps a lower number asked for before', 'PROFESSIONAL', 3, { planId: 'BASIC', extraProjects: 1 }, 'Keep Professional', false, 1],
+    ['a larger plan while a smaller one waits', 'PROFESSIONAL', 3, { planId: 'BASIC' }, 'Upgrade to Enterprise', false, 1],
+  ] as const)('%s', async (_name, planId, today, next, press, annual, expected) => {
+    expect(await asked(planId, today, next, press, annual)).toBe(expected);
+  });
+
   it('without extras nothing is said', async () => {
     open();
     const u = userEvent.setup();
