@@ -1,0 +1,41 @@
+# M35 close-out: easier to find, easier to start, dark mode
+
+**In plain words.** Billing always shows how to change plan and add seats or projects. New urgent alerts speak up once. The app offers to be
+installed. New users are shown around. There is a dark mode.
+
+- **Plan:** `docs/superpowers/plans/2026-12-25-m35-easier-to-find-and-start.md`. **Decisions:** D-223 to D-226.
+- **No migration.** API: `GET /alerts` gains `urgent`.
+
+## Delivered
+
+| Part | Where | Checked by |
+|---|---|---|
+| Billing options always shown, with the reason when off | `PaddleBilling.tsx`, `UsageCard.tsx`, `purchaseHold.ts`, `HoldReason.tsx` | `PaddleBilling.test.tsx` |
+| Card for new urgent alerts | `UrgentNotice.tsx`, `seenAlerts.ts`, `alerts.service.ts` | `UrgentNotice.test.tsx`, `alerts.e2e-spec.ts` |
+| Urgent alerts by name on the dashboard | `NeedsAttention.tsx`, `alertRow.tsx` | `NeedsAttention.test.tsx` |
+| Number on the installed app's icon | `appBadge.ts` | not proven on a device |
+| Install card, and Install in Help & support | `InstallNotice.tsx`, `installStore.ts`, `SupportDialog.tsx` | `installStore.test.ts`, `InstallNotice.test.tsx`, `a11y.spec.ts` |
+| Prices that count on the front page | `useCountTo.ts`, `LandingPricing.tsx` | `useCountTo.test.ts`, `landing.spec.ts` |
+| Walkthrough by role | `tour/` | `Tour.test.tsx`, `a11y.spec.ts` |
+| Dark mode | `palette.ts`, `theme/themeStore.ts`, `ThemeControl.tsx`, `locale-boot.js` | `contrast.test.ts` (both themes), `themeStore.test.ts`, `focusOutline.test.ts`, `a11y.spec.ts` |
+| Role guide pictures taken in CI; upgrade fixture on the live schema | `screens.yml`, `release-fixture.sql` | the `screens` and `upgrade` jobs |
+
+An independent review of the whole change found nine points. Eight were fixed. The ninth is wanted: the install card is decided as a screen opens,
+so it never pushes a form down in use.
+
+## Rulings, and what each costs if wrong
+
+1. **A prepaid company cannot subscribe early** (owner). It sees the options turned off and the date. If wrong: the checkout's refusal and
+   the billing date it asks Paddle for.
+2. **The walkthrough is remembered per browser,** so everyone sees it once on each device. If wrong: a column on the user.
+3. **A dark device gets a dark app** after the first sign-in, without being asked. If wrong: the default in `adoptDeviceTheme`.
+4. **The front page and paper stay light.** If wrong: `holdLight` in `Landing.tsx`.
+5. **On an iPhone the user says "I've added it".** Safari does not tell us, so without it the card is back every 48 hours.
+
+## Owed to the owner: real devices
+
+The install card and the icon number on an Android phone and an iPhone; dark mode on a phone outdoors.
+
+## Questions for the client
+
+None new.

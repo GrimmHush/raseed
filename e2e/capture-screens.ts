@@ -95,8 +95,9 @@ test.describe.serial('screens', () => {
           await settled(page);
           if (route.via) {
             await page.getByRole('link', { name: ROW_ACTIONS[lang][route.via.action], exact: true }).first().click();
+            // Waited for: the screen's code may still be on its way, and the card stays up until it is there (M33).
+            await expect.soft(page, `${role} ${route.name}: opened from the card`).toHaveURL((url) => route.via!.lands.test(url.pathname));
             await settled(page);
-            expect.soft(new URL(page.url()).pathname, `${role} ${route.name}: opened from the card`).toMatch(route.via.lands);
             // The form itself, not the "start from the item card" notice.
             await expect.soft(page.getByLabel(CHANGE_REASON[lang], { exact: true }), `${role} ${route.name}: the form`).toBeVisible();
           } else {

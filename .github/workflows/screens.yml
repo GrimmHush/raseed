@@ -2,7 +2,8 @@ name: screens
 
 # M28 (checklists 06 and 14): a picture of every screen, per role, at 360x800 and 1440x900, in English and Arabic,
 # with the import preview's row errors (e2e/capture-screens.ts). For people to look at: nothing is compared and it is
-# not a required check. Run it by hand from the Actions tab before a release; it also runs when the capture changes.
+# not a required check. It also takes the pictures of the role guides (e2e/capture-role-guides.ts), as an artifact to look
+# at and commit to apps/web/public/guide/roles. Run it by hand from the Actions tab before a release; it also runs when the capture changes.
 # The database steps are those of ci.yml's `browser` job; keep them in step.
 on:
   workflow_dispatch:
@@ -11,6 +12,7 @@ on:
       - .github/workflows/screens.yml
       - playwright.screens.config.ts
       - e2e/capture-screens.ts
+      - e2e/capture-role-guides.ts
       - e2e/helpers/seed-screens.ts
 
 permissions:
@@ -64,5 +66,16 @@ jobs:
         with:
           name: screens
           path: out/evidence/m12-screens/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Capture the role guides
+        if: always()
+        run: pnpm guide:screenshots capture-role-guides
+      - name: Upload the role guides
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: role-guides
+          path: apps/web/public/guide/roles/
           retention-days: 30
           if-no-files-found: error

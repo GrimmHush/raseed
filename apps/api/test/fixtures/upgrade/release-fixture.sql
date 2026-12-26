@@ -4,8 +4,9 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-23.2 (M31, billing through Paddle; 60 migrations, newest 20261224110000_m31_paddle_changes). Updated on
--- 2026-12-23: the three provider_* tables of M31 have rows below. The releases before it were 2026-12-22.2 (M27 and the
+-- release-2026-12-25.2 (M34; 62 migrations, newest 20261225180000_m34_card_last4). Updated on 2026-12-25: M34 added three
+-- columns and no table, so a decided request carries "decisionSeenAt" and the paid Paddle transaction its card. The releases
+-- before it were 2026-12-23.2 (M31, the three provider_* tables), 2026-12-22.2 (M27 and the
 -- legal texts), 2026-12-20 (M25 and M26), 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13
 -- release of 2026-12-17. When `release`
 -- moves, rewrite it again
@@ -228,6 +229,14 @@ VALUES ('a0000000-0000-4000-8000-00000000001c', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-00000000000c', 'VOID', 'PENDING', NULL,
         'Fixture: issued to the wrong block', 'a0000000-0000-4000-8000-000000000005', now());
 
+-- One a manager rejected, and whose storekeeper has seen the answer (M34, D-219).
+INSERT INTO "edit_requests" ("id", "companyId", "projectId", "movementId", "kind", "status", "proposed", "reason",
+                             "requestedById", "decidedById", "decidedAt", "decisionNote", "decisionSeenAt", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-00000000002c', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-00000000000c', 'VOID', 'REJECTED', NULL,
+        'Fixture: entered twice', 'a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000004',
+        now() - INTERVAL '2 days', 'Fixture: it was issued twice', now() - INTERVAL '1 day', now() - INTERVAL '1 day');
+
 INSERT INTO "project_list_entries" ("id", "companyId", "projectId", "kind", "value")
 VALUES ('a0000000-0000-4000-8000-00000000001d', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000003', 'BLOCK', 'B1');
@@ -317,16 +326,17 @@ VALUES ('a0000000-0000-4000-8000-000000000025', 'a0000000-0000-4000-8000-0000000
 
 INSERT INTO "provider_transactions" ("id", "companyId", "provider", "status", "reference", "transactionId",
                                      "subscriptionId", "origin", "requested", "invoiceNumber", "currency", "netMinor",
-                                     "taxMinor", "totalMinor", "periodStartsAt", "periodEndsAt", "paidAt", "createdAt")
+                                     "taxMinor", "totalMinor", "periodStartsAt", "periodEndsAt", "paidAt", "cardType",
+                                     "cardLast4", "createdAt")
 VALUES ('a0000000-0000-4000-8000-000000000026', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'OPEN',
         'fixture-paddle-ref-1', NULL, NULL, NULL,
         '{"planId": "BASIC", "interval": "MONTHLY", "extraSeats": 0, "extraProjects": 0}', NULL, NULL, NULL, NULL, NULL,
-        NULL, NULL, NULL, now() - INTERVAL '11 days'),
+        NULL, NULL, NULL, NULL, NULL, now() - INTERVAL '11 days'),
        ('a0000000-0000-4000-8000-000000000027', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'COMPLETED',
         'fixture-paddle-ref-2', 'txn_fixture_1', 'sub_fixture_1', 'api',
         '{"planId": "PROFESSIONAL", "interval": "MONTHLY", "extraSeats": 0, "extraProjects": 0}', 'fixture-1001', 'USD',
         13100, 2096, 15196, now() - INTERVAL '10 days', now() + INTERVAL '20 days', now() - INTERVAL '10 days',
-        now() - INTERVAL '10 days');
+        'visa', '4242', now() - INTERVAL '10 days');
 
 INSERT INTO "provider_adjustments" ("id", "companyId", "provider", "adjustmentId", "transactionRowId", "action", "status",
                                     "currency", "taxMinor", "totalMinor", "lastEventAt", "createdAt")
