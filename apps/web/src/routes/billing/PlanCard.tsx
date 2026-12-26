@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BillingInterval, SubscriptionStatus, formatInt, type BillingPlan, type BillingSummary, type LocaleValue } from '@raseed/shared';
+import { SubscriptionStatus, type BillingPlan, type BillingSummary } from '@raseed/shared';
 import { isolateValues } from '../../components/isolateName';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { scheduledCancel } from './CancelSubscription';
-import { MONTHS_PER_YEAR, useMoney } from './money';
+import { PriceParts, periodPrice, useMoney } from './money';
 
 const STATUS_TONE = {
   [SubscriptionStatus.ACTIVE]: 'success',
@@ -30,7 +30,7 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, children, ac
   footer?: ReactNode;
 }) {
   const { t } = useTranslation('billing');
-  const { status, daysLeft, interval } = summary.subscription;
+  const { status, daysLeft } = summary.subscription;
   const paying = status === SubscriptionStatus.ACTIVE || status === SubscriptionStatus.GRACE;
   return (
     <Card title={t('billing:summary.title')} className="space-y-4">
@@ -42,7 +42,7 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, children, ac
           <span data-testid="billing-status"><Badge tone={STATUS_TONE[status]}>{t(`billing:status.${status}`)}</Badge></span>
           {status === SubscriptionStatus.TRIALING && daysLeft !== null && <span className="text-sm text-ink-muted">{t('billing:daysLeft', { count: daysLeft })}</span>}
         </div>
-        {paying && renews && <Price summary={summary} plan={plan} annual={interval === BillingInterval.ANNUAL} />}
+        {paying && renews && <Price summary={summary} plan={plan} />}
       </div>
       <div className="space-y-1">
         <WhatNext summary={summary} day={day} nextPayment={nextPayment} renews={renews} />
@@ -56,27 +56,15 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, children, ac
 }
 
 /** The plan and its extras, as one price; the parts are listed only when there is more than the plan. */
-function Price({ summary, plan, annual }: { summary: BillingSummary; plan: BillingPlan; annual: boolean }) {
-  const { t, i18n } = useTranslation('billing');
+function Price({ summary, plan }: { summary: BillingSummary; plan: BillingPlan }) {
+  const { t } = useTranslation('billing');
   const { usd } = useMoney();
-  const months = annual ? MONTHS_PER_YEAR : 1;
-  const base = annual ? plan.annualPriceUsd : plan.monthlyPriceUsd;
-  const extras = [
-    { label: t('billing:seats.title'), count: summary.usage.seats.reduce((sum, seat) => sum + seat.extraSeats, 0), each: plan.extraSeatPriceUsd * months },
-    { label: t('billing:extraProjects.title'), count: summary.subscription.extraProjects, each: plan.extraProjectPriceUsd * months },
-  ].filter((extra) => extra.count > 0);
-  const total = extras.reduce((sum, extra) => sum + extra.count * extra.each, base);
+  const { interval, extraProjects } = summary.subscription;
+  const held = { interval, extraProjects, extraSeats: summary.usage.seats.reduce((sum, seat) => sum + seat.extraSeats, 0) };
   return (
     <div data-testid="billing-price" className="space-y-1 text-ink">
-      <p>{isolateValues(t, `billing:state.price_${annual ? 'ANNUAL' : 'MONTHLY'}`, { price: <strong className="font-semibold">{usd(total)}</strong> })}</p>
-      {extras.length > 0 && (
-        <ul className="text-sm text-ink-muted">
-          <li>{t(`billing:plans.${plan.id}`)}: {usd(base)}</li>
-          {extras.map(({ label, count, each }) => (
-            <li key={label}>{label}: <bdi className="tabular-nums">{formatInt(count, i18n.language as LocaleValue)}</bdi> × {usd(each)}</li>
-          ))}
-        </ul>
-      )}
+      <p>{isolateValues(t, `billing:state.price_${interval}`, { price: <strong className="font-semibold">{usd(periodPrice(plan, held))}</strong> })}</p>
+      {held.extraSeats + held.extraProjects > 0 && <PriceParts plan={plan} held={held} />}
     </div>
   );
 }

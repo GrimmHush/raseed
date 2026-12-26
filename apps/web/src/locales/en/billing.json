@@ -212,6 +212,14 @@
     "used": "Your one data export has already been provided."
   },
   "usd": "${{amount}}",
+  "extras": {
+    "all": "{{plan}} includes {{max}} projects, so you no longer need your extra projects ({{owned}}). They end with your next payment.",
+    "some": "{{plan}} includes {{max}} projects, so you need fewer extra projects: {{needed}} instead of {{owned}}. The others end with your next payment.",
+    "unlimited": "{{plan}} has no project limit, so you no longer need your extra projects ({{owned}}). They end with your next payment.",
+    "keep_MONTHLY": "Keep them anyway, for {{price}} per month",
+    "keep_ANNUAL": "Keep them anyway, for {{price}} per year",
+    "then": "What you pay for from your next payment, before tax:"
+  },
   "failure": {
     "changeDeclined": "The payment was refused. Nothing was changed and nothing was charged. Update your card or ask your bank, then try again.",
     "changeUnknown": "We could not confirm the result, so we do not know yet whether the change was made or your card was charged. Refresh this page in a few minutes and check before you try again.",

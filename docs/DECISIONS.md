@@ -14,7 +14,7 @@ Find the change by its symbol, file or commit subject instead.
 ## D-232 — The checks run on several machines, and their database does not wait for its disk
 
 **Date:** 2026-12-26
-**Status:** Decided (owner: the checks took too long). Amends D-165. D-231 is the extra projects of a larger plan, in its own pull request.
+**Status:** Decided (owner: the checks took too long). Amends D-165.
 
 **Context.** A run took 15 to 21 minutes. The API suite (13 to 21) and the browser suite (15 to 16) each ran one test at a time on one machine, and the
 API suite empties every table before each test, which Postgres made safe against a power cut each time.
@@ -31,6 +31,25 @@ also by office and stores; each group is still whole and in order, with its own 
 machine takes: when one becomes much slower than the rest, move its share. One run uses about 20 machines, GitHub's limit at once for a free
 account, so a second run at the same time waits its turn. Artifacts carry the machine's
 number (`playwright-report-3`). More machines cost nothing while the repository is public.
+
+## D-231 — A larger plan lets go of the extra projects it includes (M35)
+
+**Date:** 2026-12-26
+**Status:** Decided (owner). Amends D-070 (extra projects carried across every plan change) for card subscriptions.
+
+**Context.** Extras went along with a plan change unsaid. Basic with two extra projects (3 projects, $155) became Professional with 5 projects for $220,
+though Professional alone includes 3 for $140.
+
+**Decision.**
+- **Upgrading:** only the extra projects still needed to have as many projects as before stay. The dialog says so, and offers to keep them all.
+- **They end with the next payment,** also when the plan starts now, with no refund: D-229's rule for anything that gets smaller.
+- **Extra seats always stay:** every plan has the same seats per project. **Downgrading keeps every extra,** which may be what makes the smaller plan fit.
+- **The dialog lists what is paid for from the next payment** whenever there are extras.
+- **A change made while another waits** counts from the projects ordered for the next payment, so turning back from a larger plan, or choosing a smaller
+  one after it, brings the extra projects back.
+
+**Consequences.** The browser works out the number and sends it (`extraProjects` on `PLAN`); the server never lets it be more than the company has. A
+request without it leaves the number for the next payment as it is, so an installed older app behaves as before. The first subscription is unchanged: there the extras are chosen freely in the trial.
 
 ## D-230 — What is new is said once by a card; Install can be put off for a day or for good (M35)
 

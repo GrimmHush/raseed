@@ -22,6 +22,8 @@ Choose **Change plan** to move to another plan, and choose **Monthly** or **Annu
 - **A smaller plan, fewer extra seats or fewer extra projects**: starts with your next payment. You keep what you paid for until then, and nothing is refunded. A smaller plan is possible only when your active projects and seats fit it; the screen lists what to archive or free first.
 - **Monthly to annual, or annual to monthly**: starts when the month or year you paid for ends. If you also choose a larger plan and start it now, you pay for it at your current billing until then.
 
+Your extra seats and extra projects go with you to another plan. If a larger plan already includes some of your extra projects, those end with your next payment, so you don't pay twice. You never have fewer projects than before, and you can choose to keep them all. The screen lists what you pay for before you confirm.
+
 What is waiting is listed under your plan, with the date and the new price. Until that day you can add to it, or choose **Undo these changes**. It starts when that payment goes through. If a waiting smaller plan leaves no room for a new project or user, undo the change first.
 
 If these buttons are grey, the screen says why: a payment failed, the subscription is set to cancel, or you have already paid ahead without a card.

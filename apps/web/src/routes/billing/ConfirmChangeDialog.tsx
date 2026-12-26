@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PaddlePreview } from '@raseed/shared';
+import { BillingInterval, formatInt, type LocaleValue, type PaddlePreview } from '@raseed/shared';
 import { isolateValues } from '../../components/isolateName';
 import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
-import { useMoney } from './money';
-import type { ChangeOption, PendingChange } from './useCardPurchases';
+import { MONTHS_PER_YEAR, PriceParts, useMoney } from './money';
+import type { ChangeOption, PendingChange, PlanStep } from './useCardPurchases';
 
 /** The last step before a card is charged or something waits for the next payment; with more than one start, which (D-229). */
 export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }: {
@@ -16,7 +16,9 @@ export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }
   onDismiss: () => void;
 }) {
   const { t } = useTranslation('billing');
-  const { options } = pending;
+  const { step, keeping } = pending;
+  const [keep, setKeep] = useState(false);
+  const options = keep && keeping ? keeping : pending.options;
   const [chosen, setChosen] = useState(0);
   const option = options[chosen] ?? options[0]!;
   const { preview } = option;
@@ -40,6 +42,7 @@ export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }
             {options.map((each, i) => <Start key={i} preview={each.preview} day={day} checked={i === chosen} onChoose={() => setChosen(i)} />)}
           </fieldset>
         )}
+        {step && step.extraSeats + step.extraProjects > 0 && <Extras step={step} keep={keep} busy={busy} onKeep={keeping ? setKeep : undefined} />}
         <div className="space-y-3">{preview.atRenewal ? <AtRenewal preview={preview} day={day} /> : <Charge preview={preview} day={day} />}</div>
       </div>
     </Dialog>
@@ -61,6 +64,31 @@ function Start({ preview, day, checked, onChoose }: { preview: PaddlePreview; da
         {later ? t('billing:change.payNothing') : isolateValues(t, 'billing:change.payToday', { amount: minor(preview.totalMinor, preview.currency) })}
       </span>
     </label>
+  );
+}
+
+/** The extras that go with the plan, and the extra projects it makes needless (D-231). */
+function Extras({ step, keep, busy, onKeep }: { step: PlanStep; keep: boolean; busy: boolean; onKeep?: (keep: boolean) => void }) {
+  const { t, i18n } = useTranslation('billing');
+  const { usd } = useMoney();
+  const n = (value: number) => <bdi className="tabular-nums">{formatInt(value, i18n.language as LocaleValue)}</bdi>;
+  const { plan, interval, extraSeats, extraProjects, needed } = step;
+  const saved = (extraProjects - needed) * plan.extraProjectPriceUsd * (interval === BillingInterval.ANNUAL ? MONTHS_PER_YEAR : 1);
+  const covered = plan.maxProjects === null ? 'unlimited' : needed === 0 ? 'all' : 'some';
+  return (
+    <div data-testid="plan-extras" className="space-y-2 rounded-control bg-surface p-3 text-sm text-ink">
+      {onKeep && (
+        <>
+          <p>{isolateValues(t, `billing:extras.${covered}`, { plan: t(`billing:plans.${plan.id}`), max: n(plan.maxProjects ?? 0), needed: n(needed), owned: n(extraProjects) })}</p>
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+            <input type="checkbox" checked={keep} disabled={busy} onChange={(e) => onKeep(e.target.checked)} className="size-4 shrink-0 accent-brand-700" />
+            <span>{isolateValues(t, `billing:extras.keep_${interval}`, { price: usd(saved) })}</span>
+          </label>
+        </>
+      )}
+      <p className="font-semibold">{t('billing:extras.then')}</p>
+      <PriceParts plan={plan} held={{ interval, extraSeats, extraProjects: keep ? extraProjects : needed }} />
+    </div>
   );
 }
 

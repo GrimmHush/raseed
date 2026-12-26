@@ -68,7 +68,11 @@ export function applyStep(now: Holding, next: Holding, change: TimedChange): { n
   const projects = (of: Holding, by: number): Holding => ({ ...of, extraProjects: of.extraProjects + by });
   switch (change.kind) {
     case 'PLAN':
-      return { now: today ? { ...now, planId: change.planId } : now, next: { ...next, planId: change.planId, interval: change.interval ?? next.interval } };
+      return {
+        now: today ? { ...now, planId: change.planId } : now,
+        // Up to today's number, not only the waiting one: turning back from a plan that covered them brings them back.
+        next: { ...next, planId: change.planId, interval: change.interval ?? next.interval, extraProjects: Math.min(change.extraProjects ?? next.extraProjects, Math.max(now.extraProjects, next.extraProjects)) },
+      };
     case 'EXTRA_SEATS':
       return { now: today ? seats(now, change.projectId, change.qty) : now, next: seats(next, change.projectId, change.qty) };
     case 'EXTRA_PROJECTS':

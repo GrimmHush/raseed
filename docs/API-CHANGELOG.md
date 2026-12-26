@@ -30,6 +30,12 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M35: extra projects a larger plan includes (D-231, `release-2026-12-26.5`)
+
+`CLIENT_LEVEL` stays 2.
+
+- `POST /billing/paddle/change` and `/change/preview`: `PLAN` takes an optional `extraProjects`, how many there are from the next payment. Left out, that number stays as it is.
+
 ### M35: when a change starts (D-229, released 2026-12-26 as `.2`)
 
 `CLIENT_LEVEL` stays 2: an installed client that sends no `when` starts a larger plan, seats and projects now, as before.
