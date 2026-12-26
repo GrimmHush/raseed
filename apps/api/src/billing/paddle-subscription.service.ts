@@ -111,8 +111,8 @@ export class PaddleSubscriptionService {
       taxMinor: now?.tax ?? 0,
       totalMinor: now?.total ?? 0,
       nextTotalMinor: p.next_transaction?.details.totals.total ?? null,
-      // Paddle's own date is a passing one when the interval changes.
-      nextBilledAt: (planned.atRenewal || !pay ? planned.renewsAt : p.next_billed_at)?.toISOString() ?? null,
+      // The day the card is charged. Paddle's own is a passing one when the interval changes, and is then put back to ours.
+      nextBilledAt: (planned.atRenewal ? planned.renewsAt : (p.next_billed_at ?? planned.renewsAt))?.toISOString() ?? null,
     };
   }
 
