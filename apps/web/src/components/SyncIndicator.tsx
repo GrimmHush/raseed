@@ -38,6 +38,7 @@ export function SyncIndicator() {
   return (
     <Link
       to="/sync"
+      data-tour="sync"
       className="flex min-h-11 items-center gap-2 rounded-full px-3 text-sm text-ink-muted transition duration-150 hover:bg-surface"
     >
       <span className="sr-only">{t('indicator.label')}</span>

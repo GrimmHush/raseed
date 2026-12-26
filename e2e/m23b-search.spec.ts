@@ -1,5 +1,6 @@
 import { expect, request, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { withoutTour } from './fixtures.ts';
 import { seedScreens, type Credentials } from './helpers/seed-screens.ts';
 import auth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
 import common from '../apps/web/src/locales/en/common.json' with { type: 'json' };
@@ -35,6 +36,7 @@ async function englishPage(browser: Browser, contexts: BrowserContext[]): Promis
     baseURL: ORIGIN,
     storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [{ name: 'raseed.locale', value: 'en' }] }] },
   });
+  await withoutTour(context);
   contexts.push(context);
   return context.newPage();
 }

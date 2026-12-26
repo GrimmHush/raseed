@@ -1036,7 +1036,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         <>
           <div className="space-y-3">
             {/* A transfer is not a movement this form records: it has its own screen, so it sits beside the types as a link. */}
-            <div className="flex flex-wrap items-end gap-3">
+            <div data-tour="movement-type" className="flex flex-wrap items-end gap-3">
               <SegmentedControl
                 name="movement-type"
                 label={t('movements:entry.type')}

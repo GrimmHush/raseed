@@ -5,7 +5,7 @@ import { Badge } from './Badge';
 
 /** The figures of a screen as one panel, split by hairlines (the gap shows the panel's own colour). */
 export function StatStrip({ children }: { children: ReactNode }) {
-  return <div className="grid gap-px overflow-hidden rounded-card bg-slate-200 shadow-card md:grid-cols-3">{children}</div>;
+  return <div data-tour="figures" className="grid gap-px overflow-hidden rounded-card bg-slate-200 shadow-card md:grid-cols-3">{children}</div>;
 }
 
 /** One headline figure, inside a StatStrip. The value arrives formatted (formatInt / formatMoney); a tile with `to` is a link.

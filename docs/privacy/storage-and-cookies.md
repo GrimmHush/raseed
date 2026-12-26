@@ -28,6 +28,7 @@ in again (`apps/web/src/platform/platformClient.ts`).
 | `raseed.tags.<userId>.<projectId>` | The block, floor and element of the last issue | At sign-out | `apps/web/src/routes/movementTags.ts`; `localUserState.ts` |
 | `raseed.mfaNudgeDismissed.<userId>` | When the "turn on two-step sign-in" reminder was dismissed (a time only) | Kept, so the dismissal lasts its 30 days | `localUserState.ts` (`MFA_NUDGE_PREFIX`); D-110 |
 | `raseed.setupChecklistDismissed.<userId>` | The dashboard's setup checklist was hidden by this user (the value is `1`, nothing else) | Kept, so it stays hidden after the next sign-in | `apps/web/src/components/SetupChecklist.tsx` (`SETUP_DISMISS_PREFIX`); M18, D-173 |
+| `raseed.tourSeen.<userId>` | This user finished or skipped the walkthrough (the value is `1`, nothing else) | Kept | `apps/web/src/tour/tourStore.ts`; D-225 |
 | `raseed.graceBannerDismissed.<companyId>.<day>` | The grace banner was dismissed that day | Kept | `apps/web/src/components/SubscriptionBanner.tsx` |
 | `raseed.installAsk` | When the app was first used on this browser, when the install card was dismissed, and whether the app was installed | Kept | `apps/web/src/pwa/installStore.ts`; D-224 |
 | `raseed.seenAlerts.<userId>` | Which urgent alerts this user has dismissed or opened (short ids that name nothing) | Kept; ids of cleared alerts are dropped | `apps/web/src/offline/seenAlerts.ts`; D-223 |

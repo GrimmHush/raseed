@@ -1,10 +1,10 @@
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
-import { Role } from '@raseed/shared';
 import { RequireAuth } from '../auth/RequireAuth';
 import { useAuth } from '../auth/AuthProvider';
 import { lazyRoute } from '../lazyRoute';
+import { roleHome } from '../roleHome';
 
 // M12: the gate and its splash are static (the first paint at /); what it opens is a chunk of its own.
 const Dashboard = lazyRoute(() => import('./Dashboard'), 'Dashboard');
@@ -22,24 +22,15 @@ export function Splash() {
 }
 
 /**
- * D-100: the screen each role works in. A storekeeper records movements; an accountant reads reports. Management and
- * the stores manager keep the dashboard. `/movements/new` opens offline; `/reports` then says it needs a connection.
- */
-const ROLE_HOME: Partial<Record<string, string>> = {
-  [Role.STOREKEEPER]: '/movements/new',
-  [Role.ACCOUNTANT]: '/reports',
-};
-
-/**
  * D-065: `/` is the home of a signed-in user (offline snapshot sessions included, through the same RequireAuth as
- * before) and the public landing page for everyone else. D-100: the home is the role's own screen (ROLE_HOME), the
+ * before) and the public landing page for everyone else. D-100: the home is the role's own screen (roleHome), the
  * dashboard otherwise. The redirect is a `replace`, and RouteFocus leaves focus alone for it at page load (R22).
  */
 function HomeGateScreen() {
   const { session, restoring } = useAuth();
   if (restoring) return <Splash />;
-  const roleHome = session ? ROLE_HOME[session.user.role] : undefined;
-  if (roleHome) return <Navigate to={roleHome} replace />;
+  const home = session ? roleHome(session.user.role) : '/';
+  if (home !== '/') return <Navigate to={home} replace />;
   // The splash again while the chunk loads, so the first paint does not change shape twice.
   return (
     <Suspense fallback={<Splash />}>

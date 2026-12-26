@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withoutTour } from './fixtures.ts';
 import { mkdir } from 'node:fs/promises';
 import { homeHeading } from './helpers/home.ts';
 import { ALL_ROLES as ALL, SCREEN_ROUTES as ROUTES } from './helpers/screen-routes.ts';
@@ -36,6 +37,7 @@ const CHANGE_REASON = { en: enMovements.entry.mode.changeReason, ar: arMovements
 
 async function signIn(page: Page, lang: 'en' | 'ar', who: Credentials): Promise<void> {
   const copy = AUTH[lang].login;
+  await withoutTour(page.context());
   await page.goto('/login');
   await page.getByLabel(copy.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(copy.password, { exact: true }).fill(who.password);

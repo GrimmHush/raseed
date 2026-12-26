@@ -3,6 +3,10 @@ import 'fake-indexeddb/auto';
 import { configure } from '@testing-library/react';
 import { beforeEach } from 'vitest';
 import { resetLocalStore } from '../offline/session';
+import { tour } from '../tour/tourStore';
+
+// Every fixture user is new to the app: the walkthrough would open over each screen a test renders. Tour.test.tsx turns it on.
+tour.startsByItself = false;
 
 // findBy*/waitFor wait up to 3 s instead of 1 s. Under the parallel `pnpm -r test` that CI's check job runs (API
 // jest beside web vitest), a different handful of findBy* calls missed the 1 s default each run (M11 final gate); alone
