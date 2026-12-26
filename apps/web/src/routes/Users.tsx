@@ -334,7 +334,7 @@ export function Users() {
 
           {/* Nowhere to put a user in an archived project: the server refuses writes to it. */}
           {canManage && projects && data && selected && selected.status === ProjectStatus.ACTIVE && (
-            <Card>
+            <Card tour="add">
               <AddUserForm
                 projectId={selected.id}
                 projectName={selected.name}

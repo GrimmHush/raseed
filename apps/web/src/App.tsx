@@ -8,6 +8,7 @@ import { NeedsConnection, RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { SupportDialog } from './components/LazySupportDialog';
+import { TourHost } from './tour/TourHost';
 import { RouteFocus } from './components/RouteFocus';
 import { HomeProjectProvider } from './components/shell/HomeProject';
 import { ShellSettleProvider } from './components/shell/useShellSettled';
@@ -240,6 +241,8 @@ function TenantApp() {
                 {/* M22 T15: the shell's first-load hold, here for the same reason (it must outlive the shell). */}
                 <ShellSettleProvider>
                   <AppRoutes />
+                  {/* The walkthrough goes from screen to screen, so it outlives the shell too. */}
+                  <TourHost />
                 </ShellSettleProvider>
               </HomeProjectProvider>
             </LegalStatusProvider>

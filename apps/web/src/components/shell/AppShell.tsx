@@ -18,7 +18,7 @@ import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
 import { adoptDeviceTheme } from '../../theme/themeStore';
-import { TourHost } from '../../tour/TourHost';
+import { setScreenReady } from '../../tour/tourStore';
 import { AccountMenu } from './AccountMenu';
 import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
@@ -49,6 +49,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // M22 T15: on the first signed-in load the content area waits for the reads that raise the banners (capped), so the
   // banners and the page appear in one frame instead of the banners pushing the page down.
   const settled = useShellSettled();
+  useEffect(() => {
+    setScreenReady(settled);
+    return () => setScreenReady(false);
+  }, [settled]);
 
   useLayoutEffect(adoptDeviceTheme, []);
 
@@ -217,7 +221,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
       {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
       {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
-      <TourHost ready={settled} />
       {searchOpen && <GlobalSearchDialog open onClose={() => setSearchOpen(false)} />}
     </div>
   );

@@ -2,6 +2,25 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { focusMainHeading } from '../RouteFocus';
 
 /**
+ * What the person last used: a button that went busy while it fetched what the dialog shows was disabled, which drops focus
+ * to <body> before the dialog opens, and Safari never focuses a pressed button at all. Closing would then send them to the
+ * top of the screen.
+ */
+let lastUsed: Element | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (event) => { lastUsed = event.target as Element; }, true);
+  document.addEventListener('pointerdown', (event) => {
+    lastUsed = (event.target as Element).closest?.('button, a[href], input, select, textarea, summary') ?? lastUsed;
+  }, true);
+}
+
+/** What has focus, or what had it last when nothing has. */
+function openerNow(): Element | null {
+  const focused = document.activeElement;
+  return (focused === null || focused === document.body) && lastUsed?.isConnected ? lastUsed : focused;
+}
+
+/**
  * The native modal <dialog> shell the app's dialogs share: showModal while `open`, the title as the
  * accessible name. Escape (the `cancel` event) is handed to `onClose` and never closes it by itself,
  * so the parent decides (a dialog that must not be dismissed passes a no-op). Closing from the parent
@@ -33,7 +52,7 @@ export function Dialog({ open, onClose, title, children, footer, describedBy }: 
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      opener.current = document.activeElement;
+      opener.current = openerNow();
       dialog.showModal();
     } else if (!open) {
       if (dialog.open) dialog.close();

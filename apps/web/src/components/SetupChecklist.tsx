@@ -106,6 +106,7 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
 
   return (
     <Card
+      tour="setup"
       title={t(k('title'))}
       actions={
         <button type="button" onClick={dismiss} className="min-h-11 px-2 text-sm text-ink-muted underline hover:text-ink">

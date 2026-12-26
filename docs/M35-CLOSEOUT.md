@@ -42,6 +42,11 @@ so it never pushes a form down in use.
 
 The install card and the icon number on an Android phone and an iPhone; dark mode on a phone outdoors.
 
+## After the release (2026-12-26)
+
+The walkthrough opens every screen a role needs (D-228), closing a dialog no longer jumps to the top of the page, and the front page's
+footer is in columns. Not released until a tag says so.
+
 ## Owed before Paddle goes live
 
 One real monthly to annual switch, and one annual to monthly, in Paddle's test mode. Only price previews were run there.

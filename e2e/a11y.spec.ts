@@ -1050,6 +1050,12 @@ for (const lang of ['en', 'ar'] as const) {
       await tour.getByRole('button', { name: common.tour.start, exact: true }).click();
       await settle(page);
       await axe(page, `tour-step-${lang}`);
+      // The next step opens another screen, and the words wait for it.
+      await tour.getByRole('button', { name: common.tour.next, exact: true }).click();
+      await expect(tour.getByText(common.tour.progress.replace('{{n}}', '3').replace(/ ?\{\{total\}\}/, ''))).toBeVisible();
+      await expect(page).not.toHaveURL(/\/$/);
+      await settle(page);
+      await axe(page, `tour-screen-${lang}`);
       await page.keyboard.press('Escape');
       await expect(tour).toHaveCount(0);
       await expect(page.getByRole('heading', { level: 1 })).toBeFocused();

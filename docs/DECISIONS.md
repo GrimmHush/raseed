@@ -11,6 +11,20 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-228 — The walkthrough opens every screen a role needs (M35)
+
+**Date:** 2026-12-26
+**Status:** Decided (owner: the first one was too short to show a customer what they need; the shape is an agent ruling). Amends D-225.
+
+**Decision.** The walkthrough goes through the real screens instead of pointing at links from the home screen: 13 steps for management and the stores
+manager, 10 for a storekeeper, 9 for an accountant, each with two or three sentences on what the screen is for. The words change only when the screen
+they are about is ready. It changes nothing, can be skipped at any step, and ends on the home screen. Management and the stores manager
+end at the Get started list. Without a connection it opens no screen and points at the links.
+
+**Consequences.** It is mounted once beside the routes (`TourHost` in `App.tsx`), because the shell remounts on each screen. Its steps
+replace the address, so Back does not walk through them. A role's steps may only name screens in its menu (`Tour.test.tsx`). Someone who
+has already seen the short one is not shown the new one by itself; it is in Help & support.
+
 ## D-227 — A subscriber can move between monthly and annual billing (M35)
 
 **Date:** 2026-12-25
