@@ -10,4 +10,4 @@ export const CONTROL_BORDER = 'border-line';
 export const CONTROL_FOCUS = 'outline-none focus-visible:border-brand-600 focus-visible:shadow-focus';
 
 /** The whole look of a raw textarea or select, so one that does not use Input or SelectField matches them. */
-export const CONTROL = `rounded-control border ${CONTROL_BORDER} bg-white px-3.5 py-2.5 text-start text-base transition duration-150 hover:border-ink-subtle ${CONTROL_FOCUS}`;
+export const CONTROL = `rounded-control border ${CONTROL_BORDER} bg-card px-3.5 py-2.5 text-start text-base transition duration-150 hover:border-ink-subtle ${CONTROL_FOCUS}`;

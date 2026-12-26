@@ -29,7 +29,7 @@ const FIRST_ROWS = 5;
 const TIER_TONE: Record<Severity, { heading: string; list: string; row: string }> = {
   urgent: { heading: 'text-danger-700', list: 'divide-danger-50 border-danger-50 bg-danger-50', row: 'text-danger-700' },
   attention: { heading: 'text-warning-700', list: 'divide-warning-50 border-warning-50 bg-warning-50', row: 'text-warning-700' },
-  followUp: { heading: 'text-ink', list: 'divide-slate-200 border-slate-200 bg-white', row: 'text-ink' },
+  followUp: { heading: 'text-ink', list: 'divide-slate-200 border-slate-200 bg-card', row: 'text-ink' },
 };
 
 /**
@@ -138,7 +138,7 @@ export function Alerts() {
             <section key={severity} data-testid="alert-tier" data-severity={severity} aria-labelledby={`alert-tier-${severity}`} className="space-y-3">
               <h2 id={`alert-tier-${severity}`} className="text-lg font-semibold text-ink">{t(`alerts:tiers.${severity}`)}</h2>
               {tierGroups.map(([type, rows]) => (
-                <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card bg-white p-5 shadow-card">
+                <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card bg-card p-5 shadow-card">
                   <h3 id={`alert-h-${type}`} tabIndex={-1} className={`text-base font-semibold ${tone.heading}`}>
                     {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
                     <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>

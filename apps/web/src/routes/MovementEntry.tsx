@@ -1214,7 +1214,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       {/* Below sm the submit row stays in reach at the foot of the screen, directly above the bottom bar; index.css sets
           its inset (no utility competes with it) and gives the page scroll padding to match, so a focused field never
           sits behind either bar. */}
-      <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
+      <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-card/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
         {/* Beside the button just pressed (D-217): at the top of a long form a refusal was out of sight. */}
         {formError && <Alert>{formError}</Alert>}
         <ReadOnlyReason />

@@ -6,7 +6,7 @@ const PROBLEMS = ['spreadsheets', 'lost', 'transfers', 'value'] as const;
 export function LandingProblems() {
   const { t } = useTranslation('landing');
   return (
-    <section aria-labelledby="problems-title" className="bg-white">
+    <section aria-labelledby="problems-title" className="bg-card">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <h2 id="problems-title" className="text-center text-3xl font-semibold tracking-tight text-ink sm:text-5xl rtl:tracking-normal">{t('problems.title')}</h2>
         <ul className="mx-auto mt-10 grid max-w-4xl gap-x-12 sm:grid-cols-2">

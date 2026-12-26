@@ -42,7 +42,7 @@ export function SelectField({ id, label, hint, error, required, labelHidden, chi
           aria-invalid={error ? true : undefined}
           aria-required={required ? true : undefined}
           // text-start, not a physical alignment: in Arabic this must align to the right.
-          className={`w-full appearance-none rounded-control border bg-white py-2.5 pe-10 ps-3.5 text-start text-base transition duration-150 min-h-12 ${error ? 'border-danger-600 ring-1 ring-danger-600' : `${CONTROL_BORDER} hover:border-ink-subtle`} ${CONTROL_FOCUS} ${className}`}
+          className={`w-full appearance-none rounded-control border bg-card py-2.5 pe-10 ps-3.5 text-start text-base transition duration-150 min-h-12 ${error ? 'border-danger-600 ring-1 ring-danger-600' : `${CONTROL_BORDER} hover:border-ink-subtle`} ${CONTROL_FOCUS} ${className}`}
           {...props}
         >
           {children}

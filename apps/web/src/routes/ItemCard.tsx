@@ -308,7 +308,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       </Card>
 
       {data && (
-        <section aria-label={t('card.balance')} className="grid overflow-hidden rounded-card bg-white shadow-card lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)]">
+        <section aria-label={t('card.balance')} className="grid overflow-hidden rounded-card bg-card shadow-card lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)]">
           <div className="bg-brand-700 p-5 text-white sm:p-7">
             <p className="text-sm text-brand-100">{t('card.qtyOnHand')}</p>
             <p className="mt-1 text-5xl font-semibold tracking-tight rtl:tracking-normal">

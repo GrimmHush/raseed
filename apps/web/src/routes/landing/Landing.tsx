@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { usePublicPlans } from '../../api/publicPlans';
@@ -7,6 +7,7 @@ import { useErrorText } from '../../auth/formErrors';
 import { Alert } from '../../components/ui/Alert';
 import { useHead } from '../../seo/head';
 import { isArabicLandingPath } from '../../seo/site';
+import { holdLight } from '../../theme/themeStore';
 import { softwareApplicationJsonLd } from '../../seo/jsonLd';
 import { LandingContact } from './LandingContact';
 import { LandingFeatures } from './LandingFeatures';
@@ -23,6 +24,7 @@ export function Landing() {
   const { forCode } = useErrorText();
   const [dismissed, setDismissed] = useState(false);
 
+  useLayoutEffect(holdLight, []);
   const { plans, failed } = usePublicPlans();
   const { pathname } = useLocation();
   const arabicPath = isArabicLandingPath(pathname);
@@ -64,7 +66,7 @@ export function Landing() {
         <section className="bg-brand-950 text-white">
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 px-4 py-24 text-center sm:px-6">
             <h2 className="max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-5xl rtl:leading-snug rtl:tracking-normal">{t('landing:final.title')}</h2>
-            <Link to="/signup" className={`${TRIAL_LINK} !min-h-14 !bg-white !px-7 !text-lg !text-brand-700 hover:!bg-brand-50`}>{t('landing:final.cta')}</Link>
+            <Link to="/signup" className={`${TRIAL_LINK} !min-h-14 !bg-card !px-7 !text-lg !text-brand-700 hover:!bg-brand-50`}>{t('landing:final.cta')}</Link>
           </div>
         </section>
       </main>

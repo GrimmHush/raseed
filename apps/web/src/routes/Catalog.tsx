@@ -175,7 +175,7 @@ export function Catalog() {
             )}
           </Card>
         ) : (
-          <div className={`${TABLE_WRAP} rounded-card bg-white shadow-card`}>
+          <div className={`${TABLE_WRAP} rounded-card bg-card shadow-card`}>
             {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
             <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} ${STACK_TABLE}`}>
               <thead role="rowgroup" className={STACK_THEAD}>

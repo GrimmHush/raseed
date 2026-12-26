@@ -41,7 +41,7 @@ export function MobileDrawer({ open, onClose, onSupport }: { open: boolean; onCl
       // The <dialog> fills the viewport box it is laid out in, so a click whose target is the dialog itself
       // landed on its backdrop, not on the panel inside.
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className="drawer m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-white p-0 text-ink shadow-raised backdrop:bg-slate-900/50 lg:hidden"
+      className="drawer m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-card p-0 text-ink shadow-raised backdrop:bg-slate-900/50 lg:hidden"
     >
       {open && (
         <div className="flex min-h-full flex-col gap-6 p-4 pt-[calc(1rem+env(safe-area-inset-top))]">

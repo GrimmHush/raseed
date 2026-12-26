@@ -63,7 +63,7 @@ export function Help() {
 
   return (
     <div className="min-h-dvh bg-surface">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-card">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link to="/" className="flex items-center gap-2 text-lg font-bold text-ink">
             <BrandMark />
@@ -94,7 +94,7 @@ export function Help() {
             {shown.length === 0 ? (
               <p className="mt-4 text-ink-muted">{t('help.none', { term: query.trim() })}</p>
             ) : (
-              <ul aria-label={t('help.articles')} className="mt-4 divide-y divide-slate-100 rounded-card bg-white shadow-card">
+              <ul aria-label={t('help.articles')} className="mt-4 divide-y divide-slate-100 rounded-card bg-card shadow-card">
                 {shown.map((a) => (
                   <li key={a.slug}>
                     <Link to={`/help/${a.slug}`} className="flex min-h-11 items-center px-4 py-2 font-medium text-brand-700 hover:bg-surface">{a.title}</Link>

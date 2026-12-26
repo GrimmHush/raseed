@@ -3,15 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import resolveConfig from 'tailwindcss/resolveConfig';
-import config from '../../../tailwind.config';
+import { THEMES, type ThemeName } from '../../../palette';
 import { CONTROL_BORDER } from './control';
 
 // M12 Task 13 (checklist 02, ruling R10): the WCAG 2.x contrast ratio of every foreground/background token pair the
 // ui components and the shell draw. axe's color-contrast rule skips most Arabic text (R10), so this test, which
-// depends on no language and no rendered page, is the backstop for both. Every colour is read from the resolved
-// Tailwind theme (tailwind.config.ts merged over Tailwind's default palette, which is where slate and white come
-// from): a token changed in the config is re-judged here, and no hex value is copied into this file.
+// depends on no language and no rendered page, is the backstop for both. Every colour is read from palette.ts, in the
+// light theme and in the dark one (M35): a colour changed there is re-judged here, and no hex value is copied into this file.
 //
 // Text pairs need 4.5:1 (SC 1.4.3; every pair below is used at body size somewhere). UI pairs need 3:1 (SC 1.4.11):
 // the focus indicators against what they are drawn on, and the borders that identify a form control (ruling R30). The table is written to
@@ -19,18 +17,14 @@ import { CONTROL_BORDER } from './control';
 //
 // PAIRS is kept by hand: a component that starts drawing a new pair of tokens is judged only once it is added here.
 
-type Theme = Record<string, string | Record<string, string>>;
-const colors = resolveConfig(config).theme.colors as unknown as Theme;
-
-/** A token as the class names say it: `brand-700`, `ink-muted`, `ink`, `white`, `navy`. */
-function token(name: string): string {
-  const direct = colors[name];
-  if (typeof direct === 'string') return direct;
-  if (direct && typeof direct.DEFAULT === 'string') return direct.DEFAULT;
-  const cut = name.lastIndexOf('-');
-  const scale = colors[name.slice(0, cut)];
-  const value = typeof scale === 'object' ? scale[name.slice(cut + 1)] : undefined;
-  if (!value) throw new Error(`no colour token "${name}" in the resolved theme`);
+/**
+ * A token as the class names say it: `brand-700`, `ink-muted`, `card`. `white` is white in both themes. A background is
+ * read as a fill (what `bg-*` paints), anything else as a colour drawn on one.
+ */
+function token(theme: ThemeName, name: string, as: 'base' | 'fill'): string {
+  if (name === 'white') return '#ffffff';
+  const value = THEMES[theme][as][name];
+  if (!value) throw new Error(`no colour "${name}" in palette.ts`);
   return value;
 }
 
@@ -69,14 +63,14 @@ const UI = 3;
 /** Every pair, with where it is drawn. The gradient's two stops are brand-700 and navy (backgroundImage). */
 const PAIRS: Pair[] = [
   // ink on the two page backgrounds: cards, dialogs, tables (white) and the page itself (surface).
-  { fg: 'ink', bg: 'white', kind: 'text', where: 'Card, Dialog, PageHeader title, table cells' },
+  { fg: 'ink', bg: 'card', kind: 'text', where: 'Card, Dialog, PageHeader title, table cells' },
   { fg: 'ink', bg: 'surface', kind: 'text', where: 'page body, project chip' },
-  { fg: 'ink-muted', bg: 'white', kind: 'text', where: 'Field and SelectField labels, StatTile label, table headers, EmptyState body, BottomNav link' },
+  { fg: 'ink-muted', bg: 'card', kind: 'text', where: 'Field and SelectField labels, StatTile label, table headers, EmptyState body, BottomNav link' },
   { fg: 'ink-muted', bg: 'surface', kind: 'text', where: 'opening-balance MovementTypeBadge, loading status' },
-  { fg: 'ink-subtle', bg: 'white', kind: 'text', where: 'Field and SelectField hints' },
+  { fg: 'ink-subtle', bg: 'card', kind: 'text', where: 'Field and SelectField hints' },
   { fg: 'ink-subtle', bg: 'surface', kind: 'text', where: 'hints on the page background' },
   { fg: 'ink-muted', bg: 'slate-100', kind: 'text', where: 'neutral Badge, unknown MovementTypeBadge' },
-  { fg: 'slate-600', bg: 'white', kind: 'text', where: 'SignOutButton, SyncIndicator, ItemPicker and CardTable secondary text' },
+  { fg: 'slate-600', bg: 'card', kind: 'text', where: 'SignOutButton, SyncIndicator, ItemPicker and CardTable secondary text' },
   // Status 700 on 50: Badge, Alert, the warning banners, the MovementTypeBadge families.
   { fg: 'success-700', bg: 'success-50', kind: 'text', where: 'Badge, Alert, receipt MovementTypeBadge' },
   { fg: 'warning-700', bg: 'warning-50', kind: 'text', where: 'Badge, Alert, SubscriptionBanner (warning), VerificationBanner, alerts page to-check rows, return MovementTypeBadge' },
@@ -87,10 +81,17 @@ const PAIRS: Pair[] = [
   { fg: 'ink-subtle', bg: 'brand-50', kind: 'text', where: 'item card running-balance cell of a voided row (M21)' },
   { fg: 'navy', bg: 'slate-100', kind: 'text', where: 'adjustment MovementTypeBadge' },
   // Coloured text on white.
-  { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link, BottomNav current link' },
-  { fg: 'danger-700', bg: 'white', kind: 'text', where: 'Field error, StatTile danger value, alerts page urgent type heading' },
-  { fg: 'warning-700', bg: 'white', kind: 'text', where: 'alerts page to-check type heading' },
-  { fg: 'brand-800', bg: 'white', kind: 'text', where: 'text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan)' },
+  { fg: 'ink', bg: 'warning-50', kind: 'text', where: 'text in a tinted notice' },
+  { fg: 'ink', bg: 'slate-100', kind: 'text', where: 'a pressed row, the search button' },
+  { fg: 'ink', bg: 'brand-50', kind: 'text', where: 'the current plan, a highlighted result' },
+  { fg: 'ink-muted', bg: 'brand-50', kind: 'text', where: 'facts of the current plan' },
+  { fg: 'brand-700', bg: 'warning-50', kind: 'text', where: 'link in a tinted notice' },
+  { fg: 'success-700', bg: 'card', kind: 'text', where: 'saving on an annual plan' },
+  { fg: 'info-700', bg: 'card', kind: 'text', where: 'information text on a card' },
+  { fg: 'brand-700', bg: 'card', kind: 'text', where: 'ghost Button, skip link, the header password link, BottomNav current link' },
+  { fg: 'danger-700', bg: 'card', kind: 'text', where: 'Field error, StatTile danger value, alerts page urgent type heading' },
+  { fg: 'warning-700', bg: 'card', kind: 'text', where: 'alerts page to-check type heading' },
+  { fg: 'brand-800', bg: 'card', kind: 'text', where: 'text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan)' },
   // White on the filled controls and banners.
   { fg: 'white', bg: 'brand-700', kind: 'text', where: 'primary Button' },
   { fg: 'white', bg: 'brand-800', kind: 'text', where: 'primary Button on hover' },
@@ -108,36 +109,37 @@ const PAIRS: Pair[] = [
   // The sidebar and the drawer (M33): white, the current entry on a 10% tint of brand-700, which is close to brand-50.
   { fg: 'brand-800', bg: 'slate-200', kind: 'text', where: 'SegmentedControl checked, before its white thumb arrives' },
   // Focus indicators (index.css :focus-visible, and the rings of Input and SelectField) and the invalid border.
-  { fg: 'brand-700', bg: 'white', kind: 'ui', where: 'focus outline on cards and dialogs' },
+  { fg: 'brand-700', bg: 'card', kind: 'ui', where: 'focus outline on cards and dialogs' },
   { fg: 'brand-700', bg: 'surface', kind: 'ui', where: 'focus outline on the page background' },
   { fg: 'white', bg: 'brand-700', kind: 'ui', where: 'focus outline on a teal panel' },
   { fg: 'white', bg: 'brand-950', kind: 'ui', where: 'focus outline on the dark parts of the website' },
   { fg: 'brand-700', bg: 'warning-50', kind: 'ui', where: 'focus outline in the warning banners (SubscriptionBanner, VerificationBanner)' },
   { fg: 'brand-700', bg: 'brand-50', kind: 'ui', where: 'focus outline on a brand tint' },
   { fg: 'brand-700', bg: 'slate-200', kind: 'ui', where: 'SegmentedControl: the edge of the thumb on its track' },
-  { fg: 'brand-600', bg: 'white', kind: 'ui', where: 'focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset)' },
-  { fg: 'danger-600', bg: 'white', kind: 'ui', where: 'invalid Input border' },
-  { fg: 'success-600', bg: 'white', kind: 'ui', where: 'met-rule tick (NewPasswordField)' },
+  { fg: 'brand-600', bg: 'card', kind: 'ui', where: 'focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset)' },
+  { fg: 'danger-600', bg: 'card', kind: 'ui', where: 'invalid Input border' },
+  { fg: 'success-600', bg: 'card', kind: 'ui', where: 'met-rule tick (NewPasswordField)' },
   // The resting border of every form control, read from the class the controls use (control.ts), not restated.
-  { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'white', kind: 'ui', where: 'form control border (Input, SelectField, raw textareas and selects)' },
+  { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'card', kind: 'ui', where: 'form control border (Input, SelectField, raw textareas and selects)' },
   { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'surface', kind: 'ui', where: 'form control border on the page background' },
 ];
 
 /** A pair with its colours resolved: `fgHex` is the colour as seen (an alpha already composited over the background). */
-interface Row extends Pair { fgHex: string; bgHex: string; ratio: number; required: number }
+interface Row extends Pair { theme: ThemeName; fgHex: string; bgHex: string; ratio: number; required: number }
 
-const rows: Row[] = PAIRS.map((pair) => {
-  const bgHex = token(pair.bg);
-  const fgHex = pair.fgAlpha === undefined ? token(pair.fg) : over(token(pair.fg), pair.fgAlpha, bgHex);
-  return { ...pair, fgHex, bgHex, ratio: contrast(fgHex, bgHex), required: pair.kind === 'text' ? TEXT : UI };
-});
+const rows: Row[] = (['light', 'dark'] as const).flatMap((theme) => PAIRS.map((pair) => {
+  const bgHex = token(theme, pair.bg, 'fill');
+  const fg = token(theme, pair.fg, 'base');
+  const fgHex = pair.fgAlpha === undefined ? fg : over(fg, pair.fgAlpha, bgHex);
+  return { ...pair, theme, fgHex, bgHex, ratio: contrast(fgHex, bgHex), required: pair.kind === 'text' ? TEXT : UI };
+}));
 
 function table(): string {
   const name = (p: Pair) => (p.fgAlpha === undefined ? p.fg : `${p.fg}/${Math.round(p.fgAlpha * 100)}`);
   const lines = [
-    '| Foreground | Background | Kind | Ratio | Needs | Where |',
-    '| --- | --- | --- | --: | --: | --- |',
-    ...rows.map((r) => `| ${name(r)} (${r.fgHex}) | ${r.bg} (${r.bgHex}) | ${r.kind} | ${r.ratio.toFixed(2)}:1 | ${r.required}:1 | ${r.where} |`),
+    '| Theme | Foreground | Background | Kind | Ratio | Needs | Where |',
+    '| --- | --- | --- | --- | --: | --: | --- |',
+    ...rows.map((r) => `| ${r.theme} | ${name(r)} (${r.fgHex}) | ${r.bg} (${r.bgHex}) | ${r.kind} | ${r.ratio.toFixed(2)}:1 | ${r.required}:1 | ${r.where} |`),
   ];
   return `${lines.join('\n')}\n`;
 }
@@ -145,12 +147,12 @@ function table(): string {
 describe('token contrast (WCAG 2.x)', () => {
   it('computes the ratio as WCAG defines it', () => {
     // The two fixed points of the formula, and one published pair (black on white is 21, white on #767676 is 4.54).
-    expect(contrast(token('white'), token('black'))).toBeCloseTo(21, 5);
-    expect(contrast(token('white'), token('white'))).toBe(1);
+    expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 5);
+    expect(contrast('#ffffff', '#ffffff')).toBe(1);
     expect(contrast('#ffffff', '#767676')).toBeCloseTo(4.54, 2);
   });
 
-  it.each(rows.map((r) => [`${r.fgAlpha === undefined ? r.fg : `${r.fg}/${r.fgAlpha * 100}`} on ${r.bg} (${r.kind}, ${r.where})`, r] as const))(
+  it.each(rows.map((r) => [`${r.theme}: ${r.fgAlpha === undefined ? r.fg : `${r.fg}/${r.fgAlpha * 100}`} on ${r.bg} (${r.kind}, ${r.where})`, r] as const))(
     '%s',
     (_label, row) => {
       expect(row.ratio).toBeGreaterThanOrEqual(row.required);
@@ -181,13 +183,13 @@ describe('token contrast (WCAG 2.x)', () => {
     }));
     expect(filled.length).toBe(2); // primary and danger
     const below: string[] = [];
-    for (const { rest, hover, disabled } of filled) {
+    for (const theme of ['light', 'dark'] as const) for (const { rest, hover, disabled } of filled) {
       for (const [from, to] of [[disabled, rest], [rest, hover], [disabled, hover]] as const) {
         for (let step = 0; step <= 20; step += 1) {
           // sRGB interpolation, as a browser transitions a legacy colour.
-          const mid = over(token(to), step / 20, token(from));
-          const ratio = contrast(token('white'), mid);
-          if (ratio < TEXT) below.push(`white on ${from} -> ${to} at ${step * 5}%: ${ratio.toFixed(2)}:1`);
+          const mid = over(token(theme, to, 'fill'), step / 20, token(theme, from, 'fill'));
+          const ratio = contrast('#ffffff', mid);
+          if (ratio < TEXT) below.push(`${theme}: white on ${from} -> ${to} at ${step * 5}%: ${ratio.toFixed(2)}:1`);
         }
       }
     }

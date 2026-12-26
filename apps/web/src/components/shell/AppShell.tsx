@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, Search } from 'lucide-react';
@@ -17,6 +17,7 @@ import { UrgentNotice } from '../UrgentNotice';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
+import { adoptDeviceTheme } from '../../theme/themeStore';
 import { TourHost } from '../../tour/TourHost';
 import { AccountMenu } from './AccountMenu';
 import { BottomNav } from './BottomNav';
@@ -48,6 +49,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   // M22 T15: on the first signed-in load the content area waits for the reads that raise the banners (capped), so the
   // banners and the page appear in one frame instead of the banners pushing the page down.
   const settled = useShellSettled();
+
+  useLayoutEffect(adoptDeviceTheme, []);
 
   function closeDrawer() {
     setDrawerOpen(false);
@@ -125,7 +128,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a
         href="#main"
         onClick={skipToMain}
-        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-brand-700 focus:shadow-raised"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-brand-700 focus:shadow-raised"
       >
         {t('skipToContent')}
       </a>
@@ -134,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
         {/* One row on a phone: the project name takes what the other controls leave. It still may wrap, when the sync
             status is long (offline, entries waiting), so no screen scrolls sideways (m1-flow.spec.ts checks it). */}
-        <header className="app-topbar sticky top-0 z-40 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <header className="app-topbar sticky top-0 z-40 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-card px-3 py-2 lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
             type="button"

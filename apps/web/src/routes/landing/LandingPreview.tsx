@@ -27,7 +27,7 @@ export function LandingPreview() {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
   return (
-    <div className="mt-14 w-full min-w-0 max-w-5xl overflow-hidden rounded-t-card border border-b-0 border-slate-200 bg-white text-start shadow-raised md:mt-20">
+    <div className="mt-14 w-full min-w-0 max-w-5xl overflow-hidden rounded-t-card border border-b-0 border-slate-200 bg-card text-start shadow-raised md:mt-20">
       <div aria-hidden="true" className="flex">
         <div className="hidden w-20 shrink-0 flex-col items-center gap-5 border-e border-slate-200 py-6 text-ink-muted sm:flex">
           <BrandMark className="h-9" />
@@ -40,7 +40,7 @@ export function LandingPreview() {
             <span className="text-xl font-semibold text-ink sm:text-2xl">{t('preview.itemName')}</span>
             <Badge tone="neutral">{SAMPLE_CODE}</Badge>
           </div>
-          <dl className="mt-5 grid overflow-hidden rounded-card bg-white sm:grid-cols-2">
+          <dl className="mt-5 grid overflow-hidden rounded-card bg-card sm:grid-cols-2">
             <div className="bg-brand-700 p-5 text-white">
               <dt className="text-sm text-brand-100">{t('preview.onHand')}</dt>
               <dd className="mt-1 whitespace-nowrap text-4xl font-semibold tracking-tight rtl:tracking-normal">
@@ -52,7 +52,7 @@ export function LandingPreview() {
               <dd className="mt-1 whitespace-nowrap text-4xl font-semibold tracking-tight text-ink rtl:tracking-normal"><Money value={ON_HAND * UNIT_PRICE} /></dd>
             </div>
           </dl>
-          <div className="mt-4 rounded-t-card bg-white px-2 pt-2 sm:px-5">
+          <div className="mt-4 rounded-t-card bg-card px-2 pt-2 sm:px-5">
         <table className={`${TABLE}`}>
           <thead>
             <tr>

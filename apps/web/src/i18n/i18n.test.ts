@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import localeBoot from '../../public/locale-boot.js?raw';
 import { LOCALE_STORAGE_KEY, applyDocumentDirection, detectLocale, initI18n, setLocale } from './index';
+import { THEME_STORAGE_KEY } from '../theme/themeStore';
 import { isArabicLandingPath } from '../seo/site';
 
 describe('i18n', () => {
@@ -90,5 +91,20 @@ describe('i18n', () => {
 
   it('uses the storage key that the boot script (public/locale-boot.js) reads', () => {
     expect(localeBoot).toContain(`localStorage.getItem('${LOCALE_STORAGE_KEY}')`);
+  });
+
+  it('the boot script reads the theme by the key and the rule of themeStore.ts', () => {
+    const boots = (stored: string | null, deviceDark: boolean) => {
+      const documentElement = { dataset: {} as Record<string, string> };
+      new Function('document', 'localStorage', 'location', 'matchMedia', localeBoot)(
+        { documentElement }, { getItem: (key: string) => (key === THEME_STORAGE_KEY ? stored : null) }, { pathname: '/' }, () => ({ matches: deviceDark }),
+      );
+      return documentElement.dataset.theme ?? 'light';
+    };
+    expect(boots('dark', false)).toBe('dark');
+    expect(boots('auto', true)).toBe('dark');
+    expect(boots('auto', false)).toBe('light');
+    expect(boots('light', true)).toBe('light');
+    expect(boots(null, true)).toBe('light');
   });
 });

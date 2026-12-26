@@ -115,7 +115,7 @@ export function Tour({ role, onEnd }: { role: string; onEnd: () => void }) {
       />
       <div
         ref={card}
-        className="tour-moves absolute w-[min(22rem,calc(100%-2rem))] space-y-4 rounded-card bg-white p-5 shadow-raised"
+        className="tour-moves absolute w-[min(22rem,calc(100%-2rem))] space-y-4 rounded-card bg-card p-5 shadow-raised"
         style={place ? { transform: `translate(${place.card.x}px, ${place.card.y}px)` } : undefined}
       >
         <div className="space-y-1.5">

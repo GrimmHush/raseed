@@ -153,7 +153,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                   >
                     {/* The current entry's highlight, an element of its own so that it can slide to the next one (index.css). A
                         tint, because its moving picture is drawn over the words; at rest it lies under them (each is `relative`). NavLink sets aria-current on the link. */}
-                    <span aria-hidden="true" className="nav-pill absolute inset-0 hidden rounded-control bg-brand-700/10 group-aria-[current=page]:block" />
+                    <span aria-hidden="true" className="nav-pill absolute inset-0 hidden rounded-control bg-brand-700/10 dark:bg-brand-600/20 group-aria-[current=page]:block" />
                     <entry.icon aria-hidden className="relative h-5 w-5 shrink-0" />
                     <span className="relative min-w-0 flex-1">{t(entry.labelKey)}</span>
                     {entry.to === '/alerts' && alertCounts && (

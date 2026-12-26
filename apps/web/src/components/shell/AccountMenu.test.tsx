@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +30,14 @@ describe('AccountMenu', () => {
     expect(screen.getByRole('button', { name: /Switch to/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Password and sign-in' })).toHaveAttribute('href', '/account/password');
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
+  });
+
+  it('changes the appearance at the press (D-226)', async () => {
+    await userEvent.click(button());
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Appearance' })).getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    await userEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 
   it('says the company, and hands Help & support to the shell, closing itself', async () => {

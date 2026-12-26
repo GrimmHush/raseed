@@ -226,7 +226,7 @@ export function Transfers() {
           </Card>
         )}
         {rows && rows.length > 0 && (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-card bg-white shadow-card">
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-card bg-card shadow-card">
             {rows.map((row) => (
               <li key={row.id}>
                 <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-4 transition duration-150 hover:bg-surface sm:px-6">

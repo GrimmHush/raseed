@@ -173,7 +173,7 @@ export function RecoveryCodes({ codes, onSaved, text, heading: Heading = 'h1' }:
         aria-labelledby={headingId}
         dir="ltr" // logical-css-ignore: recovery codes are direction-fixed content
         data-testid="mfa-recovery-codes"
-        className="grid grid-cols-2 gap-2 rounded-card border border-slate-200 bg-white p-4 font-mono text-base text-ink">
+        className="grid grid-cols-2 gap-2 rounded-card border border-slate-200 bg-card p-4 font-mono text-base text-ink">
         {codes.map((code) => <li key={code}>{code}</li>)}
       </ol>
       <div className="flex flex-wrap gap-2">

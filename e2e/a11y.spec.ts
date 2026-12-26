@@ -243,11 +243,12 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
  * `incomplete`. Since M32 no screen has a gradient (the frame is one colour, which axe judges itself); text on any that
  * comes back is still measured.
  */
-async function axe(page: Page, screen: string, { phone = false }: { phone?: boolean } = {}): Promise<void> {
+async function axe(page: Page, screen: string, { phone = false, within }: { phone?: boolean; /** Only this part: what lies under an open menu cannot be judged. */ within?: string } = {}): Promise<void> {
   // From the top: the top bar stays in view (M34), and a label half under it cannot be judged.
   await page.evaluate(() => { window.scrollTo(0, 0); });
   // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
-  const results = await new AxeBuilder({ page })
+  const builder = new AxeBuilder({ page });
+  const results = await (within ? builder.include(within) : builder)
     .options({ rules: Object.fromEntries(BEST_PRACTICE_RULES.map((id) => [id, { enabled: true }])) })
     .withTags(TAGS)
     .analyze();
@@ -1017,6 +1018,24 @@ for (const lang of ['en', 'ar'] as const) {
       await settle(page);
       await axe(page, `support-install-${lang}`);
       await page.keyboard.press('Escape');
+    });
+
+    test('dark: the busiest screens and the account menu (D-226)', async () => {
+      await page.goto('/');
+      await page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) }).click();
+      await page.getByRole('radio', { name: common.theme.dark, exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await settle(page);
+      await axe(page, `dark-account-menu-${lang}`, { within: '[data-testid="account-panel"]' });
+      for (const path of ['/', '/items', '/movements/new', `/items/${seeded.item.id}/card`, '/alerts', '/reports', '/settings/users']) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByTestId('table-skeleton')).toHaveCount(0);
+        await settle(page);
+        await axe(page, `dark-${path.replace(seeded.item.id, 'item').replaceAll('/', '-')}-${lang}`);
+      }
+      await page.evaluate(() => localStorage.setItem('raseed.theme', 'light'));
     });
 
     test('the walkthrough, from Help & support (D-225)', async () => {

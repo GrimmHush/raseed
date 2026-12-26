@@ -195,7 +195,7 @@ export function AuditLog() {
           </Card>
         )}
         {rows && rows.length > 0 && (
-          <TableWrap label={t('settings:audit.title')} sticky className="rounded-card bg-white shadow-card">
+          <TableWrap label={t('settings:audit.title')} sticky className="rounded-card bg-card shadow-card">
             <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
               <caption className="sr-only">{t('settings:audit.title')}</caption>
               <thead role="rowgroup" className={STACK_THEAD_STICKY}>

@@ -49,7 +49,7 @@ export function Companies() {
         {companies.error && <Alert>{companies.error}</Alert>}
         {companies.items && companies.items.length === 0 && <p className="text-sm text-ink-muted">{t('platform:companies.empty')}</p>}
         {companies.items && companies.items.length > 0 && (
-          <TableWrap label={t('platform:companies.title')} className="rounded-card border border-slate-200 bg-white">
+          <TableWrap label={t('platform:companies.title')} className="rounded-card border border-slate-200 bg-card">
             <table aria-labelledby="companies-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
@@ -107,7 +107,7 @@ export function Companies() {
         {events.error && <Alert>{events.error}</Alert>}
         {events.data && events.data.events.length === 0 && <p className="text-sm text-ink-muted">{t('platform:events.empty')}</p>}
         {events.data && events.data.events.length > 0 && (
-          <TableWrap label={t('platform:events.title')} className="rounded-card border border-slate-200 bg-white">
+          <TableWrap label={t('platform:events.title')} className="rounded-card border border-slate-200 bg-card">
             <table aria-labelledby="events-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">

@@ -44,7 +44,7 @@ export function BottomNav({ hidden }: { hidden: boolean }) {
   return (
     <nav
       aria-label={t('nav.bottomLabel')}
-      className="bottom-nav fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white lg:hidden"
+      className="bottom-nav fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-card lg:hidden"
       // React 18.3's types have no boolean `inert`; the attribute is what the browser reads (BottomNav.test pins it).
       {...(hidden ? { 'aria-hidden': true, ...({ inert: '' } as Record<string, string>) } : {})}
     >

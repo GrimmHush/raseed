@@ -13,7 +13,7 @@ export function LandingTopBar() {
   // The toggle keeps the section the visitor is on: /#pricing goes to /ar#pricing.
   const { hash } = useLocation();
   return (
-    <header className="bg-white">
+    <header className="bg-card">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
         <Link to="/" className="flex items-center gap-2 text-lg font-bold text-ink">
           <BrandMark />

@@ -21,7 +21,7 @@ const TONES = {
 } as const;
 
 /** A voided movement's type: no family colour, struck label, muted ink (5:1 on white). */
-const VOIDED_TONE = 'bg-white text-ink-subtle ring-1 ring-inset ring-slate-200';
+const VOIDED_TONE = 'bg-card text-ink-subtle ring-1 ring-inset ring-slate-200';
 
 /** `mirror`: the icon points along the reading direction (back, forward), so RTL flips it. */
 type Style = { tone: keyof typeof TONES; icon: LucideIcon; mirror?: boolean };

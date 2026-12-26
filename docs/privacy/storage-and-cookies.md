@@ -23,6 +23,7 @@ in again (`apps/web/src/platform/platformClient.ts`).
 | Key | What | When it goes | Source |
 |---|---|---|---|
 | `raseed.locale` | The chosen language | Kept | `apps/web/src/i18n/index.ts` |
+| `raseed.theme` | Light, dark, or as the device (`light`, `dark`, `auto`) | Kept | `apps/web/src/theme/themeStore.ts`; D-226 |
 | `raseed.deviceId` | A random device id that binds the session to this device (mirrored in IndexedDB) | Kept | `apps/web/src/auth/deviceId.ts` |
 | `raseed.recent.<userId>.<projectId>` | The item picker's recent items | At sign-out | `apps/web/src/components/recentItems.ts`; `apps/web/src/offline/localUserState.ts` |
 | `raseed.tags.<userId>.<projectId>` | The block, floor and element of the last issue | At sign-out | `apps/web/src/routes/movementTags.ts`; `localUserState.ts` |

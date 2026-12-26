@@ -187,7 +187,7 @@ html[dir='rtl'][data-navigating]::before {
 }
 /* Once the thumb has arrived the option has the same white behind it, so its contrast is its own and not a layer's. */
 .slide-option[aria-checked='true'] {
-  background-color: theme(colors.white);
+  background-color: theme(colors.card);
   transition: background-color 0s 260ms, transform 150ms;
 }
 .bar-grow {
