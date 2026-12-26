@@ -33,6 +33,7 @@ export async function withoutTour(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
     const read = Storage.prototype.getItem;
     Storage.prototype.getItem = function getItem(key: string) {
+      if (key.startsWith('raseed.newsSeen.')) return '9999';
       return key.startsWith('raseed.tourSeen.') ? '1' : read.call(this, key);
     };
   });

@@ -11,7 +11,8 @@ import { MONTHS_PER_YEAR, useMoney } from './money';
 export function PlanOptions({ title, plans, currentId, interval, action, children, footer }: {
   title: string;
   plans: readonly BillingPlan[];
-  currentId: BillingPlan['id'];
+  /** The plan they have, on the billing period shown; null when they have none on it. */
+  currentId: BillingPlan['id'] | null;
   interval: BillingIntervalValue;
   action: (plan: BillingPlan) => ReactNode;
   children?: ReactNode;

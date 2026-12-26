@@ -33,7 +33,7 @@ so it never pushes a form down in use.
 2. **The walkthrough is remembered per browser,** so everyone sees it once on each device. If wrong: a column on the user.
 3. **A dark device gets a dark app** after the first sign-in, without being asked. If wrong: the default in `adoptDeviceTheme`.
 4. **The front page and paper stay light.** If wrong: `holdLight` in `Landing.tsx`.
-5. **On an iPhone the user says "I've added it".** Safari does not tell us, so without it the card is back every 48 hours.
+5. **On an iPhone the user says "I've added it".** Safari does not tell us, so without it the card is back every 24 hours (D-230), unless "Don't show again" was chosen.
 
 6. **Annual to monthly waits for the end of the paid year,** so nothing is refunded. Since D-229 monthly to annual waits too. If wrong: `timed` in
    `paddle-subscription.service.ts`.
@@ -48,11 +48,13 @@ The walkthrough opens every screen a role needs (D-228), closing a dialog no lon
 footer is in columns. A larger plan, more seats or more projects start now or with the next payment, as the customer chooses; a smaller plan, fewer
 seats or projects, and another billing period wait for that payment, are listed on Billing, and can be undone (D-229; one expand-only
 migration, `provider_subscriptions.nextChanges`). Released the same day as `release-2026-12-26.2` (PR #96 to #98).
+Then a card that names what is new, "Remind me later" and "Don't show again" on the Install card, and "Current plan" only on the
+billing period paid for (D-230). Not released until a tag says so.
 
 ## Owed before Paddle goes live
 
 In Paddle's test mode: one real change of each kind in `release-qa.md` "M31 checks", Change, through one renewal. Only price previews were run there.
-A new Terms version for section 11 (drafts updated): the owner's word is needed to publish it.
+Terms version 2026-12-26 (section 11) is published and applies from 2027-01-26.
 
 ## Questions for the client
 

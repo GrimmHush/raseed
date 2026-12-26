@@ -68,8 +68,8 @@ describe('installStore (M13-g, D-217)', () => {
     });
 
     it.each([
-      ['a phone is asked again after 48 hours', () => undefined, 2 * DAY],
-      ['a computer after a week', () => vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140', maxTouchPoints: 0 }), 7 * DAY],
+      ['a phone is asked again after 24 hours', () => undefined, DAY],
+      ['a computer too', () => vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140', maxTouchPoints: 0 }), DAY],
     ])('dismissed, %s, however often', (_name, on, wait) => {
       on();
       markUsed();

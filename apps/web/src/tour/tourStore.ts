@@ -1,3 +1,5 @@
+import { markNewsSeen } from '../news/latestNews';
+
 /** The walkthrough (D-225): who has had it, and a request to see it again. */
 export const TOUR_SEEN_PREFIX = 'raseed.tourSeen.';
 
@@ -47,6 +49,8 @@ export function isTourSeen(userId: string): boolean {
 /** Finished or skipped: it is not shown by itself again. Kept at sign-out, like the other dismissals. */
 export function endTour(userId: string): void {
   asked = false;
+  // The first time round everything is new, so nothing is announced after it.
+  if (!isTourSeen(userId)) markNewsSeen(userId);
   try {
     localStorage.setItem(TOUR_SEEN_PREFIX + userId, '1');
   } catch {

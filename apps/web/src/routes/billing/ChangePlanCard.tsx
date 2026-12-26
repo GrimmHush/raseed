@@ -61,7 +61,7 @@ export function ChangePlanCard({ plans, current, interval, next, renewsAt, day, 
   };
 
   return (
-    <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={current.id} interval={shown} action={action}>
+    <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={shown === interval ? current.id : null} interval={shown} action={action}>
       <IntervalToggle name="change-interval" value={shown} onChange={setShown} />
       {canBuy && date && shown !== interval && <p data-testid="interval-note" className="text-sm text-ink">{isolateValues(t, `billing:change.note_${shown}`, { date })}</p>}
       {children}

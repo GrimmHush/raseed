@@ -38,6 +38,14 @@ describe('changing the billing period (D-227)', () => {
     expect(screen.queryByTestId('interval-note')).not.toBeInTheDocument();
   });
 
+  it('only the billing period paid for has a current plan', async () => {
+    open(ACTIVE);
+    const u = await choose('Annual');
+    expect(screen.queryByText('Current plan')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('radio', { name: 'Monthly' }));
+    expect(screen.getByTestId('plan-PROFESSIONAL')).toHaveTextContent('Current plan');
+  });
+
   it('monthly to annual on the same plan: starts when the paid month ends, nothing charged today', async () => {
     const mock = open(ACTIVE);
     const u = await choose('Annual');

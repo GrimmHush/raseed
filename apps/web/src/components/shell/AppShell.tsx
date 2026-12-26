@@ -8,6 +8,7 @@ import { AlertWatch } from '../AlertWatch';
 import { DecisionNotice } from '../DecisionNotice';
 import { InstallNotice } from '../InstallNotice';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
+import { NewsNotice } from '../NewsNotice';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../LazySupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
@@ -209,6 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <MfaNudgeBanner />
           <UrgentNotice />
           <DecisionNotice />
+          <NewsNotice />
           <InstallNotice />
           <AlertWatch />
           {/* The part that moves when the screen changes (index.css, `page`): full width, so it is one shape on every screen. */}

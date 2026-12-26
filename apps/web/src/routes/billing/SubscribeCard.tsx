@@ -45,7 +45,8 @@ export function SubscribeCard({ plans, summary, busy, onSubscribe, onChoose }: {
     <PlanOptions
       title={t('billing:subscribe.title')}
       plans={plans}
-      currentId={sub.planId}
+      // A trial is on a plan, not on a billing period.
+      currentId={trialing || interval === sub.interval ? sub.planId : null}
       interval={interval}
       action={action}
       footer={(
