@@ -575,6 +575,44 @@ describe('payments through Paddle (M31, D-201)', () => {
         expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.BASIC, PRODUCTS.EXTRA_PROJECT]);
       });
 
+      const cancel = async () => {
+        await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        later(1_000);
+        await send(updated({ scheduled_change: { action: 'cancel', effective_at: nextBilledAt }, next_billed_at: null })).expect(200);
+      };
+
+      it('a smaller plan that waits keeps its limits while a cancel is scheduled: undoing the cancel brings it back', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+        await as(http().post('/projects')).send({ name: 'One' }).expect(201);
+        await change({ kind: 'PLAN', planId: 'BASIC' }).expect(200);
+        await cancel();
+        expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body.code).toBe(ERROR_CODES.NEXT_PAYMENT_LIMIT);
+        expect((await as(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(409)).body.details.reason).toBe('AT_RENEWAL');
+        await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+        expect(await next()).toMatchObject({ planId: 'BASIC' });
+      });
+
+      it('lowered at once while a cancel is scheduled: undoing the cancel does not charge for what was given back', async () => {
+        await change({ kind: 'EXTRA_PROJECTS', qty: 3 }).expect(200);
+        await change({ kind: 'FEWER_PROJECTS', qty: 1 }).expect(200);
+        await cancel();
+        await as(http().put('/billing/extra-projects')).send({ extraProjects: 0 }).expect(200);
+        expect((await stored()).nextChanges).toBeNull();
+        await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.BASIC]);
+        expect(await next()).toBeNull();
+      });
+
+      it('a smaller plan whose answer was lost already keeps its limits', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+        await as(http().post('/projects')).send({ name: 'One' }).expect(201);
+        answer = (method, url) => (method === 'PATCH' && !url.endsWith('/preview') ? down() : null);
+        await change({ kind: 'PLAN', planId: 'BASIC' }).expect(503);
+        answer = null;
+        expect((await stored()).pendingChange).not.toBeNull();
+        expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body.code).toBe(ERROR_CODES.NEXT_PAYMENT_LIMIT);
+      });
+
       it('the preview of a later start: nothing today, and the next payment', async () => {
         answer = (_method, url) => {
           if (!url.endsWith('/preview')) return null;

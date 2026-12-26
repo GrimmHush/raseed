@@ -15,8 +15,8 @@ const UNAVAILABLE_REASONS = new Set([
   'CARD_PAYMENT_DUE', 'NO_CARD_SUBSCRIPTION', 'CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'PREVIEW_OUTDATED', 'NO_CHANGE', 'AT_RENEWAL', 'EXTRA_PROJECTS_MAX', 'ALREADY_SUBSCRIBED', 'SUBSCRIPTION_ENDED',
 ]);
 
-/** What was asked, when a failed answer must say what it means for that request. `paddle` is a request that charges nothing. */
-export type BillingRequest = 'change' | 'cancel' | 'undo' | 'paddle';
+/** What was asked, when a failed answer must say what it means for that request. `later` and `paddle` charge nothing. */
+export type BillingRequest = 'change' | 'later' | 'cancel' | 'undo' | 'paddle';
 
 const { PAYMENT_REQUEST_DECLINED, PAYMENT_PROVIDER_UNAVAILABLE } = ERROR_CODES;
 
@@ -30,6 +30,8 @@ function failureKey(error: unknown, request: BillingRequest | undefined): string
     // No clear refusal: the card may have been charged, so never "it failed, try again".
     return status >= 500 || code === NETWORK_ERROR || code === null ? 'changeUnknown' : null;
   }
+  // Paddle may have taken it although its answer was lost: asked for again, seats would be added twice.
+  if (request === 'later') return status >= 500 || code === NETWORK_ERROR || code === null ? 'laterUnknown' : null;
   const refused = code === PAYMENT_REQUEST_DECLINED || code === PAYMENT_PROVIDER_UNAVAILABLE;
   return refused ? request : null;
 }

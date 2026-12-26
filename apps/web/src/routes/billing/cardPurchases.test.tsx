@@ -210,6 +210,21 @@ describe('using less (D-229)', () => {
   });
 });
 
+describe('a change that waits, with no clear answer', () => {
+  it.each([['Paddle did not answer', reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' })], ['a server failure', reply(500, { code: 'INTERNAL' })]])('%s: says to check first, and reads the summary again', async (_name, answer) => {
+    const mock = open({ [CHANGE]: answer });
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Downgrade to Basic'));
+    await button('Confirm change');
+    const before = callsTo(mock, '/billing/summary').length;
+    await u.click(await button('Confirm change'));
+    expect(await screen.findByText(enBilling.failure.laterUnknown)).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/billing/summary').length).toBeGreaterThan(before));
+  });
+});
+
 describe('what waits for the next payment (D-229)', () => {
   const next = { planId: 'BASIC' as const, interval: 'MONTHLY' as const, extraProjects: 1, extraSeats: 2, seats: [{ projectId: P1, name: 'Westlands Tower', extraSeats: 2 }] };
   const waiting = (over: Parameters<typeof card>[0] = {}, subscription: Record<string, unknown> = {}) =>

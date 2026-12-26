@@ -256,7 +256,7 @@ export class PaddleSubscriptionService {
     if (live.status !== 'active') throw unavailable(sub.status, 'CARD_PAYMENT_DUE');
     // Paddle refuses a change this close to a renewal it may already be charging for.
     if (live.nextBilledAt && live.nextBilledAt.getTime() - this.clock.now().getTime() < RENEWAL_GUARD_MS) throw unavailable(sub.status, 'RENEWAL_DUE');
-    if (input.nextBilledAt && live.nextBilledAt && live.nextBilledAt.getTime() > new Date(input.nextBilledAt).getTime()) throw unavailable(sub.status, 'PREVIEW_OUTDATED');
+    if (input.nextBilledAt && live.nextBilledAt && live.nextBilledAt.getTime() - new Date(input.nextBilledAt).getTime() > SAME_INSTANT_MS) throw unavailable(sub.status, 'PREVIEW_OUTDATED');
     if (live.cancelsAt || cancelScheduled(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_SCHEDULED');
 
     const before = await readHoldings(db, sub, live);

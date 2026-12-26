@@ -45,7 +45,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
-import { changesAtRenewal } from './paddle-next';
+import { changesAtRenewal, liveSubscription, lowerWaiting, type NextChanges } from './paddle-next';
 import { cardSubscriptionEnded, paddleBilling } from './paddle-view';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
@@ -461,6 +461,7 @@ export class BillingService {
       }
     }
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { extraProjects: next } });
+    if (next < previous) await lowerWaiting(this.prisma.db, { extraProjects: next });
     await this.audit.record({
       action: 'EXTRA_PROJECTS_CHANGED',
       entity: 'Subscription',
@@ -486,6 +487,8 @@ export class BillingService {
     const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(input.planId)]);
     if (sub.status === 'ACTIVE') {
       await this.assertNotAtRenewal(sub.status);
+      // Another plan already waits, and undoing a cancel brings it back: which of the two is meant is asked, not guessed.
+      if (((await liveSubscription(this.prisma.db))?.nextChanges as NextChanges | null | undefined)?.planId) throw unavailable(sub.status, 'AT_RENEWAL');
       // Compared at the current period's prices, as the upgrade it would otherwise be (O5).
       const at = this.prorationDate(sub);
       const [fromPrices, toPrices] = [await this.prices.priceAt(from.id, sub.interval, at), await this.prices.priceAt(to.id, sub.interval, at)];

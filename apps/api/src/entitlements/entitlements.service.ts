@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ERROR_CODES, ProjectStatus } from '@raseed/shared';
-import type { NextChanges } from '../billing/paddle-next';
+import { waitingHoldings } from '../billing/paddle-next';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -70,21 +70,18 @@ export class EntitlementsService {
 
   /**
    * D-229: what will still fit once the next payment has made the plan smaller; null when it changes no limit. Taking on
-   * more than that is refused, or the smaller plan would start over its limits.
+   * more than that is refused, or the smaller plan would start over its limits. It holds while a cancel is scheduled too:
+   * undoing the cancel brings the smaller plan back.
    */
   private async nextLimits(): Promise<{ projects: number | null; seats: (projectId: string, own: number) => number } | null> {
-    const live = await this.prisma.db.providerSubscription.findFirst({
-      where: { status: { not: 'canceled' }, cancelsAt: null },
-      orderBy: { createdAt: 'desc' },
-      select: { nextChanges: true },
-    });
-    const next = live?.nextChanges as NextChanges | null | undefined;
-    if (!next) return null;
-    const today = await this.plan();
-    const plan = (next.planId ? await this.prisma.db.plan.findUnique({ where: { id: next.planId } }) : null) ?? today;
+    const waiting = await waitingHoldings(this.prisma.db);
+    if (waiting.length === 0) return null;
+    const plans = await this.prisma.db.plan.findMany({ where: { id: { in: waiting.map((w) => w.planId) } }, select: { id: true, maxProjects: true, seatsPerProject: true } });
+    const limits = waiting.flatMap((w) => plans.filter((p) => p.id === w.planId).map((plan) => ({ ...w, plan })));
+    const projects = Math.min(...limits.map(({ plan, extraProjects }) => (plan.maxProjects === null ? Infinity : plan.maxProjects + extraProjects)));
     return {
-      projects: plan.maxProjects === null ? null : plan.maxProjects + (next.extraProjects ?? today.extraProjects),
-      seats: (projectId, own) => plan.seatsPerProject + (next.seats?.[projectId] ?? own),
+      projects: Number.isFinite(projects) ? projects : null,
+      seats: (projectId, own) => Math.min(...limits.map(({ plan, seats }) => plan.seatsPerProject + (seats[projectId] ?? own))),
     };
   }
 

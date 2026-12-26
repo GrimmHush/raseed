@@ -27,7 +27,8 @@ console paths are unchanged.
 - **What waits is one record,** `provider_subscriptions.nextChanges` and `nextInterval`. Paddle's items are set to it without billing, so its next charge is right by
   itself; the company's own limits change when that payment is **paid**. A failed renewal changes nothing.
 - **It can be added to and taken back** (`KEEP`) until then. Growing past a waiting smaller plan is refused (`NEXT_PAYMENT_LIMIT`), because
-  the plan would no longer fit on the day it starts.
+  the plan would no longer fit on the day it starts. That holds while a cancel is scheduled too, because undoing it brings the plan back.
+- **Lowered at once meanwhile** (a payment is overdue, or a cancel is scheduled): a waiting number that is not smaller still is forgotten.
 - Archiving a project frees its paid seats at once, as before. Cancelling is unchanged.
 
 **Consequences.** Terms section 11 (clauses 1 and 2) says a smaller plan takes effect at once. The new rule is better for the customer, and the drafts are

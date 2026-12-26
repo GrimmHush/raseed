@@ -1,4 +1,5 @@
 import { ProjectStatus, type BillingIntervalValue, type PaddleChangeInput, type PlanIdValue } from '@raseed/shared';
+import { Prisma } from '@prisma/client';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import type { PaddlePurchase } from './paddle-purchase';
 import { PADDLE } from './providers/paddle-events';
@@ -104,4 +105,46 @@ export async function readHoldings(db: TenantDb, sub: { planId: string; interval
 export async function changesAtRenewal(db: TenantDb): Promise<boolean> {
   const live = await liveSubscription(db);
   return live?.status === 'active' && live.cancelsAt === null;
+}
+
+/**
+ * What the company is to have from its next payment, as every open request would leave it: the changes that wait, and those
+ * with the one now being sent to Paddle, whose answer may be lost. Empty when nothing waits.
+ */
+export async function waitingHoldings(db: TenantDb): Promise<Holding[]> {
+  const live = await db.providerSubscription.findFirst({
+    where: { provider: PADDLE, status: { not: 'canceled' } },
+    orderBy: { createdAt: 'desc' },
+    select: { nextInterval: true, nextChanges: true, pendingChange: true },
+  });
+  const pending = (live?.pendingChange as { change?: TimedChange | { kind: 'LOWER' } } | null | undefined)?.change;
+  const change = pending && pending.kind !== 'LOWER' ? pending : null;
+  if (!live || (!live.nextChanges && !change)) return [];
+  const sub = await db.subscription.findFirst({ select: { planId: true, interval: true, extraProjects: true } });
+  if (!sub) return [];
+  const { now, next } = await readHoldings(db, sub, live);
+  return change ? [next, applyStep(now, next, change).next] : [next];
+}
+
+/**
+ * Something was lowered at once (a payment is overdue, or a cancel is scheduled). What waits may not bring it back: a
+ * waiting number that is not smaller still is forgotten, so the next payment follows the new one.
+ */
+export function withoutRaised(stored: NextChanges, lowered: { extraProjects?: number; seats?: Readonly<Record<string, number>> }): NextChanges | null {
+  const { extraProjects, seats, ...rest } = stored;
+  const keptSeats = Object.fromEntries(Object.entries(seats ?? {}).filter(([id, n]) => n < (lowered.seats?.[id] ?? Infinity)));
+  const kept: NextChanges = {
+    ...rest,
+    ...(extraProjects !== undefined && extraProjects < (lowered.extraProjects ?? Infinity) ? { extraProjects } : {}),
+    ...(Object.keys(keptSeats).length > 0 ? { seats: keptSeats } : {}),
+  };
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+/** Writes `withoutRaised` for the company's card subscription, if anything waits there. Under the company lock. */
+export async function lowerWaiting(db: TenantDb, lowered: Parameters<typeof withoutRaised>[1]): Promise<void> {
+  const live = await liveSubscription(db);
+  if (!live?.nextChanges) return;
+  const kept = withoutRaised(live.nextChanges as NextChanges, lowered);
+  await db.providerSubscription.updateMany({ where: { provider: PADDLE, subscriptionId: live.subscriptionId }, data: { nextChanges: kept ? (kept as Prisma.InputJsonObject) : Prisma.DbNull } });
 }

@@ -39,12 +39,11 @@ export function useCardPurchases(act: Act, { refresh }: { refresh: () => Promise
   };
 
   const make = async (change: PaddleChangeInput, charges: boolean, result: DoneChange) => {
-    const succeeded = await act(async () => { await api.paddleChange(change); }, charges ? 'change' : 'paddle');
+    const succeeded = await act(async () => { await api.paddleChange(change); }, charges ? 'change' : 'later');
     // Closed on a failure too: after an unknown result, a button left here would invite a second charge.
     setPending(null);
-    if (!succeeded) return;
-    setDone(result);
-    // Outside `act`: a failed read must not look like a failed payment.
+    if (succeeded) setDone(result);
+    // Outside `act`: a failed read must not look like a failed payment. After a failure too: what waits may have been written.
     await refresh();
   };
 

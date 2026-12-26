@@ -54,13 +54,11 @@ function Start({ preview, day, checked, onChoose }: { preview: PaddlePreview; da
   const { minor } = useMoney();
   const later = preview.atRenewal && preview.nextBilledAt;
   return (
-    <label className={`flex cursor-pointer items-start gap-3 rounded-control border p-3 transition duration-150 ${checked ? 'border-brand-600 bg-brand-50' : 'border-slate-300 hover:bg-surface'}`}>
-      <input type="radio" name="change-start" checked={checked} onChange={onChoose} className="mt-1 size-4 shrink-0 accent-brand-700" />
-      <span className="text-sm">
-        <span className="block font-semibold text-ink">{later ? isolateValues(t, 'billing:change.startLater', { date: <Day>{day(later)}</Day> }) : t('billing:change.startNow')}</span>
-        <span className="block text-ink-muted">
-          {later ? t('billing:change.payNothing') : isolateValues(t, 'billing:change.payToday', { amount: minor(preview.totalMinor, preview.currency) })}
-        </span>
+    <label className={`grid cursor-pointer grid-cols-[auto_1fr] gap-x-3 rounded-control border p-3 text-sm transition duration-150 ${checked ? 'border-brand-600 bg-brand-50' : 'border-slate-300 hover:bg-surface'}`}>
+      <input type="radio" name="change-start" checked={checked} onChange={onChoose} className="row-span-2 mt-0.5 size-4 accent-brand-700" />
+      <span className="font-semibold text-ink">{later ? isolateValues(t, 'billing:change.startLater', { date: <Day>{day(later)}</Day> }) : t('billing:change.startNow')}</span>
+      <span className="text-ink-muted">
+        {later ? t('billing:change.payNothing') : isolateValues(t, 'billing:change.payToday', { amount: minor(preview.totalMinor, preview.currency) })}
       </span>
     </label>
   );

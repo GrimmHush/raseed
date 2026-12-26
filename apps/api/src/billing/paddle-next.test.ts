@@ -1,4 +1,4 @@
-import { applyStep, nextOf, purchaseFrom, sameHolding, storedNext, type Holding } from './paddle-next';
+import { applyStep, nextOf, purchaseFrom, sameHolding, storedNext, withoutRaised, type Holding } from './paddle-next';
 
 const today: Holding = { planId: 'PROFESSIONAL', interval: 'MONTHLY', extraProjects: 2, seats: { a: 1, b: 0 } };
 
@@ -39,5 +39,17 @@ describe('what the next payment changes (D-229)', () => {
     const kept = applyStep(added.now, added.next, { kind: 'KEEP' });
     expect(sameHolding(kept.now, kept.next)).toBe(true);
     expect(kept.now.extraProjects).toBe(3);
+  });
+});
+
+describe('something lowered at once while other changes wait (D-229)', () => {
+  it('a waiting number that is not smaller still is forgotten', () => {
+    expect(withoutRaised({ extraProjects: 2, seats: { a: 2, b: 1 } }, { extraProjects: 0 })).toEqual({ seats: { a: 2, b: 1 } });
+    expect(withoutRaised({ extraProjects: 2, seats: { a: 2, b: 1 } }, { seats: { a: 0 } })).toEqual({ extraProjects: 2, seats: { b: 1 } });
+    expect(withoutRaised({ seats: { a: 2 } }, { seats: { a: 2 } })).toBeNull();
+  });
+
+  it('one that is smaller still keeps waiting', () => {
+    expect(withoutRaised({ planId: 'BASIC', extraProjects: 0 }, { extraProjects: 1 })).toEqual({ planId: 'BASIC', extraProjects: 0 });
   });
 });

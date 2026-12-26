@@ -215,6 +215,7 @@
   "failure": {
     "changeDeclined": "The payment was refused. Nothing was changed and nothing was charged. Update your card or ask your bank, then try again.",
     "changeUnknown": "We could not confirm the result, so we do not know yet whether the change was made or your card was charged. Refresh this page in a few minutes and check before you try again.",
+    "laterUnknown": "We could not confirm the change. Nothing was charged. Refresh this page in a few minutes and check what is listed under your plan before you try again.",
     "cancel": "Your subscription was NOT cancelled: we could not reach the payment provider. Please try again.",
     "undo": "The cancellation was not undone: we could not reach the payment provider. Your subscription is still set to cancel. Please try again.",
     "paddle": "We could not reach the payment provider. Nothing was charged. Please try again in a few minutes."

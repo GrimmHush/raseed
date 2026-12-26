@@ -12,7 +12,7 @@ import {
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { BillingService } from '../billing/billing.service';
-import { changesAtRenewal } from '../billing/paddle-next';
+import { changesAtRenewal, lowerWaiting } from '../billing/paddle-next';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
@@ -200,6 +200,7 @@ export class ProjectsService {
     // A3: an open SUBSCRIPTION quote priced the old seat count. Void it so the next checkout prices
     // the new one, instead of a payment meeting PRICE_CHANGED (a raise) or overpaying (a reduction).
     if ('extraSeats' in data) {
+      if (after.extraSeats < before.extraSeats) await lowerWaiting(this.prisma.db, { seats: { [id]: after.extraSeats } });
       await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'EXTRA_SEATS_CHANGED' });
     }
     return after;
