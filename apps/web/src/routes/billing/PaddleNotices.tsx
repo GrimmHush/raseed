@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BillingInterval } from '@raseed/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { FocusOnShow } from './FocusOnShow';
@@ -15,20 +14,15 @@ export function PaidNotice({ phase }: { phase: ReturnType<typeof usePaidReturn> 
   return <Status waiting={phase === 'confirming'}>{t(`billing:paid.${phase}`)}</Status>;
 }
 
-function doneKey(done: DoneChange): string {
-  if (done.kind === 'downgrade') return 'doneDowngrade';
-  if (done.preview.atRenewal) return done.change.kind === 'PLAN' && done.change.interval === BillingInterval.ANNUAL ? 'doneKeptAnnual' : 'doneAtRenewal';
-  return done.preview.totalMinor > 0 ? 'donePaid' : 'done';
-}
+const DONE = { paid: 'donePaid', free: 'done', later: 'doneAtRenewal', kept: 'doneKept' } as const;
 
 export function DoneNotice({ done }: { done: DoneChange }) {
   const { t } = useTranslation('billing');
-  const key = doneKey(done);
   return (
     <FocusOnShow>
       <Status>
         {/* No amount: Paddle prorates by the minute, so the charge can be a cent off the one that was confirmed. */}
-        {t(`billing:change.${key}`)}
+        {t(`billing:change.${DONE[done]}`)}
       </Status>
     </FocusOnShow>
   );

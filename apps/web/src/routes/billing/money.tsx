@@ -1,10 +1,17 @@
 import { useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatInt, type BillingIntervalValue, type LocaleValue } from '@raseed/shared';
+import { BillingInterval, formatInt, type BillingIntervalValue, type BillingPlan, type LocaleValue } from '@raseed/shared';
 import { isolateValues } from '../../components/isolateName';
 
 /** An add-on is priced per month; an annual plan bills 12 of them at once. */
 export const MONTHS_PER_YEAR = 12;
+/** What a plan and its extras cost for one billing period, in whole dollars before tax. */
+export function periodPrice(plan: BillingPlan, held: { interval: BillingIntervalValue; extraSeats: number; extraProjects: number }): number {
+  const annual = held.interval === BillingInterval.ANNUAL;
+  const extras = held.extraSeats * plan.extraSeatPriceUsd + held.extraProjects * plan.extraProjectPriceUsd;
+  return (annual ? plan.annualPriceUsd : plan.monthlyPriceUsd) + extras * (annual ? MONTHS_PER_YEAR : 1);
+}
+
 /** Currencies with no smaller unit: Paddle sends their amounts whole. */
 const NO_MINOR_UNIT = new Set(['JPY', 'KRW', 'VND', 'CLP']);
 /** Keeps a minus sign on the number's left inside Arabic text. */

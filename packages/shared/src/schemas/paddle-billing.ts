@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BillingInterval } from '../enums';
+import { BillingInterval, PlanId } from '../enums';
 
 /** Amounts are in the currency's smallest unit (cents). */
 export const paddlePreviewSchema = z
@@ -46,6 +46,19 @@ export const paddleBillingSchema = z
         cancelsAt: z.string().datetime().nullable(),
         /** The billing period it renews on, when that is another than today's (D-227). */
         nextInterval: z.nativeEnum(BillingInterval).nullable().optional(),
+        /** What the company has from its next payment, when that is not what it has today (D-229). */
+        next: z
+          .object({
+            planId: z.nativeEnum(PlanId),
+            interval: z.nativeEnum(BillingInterval),
+            extraProjects: z.number().int(),
+            extraSeats: z.number().int(),
+            /** The projects whose extra seats change, with how many each then has. */
+            seats: z.array(z.object({ projectId: z.string().uuid(), name: z.string(), extraSeats: z.number().int() }).strict()),
+          })
+          .strict()
+          .nullable()
+          .optional(),
       })
       .strict()
       .nullable(),

@@ -16,7 +16,7 @@ const STATUS_TONE = {
 } as const;
 
 /** The subscription at a glance (D-220): the plan, what it costs, what happens next, and `actions` under it. */
-export function PlanCard({ summary, plan, day, nextPayment, renews, actions, footer }: {
+export function PlanCard({ summary, plan, day, nextPayment, renews, children, actions, footer }: {
   summary: BillingSummary;
   plan: BillingPlan;
   day: (iso: string) => string;
@@ -24,6 +24,8 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, actions, foo
   nextPayment: string | null;
   /** False for time paid without a card subscription, which ends by itself. */
   renews: boolean;
+  /** What the next payment changes. */
+  children?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -46,6 +48,7 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, actions, foo
         <WhatNext summary={summary} day={day} nextPayment={nextPayment} renews={renews} />
         {renews && summary.paddle?.card && <CardOnFile card={summary.paddle.card} />}
       </div>
+      {children}
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       {footer && <div className="border-t border-slate-200 pt-2">{footer}</div>}
     </Card>
@@ -118,7 +121,7 @@ function WhatNext({ summary, day, nextPayment, renews }: { summary: BillingSumma
     default:
       if (cancelsAt) return say('cancel.scheduled', cancelsAt, 'cancel-scheduled');
       if (!renews && sub.periodEndsAt) return say('subscribe.later', sub.periodEndsAt, 'billing-period-end');
-      if (nextPayment) return say(summary.paddle?.subscription?.nextInterval === BillingInterval.MONTHLY ? 'state.renewsMonthly' : 'state.renews', nextPayment, 'billing-next-payment');
+      if (nextPayment) return say('state.renews', nextPayment, 'billing-next-payment');
       return sub.periodEndsAt ? say('state.paidUntil', sub.periodEndsAt, 'billing-period-end') : null;
   }
 }

@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ERROR_CODES, ProjectStatus } from '@raseed/shared';
+import type { NextChanges } from '../billing/paddle-next';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -37,10 +38,11 @@ export class EntitlementsService {
     // Explicit null branch. Null means unlimited, and `used >= null` is NOT
     // safe: null coerces to 0, so it is true for every used >= 0 and would
     // reject every project on an unlimited plan.
-    if (max === null) return;
-    if (used >= max) {
+    if (max !== null && used >= max) {
       throw DomainException.conflict(ERROR_CODES.PLAN_PROJECT_LIMIT, { used, max, upgrade: true });
     }
+    const next = await this.nextLimits();
+    if (typeof next?.projects === 'number' && used >= next.projects) throw DomainException.conflict(ERROR_CODES.NEXT_PAYMENT_LIMIT, { used, max: next.projects });
   }
 
   /**
@@ -51,7 +53,7 @@ export class EntitlementsService {
    */
   async assertCanAddSeat(projectId: string): Promise<void> {
     await this.lockCompany();
-    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { status: true } });
+    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { status: true, extraSeats: true } });
     if (!project) throw DomainException.notFound('project');
     if (project.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId });
@@ -60,6 +62,30 @@ export class EntitlementsService {
     if (used >= total) {
       throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
     }
+    const next = await this.nextLimits();
+    if (next && used >= next.seats(projectId, project.extraSeats)) {
+      throw DomainException.conflict(ERROR_CODES.NEXT_PAYMENT_LIMIT, { projectId, used, total: next.seats(projectId, project.extraSeats) });
+    }
+  }
+
+  /**
+   * D-229: what will still fit once the next payment has made the plan smaller; null when it changes no limit. Taking on
+   * more than that is refused, or the smaller plan would start over its limits.
+   */
+  private async nextLimits(): Promise<{ projects: number | null; seats: (projectId: string, own: number) => number } | null> {
+    const live = await this.prisma.db.providerSubscription.findFirst({
+      where: { status: { not: 'canceled' }, cancelsAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { nextChanges: true },
+    });
+    const next = live?.nextChanges as NextChanges | null | undefined;
+    if (!next) return null;
+    const today = await this.plan();
+    const plan = (next.planId ? await this.prisma.db.plan.findUnique({ where: { id: next.planId } }) : null) ?? today;
+    return {
+      projects: plan.maxProjects === null ? null : plan.maxProjects + (next.extraProjects ?? today.extraProjects),
+      seats: (projectId, own) => plan.seatsPerProject + (next.seats?.[projectId] ?? own),
+    };
   }
 
   /**
@@ -100,13 +126,15 @@ export class EntitlementsService {
    * within `seatsPerProject + extraSeats`. When the projects do not fit, `projects` lists every ACTIVE
    * project (oldest first) for the "archive these first" prompt; otherwise it is empty.
    *
+   * `extras` (D-229): the add-ons it is judged with, when they are not today's.
+   *
    * Takes the company lock, so the answer holds until the caller's transaction ends.
    */
-  async downgradeFit(plan: { maxProjects: number | null; seatsPerProject: number }): Promise<DowngradeFit> {
+  async downgradeFit(plan: { maxProjects: number | null; seatsPerProject: number }, extras?: { extraProjects: number; seats: Readonly<Record<string, number>> }): Promise<DowngradeFit> {
     await this.lockCompany();
     const db = this.prisma.db;
     // R5: purchased extra projects carry across plan changes, so the target limit includes them.
-    const { extraProjects } = await this.plan();
+    const extraProjects = extras?.extraProjects ?? (await this.plan()).extraProjects;
     const maxProjects = plan.maxProjects === null ? null : plan.maxProjects + extraProjects;
     const active = await db.project.findMany({
       where: { status: ProjectStatus.ACTIVE },
@@ -120,7 +148,7 @@ export class EntitlementsService {
     });
     const usedBy = new Map(counts.map((c) => [c.homeProjectId, c._count._all]));
     const seatOverflows = active
-      .map((p) => ({ projectId: p.id, used: usedBy.get(p.id) ?? 0, total: plan.seatsPerProject + p.extraSeats }))
+      .map((p) => ({ projectId: p.id, used: usedBy.get(p.id) ?? 0, total: plan.seatsPerProject + (extras?.seats[p.id] ?? p.extraSeats) }))
       .filter((s) => s.used > s.total);
     const tooMany = maxProjects !== null && active.length > maxProjects;
     return {

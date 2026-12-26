@@ -1,14 +1,11 @@
 import { PADDLE_PAYMENTS_SHOWN } from '@raseed/shared';
 import type { TenantDb } from '../tenancy/tenant.extension';
+import { liveSubscription, purchaseFrom, readHoldings, sameHolding } from './paddle-next';
 import { PADDLE } from './providers/paddle-events';
 
 /** M31 (D-203): the company's live card subscription and what it has paid, from our own rows. Asks Paddle nothing. */
 export async function paddleBilling(db: TenantDb) {
-  const live = await db.providerSubscription.findFirst({
-    where: { provider: PADDLE, status: { not: 'canceled' } },
-    orderBy: { createdAt: 'desc' },
-    select: { subscriptionId: true, status: true, nextBilledAt: true, cancelsAt: true, nextInterval: true },
-  });
+  const live = await liveSubscription(db);
   // The newest transaction has the card now on file; a changed card is a transaction of 0.
   const latest = live && (await db.providerTransactionRecord.findFirst({
     where: { provider: PADDLE, status: 'COMPLETED', subscriptionId: live.subscriptionId },
@@ -23,7 +20,7 @@ export async function paddleBilling(db: TenantDb) {
     include: { adjustments: { orderBy: { createdAt: 'asc' }, select: { action: true, status: true, totalMinor: true } } },
   });
   return {
-    subscription: live && { status: live.status, nextBilledAt: live.nextBilledAt, cancelsAt: live.cancelsAt, nextInterval: live.nextInterval },
+    subscription: live && { status: live.status, nextBilledAt: live.nextBilledAt, cancelsAt: live.cancelsAt, nextInterval: live.nextInterval, next: await nextView(db, live) },
     card: latest?.cardType && latest.cardLast4 ? { type: latest.cardType, last4: latest.cardLast4 } : null,
     // A COMPLETED row holds every one of these (CHECK provider_transactions_completed_shape).
     payments: payments.map((p) => ({
@@ -38,6 +35,19 @@ export async function paddleBilling(db: TenantDb) {
       adjustments: p.adjustments,
     })),
   };
+}
+
+/** Null when the next payment changes nothing, and once a cancel means there is none. */
+async function nextView(db: TenantDb, live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
+  if (live.cancelsAt || (live.nextInterval === null && live.nextChanges === null)) return null;
+  const sub = await db.subscription.findFirst({ select: { planId: true, interval: true, extraProjects: true } });
+  if (!sub) return null;
+  const { now, next } = await readHoldings(db, sub, live);
+  if (sameHolding(now, next)) return null;
+  const changed = Object.keys(next.seats).filter((id) => next.seats[id] !== now.seats[id]);
+  const names = await db.project.findMany({ where: { id: { in: changed } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true } });
+  const { extraSeats } = purchaseFrom(next);
+  return { planId: next.planId, interval: next.interval, extraProjects: next.extraProjects, extraSeats, seats: names.map((p) => ({ projectId: p.id, name: p.name, extraSeats: next.seats[p.id] ?? 0 })) };
 }
 
 /**

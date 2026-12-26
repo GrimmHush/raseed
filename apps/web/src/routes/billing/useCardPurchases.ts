@@ -1,21 +1,25 @@
 import { useState } from 'react';
-import type { BillingPlan, PaddleChangeInput, PaddlePreview } from '@raseed/shared';
+import type { PaddleChangeInput, PaddlePreview } from '@raseed/shared';
 import { useApi } from '../../api/queries';
 import type { Act } from './useBillingAct';
 
-/** What the user is asked to confirm. A smaller plan charges nothing, so it has no preview. */
-export type PendingChange =
-  | { kind: 'purchase'; title: string; change: PaddleChangeInput; preview: PaddlePreview }
-  | { kind: 'downgrade'; planId: BillingPlan['id'] };
+/** One way to make the change, with what it costs. */
+export interface ChangeOption {
+  change: PaddleChangeInput;
+  preview: PaddlePreview;
+}
 
-/** What was just done: a purchase with its charge, or a smaller plan. */
-export type DoneChange = { kind: 'purchase'; change: PaddleChangeInput; preview: PaddlePreview } | { kind: 'downgrade' };
+/** What the user is asked to confirm: one option, or a choice of when it starts (D-229). */
+export interface PendingChange {
+  title: string;
+  options: ChangeOption[];
+}
+
+/** What was just done: something charged, something that waits for the next payment, or that taken back. */
+export type DoneChange = 'paid' | 'free' | 'later' | 'kept';
 
 /** Preview, confirm, charge: nothing is bought before the user has seen today's charge. */
-export function useCardPurchases(act: Act, { choosePlan, refresh }: {
-  choosePlan: (planId: BillingPlan['id']) => Promise<boolean>;
-  refresh: () => Promise<void>;
-}) {
+export function useCardPurchases(act: Act, { refresh }: { refresh: () => Promise<void> }) {
   const api = useApi();
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [done, setDone] = useState<DoneChange | null>(null);
@@ -25,26 +29,33 @@ export function useCardPurchases(act: Act, { choosePlan, refresh }: {
     setPending(next);
   };
 
-  const preview = (title: string, change: PaddleChangeInput) => {
+  /** Asks what each of `changes` would cost, then for one of them to be confirmed. */
+  const preview = (title: string, changes: PaddleChangeInput[]) => {
     open(null);
     return act(async () => {
-      const answer = await api.paddlePreviewChange(change);
-      setPending({ kind: 'purchase', title, change, preview: answer });
+      const options = await Promise.all(changes.map(async (change) => ({ change, preview: await api.paddlePreviewChange(change) })));
+      setPending({ title, options });
     }, 'paddle');
   };
 
-  const confirm = async () => {
-    if (!pending) return;
-    const succeeded = pending.kind === 'purchase'
-      ? await act(async () => { await api.paddleChange({ ...pending.change, nextBilledAt: pending.preview.nextBilledAt }); }, 'change')
-      : await choosePlan(pending.planId);
+  const make = async (change: PaddleChangeInput, charges: boolean, result: DoneChange) => {
+    const succeeded = await act(async () => { await api.paddleChange(change); }, charges ? 'change' : 'paddle');
     // Closed on a failure too: after an unknown result, a button left here would invite a second charge.
     setPending(null);
     if (!succeeded) return;
-    setDone(pending.kind === 'purchase' ? { kind: 'purchase', change: pending.change, preview: pending.preview } : { kind: 'downgrade' });
+    setDone(result);
     // Outside `act`: a failed read must not look like a failed payment.
-    if (pending.kind === 'purchase') await refresh();
+    await refresh();
   };
 
-  return { pending, done, preview, askDowngrade: (planId: BillingPlan['id']) => open({ kind: 'downgrade', planId }), dismiss: () => open(null), confirm };
+  const confirm = ({ change, preview: shown }: ChangeOption) =>
+    make({ ...change, nextBilledAt: shown.nextBilledAt }, !shown.atRenewal, shown.atRenewal ? 'later' : shown.totalMinor > 0 ? 'paid' : 'free');
+
+  /** Takes back everything that waits for the next payment. */
+  const undo = () => {
+    open(null);
+    return make({ kind: 'KEEP' }, false, 'kept');
+  };
+
+  return { pending, done, preview, dismiss: () => open(null), confirm, undo };
 }

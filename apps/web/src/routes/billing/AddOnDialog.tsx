@@ -9,8 +9,8 @@ import { Field } from '../../components/ui/Field';
 import { Input } from '../../components/ui/Input';
 import { westernDigits } from '../../components/westernDigits';
 
-/** What the user asked to change: buy seats for a project, buy projects, hold fewer, or set the number in the trial. */
-export type AddOn = { kind: 'seats'; projectId: string; name: string } | { kind: 'projects' } | { kind: 'lower' } | { kind: 'set' };
+/** What the user asked to change: buy seats for a project, buy projects, keep fewer, or set the number in the trial. */
+export type AddOn = { kind: 'seats'; projectId: string; name: string } | { kind: 'projects' } | { kind: 'fewerSeats'; projectId: string; name: string; owned: number } | { kind: 'lower'; owned: number } | { kind: 'set' };
 
 const FORM_ID = 'add-on-form';
 
@@ -19,17 +19,20 @@ function rulesOf(addOn: AddOn, owned: number) {
   switch (addOn.kind) {
     case 'seats': return { label: 'billing:usage.seatsQty', invalid: 'billing:seats.qtyInvalid', submit: 'billing:usage.continue', min: 1, max: EXTRA_SEATS_PURCHASE_MAX, start: 1 };
     case 'projects': return { label: 'billing:extraProjects.qty', invalid: 'billing:extraProjects.qtyInvalid', submit: 'billing:usage.continue', min: 1, max: EXTRA_PROJECTS_PURCHASE_MAX, start: 1 };
-    case 'lower': return { label: 'billing:extraProjects.setLabel', invalid: 'billing:extraProjects.lowerInvalid', submit: 'billing:extraProjects.save', min: 0, max: owned, start: owned };
+    case 'fewerSeats':
+    case 'lower': return { label: `billing:usage.${addOn.kind === 'lower' ? 'keepProjects' : 'keepSeats'}`, invalid: 'billing:extraProjects.setInvalid', submit: 'billing:usage.continue', min: 0, max: addOn.owned - 1, start: addOn.owned - 1 };
     case 'set': return { label: 'billing:extraProjects.setLabel', invalid: 'billing:extraProjects.setInvalid', submit: 'billing:extraProjects.save', min: 0, max: EXTRA_PROJECTS_MAX, start: owned };
   }
 }
 
 /** Asks how many. A purchase goes on to its charge, which is confirmed on its own; the others are saved here. */
-export function AddOnDialog({ addOn, owned, price, busy, error, onSubmit, onClose }: {
+export function AddOnDialog({ addOn, owned, price, atOnce, busy, error, onSubmit, onClose }: {
   addOn: AddOn;
   /** Extra projects held now. */
   owned: number;
   price: ReactNode;
+  /** Without a card subscription fewer projects apply at once; with one they wait for the next payment. */
+  atOnce: boolean;
   busy: boolean;
   error: string | null;
   onSubmit: (count: number) => void;
@@ -70,7 +73,7 @@ export function AddOnDialog({ addOn, owned, price, busy, error, onSubmit, onClos
           <Input inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
         <p className="text-sm text-ink-muted">
-          {t(buying ? 'billing:usage.nextStep' : addOn.kind === 'lower' ? 'billing:change.lowerNote' : 'billing:extraProjects.trialNote')}
+          {t(buying ? 'billing:usage.nextStep' : addOn.kind === 'set' ? 'billing:extraProjects.trialNote' : atOnce ? 'billing:change.lowerNote' : 'billing:usage.fewerNote')}
         </p>
       </form>
     </Dialog>
@@ -82,6 +85,7 @@ function useAddOnTitle(): (addOn: AddOn) => ReactNode {
   const { t } = useTranslation('billing');
   return (addOn) => {
     if (addOn.kind === 'seats') return isolateName(t, 'billing:usage.addSeatsLabel', addOn.name);
+    if (addOn.kind === 'fewerSeats') return isolateName(t, 'billing:usage.fewerSeatsLabel', addOn.name);
     return t(addOn.kind === 'projects' ? 'billing:usage.addProjects' : addOn.kind === 'lower' ? 'billing:usage.fewerProjects' : 'billing:usage.setProjects');
   };
 }

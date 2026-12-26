@@ -30,6 +30,11 @@ export const previewOf = (over: Partial<PaddlePreview> = {}): PaddlePreview => (
   currency: 'USD', netMinor: 4505, taxMinor: 721, totalMinor: 5226, atMinimum: false, nextTotalMinor: 26680, nextBilledAt: '2026-12-30T09:00:00.000Z', ...over,
 });
 
+/** The preview of a change that waits for the next payment. */
+export const laterOf = (over: Partial<PaddlePreview> = {}) => previewOf({ netMinor: 0, taxMinor: 0, totalMinor: 0, atRenewal: true, ...over });
+/** Answers as the server does: only what is asked to start now is charged now (D-229). */
+export const previews = (init: RequestInit) => reply(200, String(init.body).includes('"when":"NOW"') ? previewOf() : laterOf());
+
 export const summaryOf = (subscription: Record<string, unknown>, paddle: PaddleBilling, over: Record<string, unknown> = {}) => ({
   subscription: { ...subscription, cancelledAt: null, cancelsAt: null, exportRequestedAt: null, exportUsed: false, extraProjects: 0, ...over },
   plan: PLANS.find((p) => p.id === subscription.planId),

@@ -67,11 +67,9 @@ describe('changeCharge (D-227)', () => {
 
   it.each([
     ['one more seat pays for the rest of the period only', items('MONTHLY'), items('MONTHLY', 1), half, 750],
-    ['a year costs its full price less the unused half month', items('MONTHLY'), items('ANNUAL'), half, 75_000 - 3_750],
-    ['the unused part counts the add-ons too', items('MONTHLY', 2), items('ANNUAL', 2), half, 111_000 - 5_250],
-    ['on the first day all of the month comes off', items('MONTHLY'), items('ANNUAL'), period.startsAt, 67_500],
-    ['never more than the whole period, nor less than none of it', items('MONTHLY'), items('ANNUAL'), new Date('2027-02-01T00:00:00Z'), 67_500],
-    ['after the period nothing comes off', items('MONTHLY'), items('ANNUAL'), new Date('2027-04-02T00:00:00Z'), 75_000],
+    ['of a paid year too', items('ANNUAL'), items('ANNUAL', 1), half, 9_000],
+    ['never more than the whole period', items('MONTHLY'), items('MONTHLY', 1), new Date('2027-02-01T00:00:00Z'), 1_500],
+    ['after the period nothing', items('MONTHLY'), items('MONTHLY', 1), new Date('2027-04-02T00:00:00Z'), 0],
   ])('%s', (_label, from, to, now, cents) => {
     expect(changeCharge(from, to, period, now)).toBe(cents);
   });

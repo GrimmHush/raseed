@@ -12,6 +12,7 @@ import {
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { BillingService } from '../billing/billing.service';
+import { changesAtRenewal } from '../billing/paddle-next';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
@@ -143,6 +144,8 @@ export class ProjectsService {
       // boundary crossed since then from being written through while the company lock is held.
       await this.subscriptions.current();
       const { previous } = await this.entitlements.assertExtraSeatsFit(id, extraSeats);
+      // D-229: seats already paid for by card are given back at the next payment (POST /billing/paddle/change).
+      if (extraSeats < previous && (await changesAtRenewal(this.prisma.db))) throw DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { reason: 'AT_RENEWAL' });
       // D-050: outside the trial a raise is bought (POST /billing/extra-seats), not edited. Decided
       // from the value read under the lock, and from the effective status, not the stored one.
       if (extraSeats > previous) {

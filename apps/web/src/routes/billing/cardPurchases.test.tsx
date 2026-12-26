@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
 import enBilling from '../../locales/en/billing.json';
 import { bodyOf, callsTo, reply } from '../../test/stubApi';
-import { ACTIVE, P1, card, openPaddleBilling, postsTo, previewOf, summaryOf } from '../../test/paddleBillingFixtures';
+import { ACTIVE, P1, card, openPaddleBilling, postsTo, previewOf, previews, summaryOf } from '../../test/paddleBillingFixtures';
 
 const PREVIEW = '/billing/paddle/change/preview';
 const CHANGE = '/billing/paddle/change';
@@ -13,7 +13,7 @@ const button = (name: string) => screen.findByRole('button', { name });
 type Handlers = NonNullable<Parameters<typeof openPaddleBilling>[2]>['handlers'];
 
 const open = (handlers: Handlers = {}, over: Record<string, unknown> = {}) =>
-  openPaddleBilling(ACTIVE, LIVE, { over, handlers: { [PREVIEW]: reply(200, previewOf()), [CHANGE]: reply(200, { changed: true }), ...handlers } });
+  openPaddleBilling(ACTIVE, LIVE, { over, handlers: { [PREVIEW]: previews, [CHANGE]: reply(200, { changed: true }), ...handlers } });
 
 /** Asks for the Enterprise upgrade and confirms its charge. */
 async function upgrade() {
@@ -39,7 +39,7 @@ describe('buying on a card subscription', () => {
     });
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
-  await u.click(await button('Upgrade to Enterprise'));
+    await u.click(await button('Upgrade to Enterprise'));
     const today = await screen.findByTestId('charge-today');
     expect([...today.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['$45.05', '$7.21', '$52.26']);
     expect(screen.getByTestId('charge-next')).toHaveTextContent('Next regular payment: $266.80, tax included, on 2026-12-30.');
@@ -51,9 +51,26 @@ describe('buying on a card subscription', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.donePaid);
     await waitFor(() => expect(screen.getByTestId('billing-plan')).toHaveTextContent('Enterprise'));
     await waitFor(() => expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore));
-    const change = { kind: 'PLAN', planId: 'ENTERPRISE' };
-    expect([PREVIEW, CHANGE].map((path) => bodyOf(postsTo(mock, path)[0]))).toEqual([change, { ...change, nextBilledAt: previewOf().nextBilledAt }]);
+    const change = { kind: 'PLAN', planId: 'ENTERPRISE', interval: 'MONTHLY' };
+    expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ ...change, when: 'NOW' }, { ...change, when: 'RENEWAL' }]);
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ ...change, when: 'NOW', nextBilledAt: previewOf().nextBilledAt }]);
     expect(screen.queryByTestId('charge-today')).not.toBeInTheDocument();
+  });
+
+  it('the same upgrade can wait for the next payment, and then nothing is charged today (D-229)', async () => {
+    const mock = open();
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Upgrade to Enterprise'));
+    const when = within(await screen.findByRole('group', { name: 'When should it start?' }));
+    expect(when.getByRole('radio', { name: /^Start now/ })).toBeChecked();
+    expect(when.getByRole('radio', { name: /^Start now/ })).toHaveAccessibleName('Start now You pay $52.26 today, tax included.');
+    await u.click(when.getByRole('radio', { name: 'Start on 2026-12-30 You pay nothing today.' }));
+    expect(screen.queryByTestId('charge-today')).not.toBeInTheDocument();
+    expect(screen.getByTestId('charge-next')).toHaveTextContent('On 2026-12-30 your card is charged $266.80, tax included.');
+    await u.click(await button('Confirm change'));
+    expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.doneAtRenewal);
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'ENTERPRISE', interval: 'MONTHLY', when: 'RENEWAL', nextBilledAt: previewOf().nextBilledAt }]);
   });
 
   it('the smallest charge explains itself before it is confirmed', async () => {
@@ -69,7 +86,7 @@ describe('buying on a card subscription', () => {
     const mock = open();
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
-  await u.click(await button('Upgrade to Enterprise'));
+    await u.click(await button('Upgrade to Enterprise'));
     await u.click(await button('Cancel'));
     expect(screen.queryByTestId('charge-today')).not.toBeInTheDocument();
     expect(postsTo(mock, CHANGE)).toHaveLength(0);
@@ -90,7 +107,10 @@ describe('buying on a card subscription', () => {
     await u.click(await button('Add projects'));
     await u.click(await button('Continue'));
     expect(await screen.findByRole('dialog', { name: 'Buy 1 extra project' })).toBeInTheDocument();
-    expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'EXTRA_SEATS', projectId: P1, qty: 2 }, { kind: 'EXTRA_PROJECTS', qty: 1 }]);
+    expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([
+      { kind: 'EXTRA_SEATS', projectId: P1, qty: 2, when: 'NOW' }, { kind: 'EXTRA_SEATS', projectId: P1, qty: 2, when: 'RENEWAL' },
+      { kind: 'EXTRA_PROJECTS', qty: 1, when: 'NOW' }, { kind: 'EXTRA_PROJECTS', qty: 1, when: 'RENEWAL' },
+    ]);
   });
 
   it('on an annual plan an add-on names its price for 12 months', async () => {
@@ -123,7 +143,7 @@ describe('buying on a card subscription', () => {
     expect(screen.getByRole('status')).toHaveTextContent(enBilling.change.donePaid);
   });
 
-  it.each(['CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'PREVIEW_OUTDATED', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'USE_DOWNGRADE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
+  it.each(['CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'PREVIEW_OUTDATED', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'NO_CHANGE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
     open({ [PREVIEW]: reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { reason } }) });
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
@@ -132,39 +152,107 @@ describe('buying on a card subscription', () => {
   });
 });
 
-describe('using less', () => {
-  it('a downgrade is confirmed first, with no charge', async () => {
-    const mock = open({ '/billing/plan': reply(200, summaryOf({ ...ACTIVE, planId: 'BASIC' }, LIVE)) });
+describe('using less (D-229)', () => {
+  it('a smaller plan waits for the next payment: nothing is charged, and what is due then is shown', async () => {
+    const mock = open();
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
     await u.click(await button('Downgrade to Basic'));
-    expect(await screen.findByText(enBilling.change.downgradeBody)).toBeInTheDocument();
-    expect(postsTo(mock, '/billing/plan')).toHaveLength(0);
-    await u.click(screen.getByRole('button', { name: 'Confirm downgrade' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.doneDowngrade);
-    expect(bodyOf(postsTo(mock, '/billing/plan')[0])).toEqual({ planId: 'BASIC' });
+    expect(await screen.findByText(enBilling.change.nothingNow)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^Start/ })).not.toBeInTheDocument();
     expect(postsTo(mock, CHANGE)).toHaveLength(0);
+    await u.click(await button('Confirm change'));
+    expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.doneAtRenewal);
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY', nextBilledAt: previewOf().nextBilledAt }]);
+    expect(callsTo(mock, '/billing/plan')).toHaveLength(0);
   });
 
-  it('a downgrade that does not fit lists what to free', async () => {
-    open({ '/billing/plan': reply(409, { code: 'PLAN_DOWNGRADE_BLOCKED', details: { activeProjects: 3, maxProjects: 2, projects: [{ id: P1, name: 'Westlands Tower' }] } }) });
+  it('a smaller plan that does not fit lists what to free', async () => {
+    open({ [PREVIEW]: reply(409, { code: 'PLAN_DOWNGRADE_BLOCKED', details: { activeProjects: 3, maxProjects: 2, projects: [{ id: P1, name: 'Westlands Tower' }] } }) });
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
     await u.click(await button('Downgrade to Basic'));
-    await u.click(await button('Confirm downgrade'));
     expect(within(await screen.findByTestId('downgrade-blocked')).getByText('Westlands Tower')).toBeInTheDocument();
   });
 
-  it('extra projects are lowered through PUT', async () => {
-    const mock = open({ '/billing/extra-projects': reply(200, { extraProjects: 1 }) }, { extraProjects: 3 });
+  it('fewer extra projects: asks how many to keep, and sends how many go', async () => {
+    const mock = open({}, { extraProjects: 3 });
     const u = userEvent.setup();
     await u.click(await button('Fewer extra projects'));
-    const input = await screen.findByLabelText('Number of extra projects');
-    expect(screen.getByText(enBilling.change.lowerNote)).toBeInTheDocument();
-    await u.clear(input);
-    await u.type(input, '1');
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(callsTo(mock, '/billing/extra-projects')).toHaveLength(1));
-    expect(bodyOf(callsTo(mock, '/billing/extra-projects')[0])).toEqual({ extraProjects: 1 });
+    const keep = await screen.findByLabelText('Extra projects to keep');
+    expect(keep).toHaveValue('2');
+    expect(screen.getByText(enBilling.usage.fewerNote)).toBeInTheDocument();
+    await u.clear(keep);
+    await u.type(keep, '1');
+    await u.click(await button('Continue'));
+    await u.click(await button('Confirm change'));
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'FEWER_PROJECTS', qty: 2, nextBilledAt: previewOf().nextBilledAt }]);
+  });
+
+  it('fewer seats: offered only where there are extra ones, and never more than those', async () => {
+    const seat = { projectId: P1, name: 'Westlands Tower', used: 3, total: 5, extraSeats: 2 };
+    const summary = summaryOf(ACTIVE, LIVE);
+    const other = { ...seat, projectId: '22222222-2222-4222-8222-222222222222', name: 'Karen Villas', total: 3, extraSeats: 0 };
+    const mock = open({ '/billing/summary': reply(200, { ...summary, usage: { ...summary.usage, seats: [seat, other] } }) });
+    const u = userEvent.setup();
+    await u.click(await button('Fewer extra seats for Westlands Tower'));
+    expect(screen.queryByRole('button', { name: 'Fewer extra seats for Karen Villas' })).not.toBeInTheDocument();
+    const keep = await screen.findByLabelText('Extra seats to keep');
+    await u.clear(keep);
+    await u.type(keep, '2');
+    await u.click(await button('Continue'));
+    expect(postsTo(mock, PREVIEW)).toHaveLength(0);
+    await u.clear(keep);
+    await u.type(keep, '0');
+    await u.click(await button('Continue'));
+    await u.click(await button('Confirm change'));
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'FEWER_SEATS', projectId: P1, qty: 2, nextBilledAt: previewOf().nextBilledAt }]);
+  });
+});
+
+describe('what waits for the next payment (D-229)', () => {
+  const next = { planId: 'BASIC' as const, interval: 'MONTHLY' as const, extraProjects: 1, extraSeats: 2, seats: [{ projectId: P1, name: 'Westlands Tower', extraSeats: 2 }] };
+  const waiting = (over: Parameters<typeof card>[0] = {}, subscription: Record<string, unknown> = {}) =>
+    openPaddleBilling(ACTIVE, { subscription: card({ next, ...over }), payments: [] }, { over: { extraProjects: 3, ...subscription }, handlers: { [PREVIEW]: previews, [CHANGE]: reply(200, { changed: true }) } });
+
+  it('is listed with its day and its price, and can be taken back', async () => {
+    const mock = waiting();
+    const shown = await screen.findByTestId('next-changes');
+    expect(shown).toHaveTextContent('From 2026-12-30:');
+    expect(within(shown).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Your plan is Basic', 'Extra projects: 1', 'Extra seats for Westlands Tower: 2']);
+    expect(shown).toHaveTextContent('$145 per month');
+    await userEvent.setup().click(within(shown).getByRole('button', { name: 'Undo these changes' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.doneKept);
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'KEEP' }]);
+  });
+
+  it('the plans say which one starts then, and the current one can be kept', async () => {
+    const mock = waiting();
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    expect(within(screen.getByTestId('plan-BASIC')).getByTestId('plan-starts')).toHaveTextContent('Starts on 2026-12-30');
+    expect(screen.queryByRole('button', { name: 'Downgrade to Basic' })).not.toBeInTheDocument();
+    await u.click(await button('Keep Professional'));
+    await waitFor(() => expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'MONTHLY' }]));
+  });
+
+  it('a larger plan that waits can still start now', async () => {
+    const mock = waiting({ next: { ...next, planId: 'ENTERPRISE' } });
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Start Enterprise now'));
+    expect(await screen.findByTestId('charge-today')).toHaveTextContent('$52.26');
+    expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'ENTERPRISE', interval: 'MONTHLY', when: 'NOW' }]);
+  });
+
+  it('fewer is counted from what the next payment is for', async () => {
+    waiting();
+    await userEvent.setup().click(await button('Fewer extra projects'));
+    expect(await screen.findByLabelText('Extra projects to keep')).toHaveValue('0');
+  });
+
+  it('while a payment is failing it is still shown, with nothing to press', async () => {
+    waiting({ status: 'past_due' });
+    expect(within(await screen.findByTestId('next-changes')).queryByRole('button')).not.toBeInTheDocument();
   });
 });

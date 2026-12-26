@@ -197,11 +197,11 @@
     "CHANGE_IN_PROGRESS": "Another change is still being processed. Wait a few minutes, refresh this page, then try again.",
     "RENEWAL_DUE": "Your subscription is about to renew, so it cannot be changed right now. Try again once the renewal payment appears in your payments.",
     "PREVIEW_OUTDATED": "Time has passed since this amount was shown, so the cost may be different now. Nothing was charged. Start again to see the new amount.",
-    "USE_DOWNGRADE": "This plan does not cost more than the one you have, so there is nothing to pay. Use Downgrade instead.",
     "EXTRA_PROJECTS_MAX": "That is more extra projects than a company can have. Choose a smaller number.",
     "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page.",
     "SUBSCRIPTION_ENDED": "This subscription has already ended, so its cancellation cannot be undone. You keep your access until the end of the time you paid for, then you can subscribe again here.",
-    "INTERVAL_AT_RENEWAL": "The billing period changes when your paid year ends, so it cannot be changed together with the plan. Change one at a time."
+    "NO_CHANGE": "Your subscription is already set up like that. Refresh this page to see it.",
+    "AT_RENEWAL": "With a card subscription this waits for your next payment. Refresh the billing page and try again there."
   },
   "export": {
     "title": "Data export",
@@ -264,30 +264,30 @@
     "total": "Total today",
     "next": "Next regular payment: {{amount}}, tax included, on {{date}}.",
     "confirm": "Confirm and pay",
-    "confirmDowngrade": "Confirm downgrade",
-    "downgradeTitle": "Downgrade to {{plan}}",
-    "downgradeBody": "The smaller plan and its limits apply now. Nothing is refunded for this period, and your next payment will be lower.",
     "donePaid": "Done. Your card was charged. The payment and its exact amount appear in the list below within a few minutes.",
     "done": "Done. The change was made.",
-    "doneDowngrade": "Done. You are on the smaller plan, and your next payment will be lower.",
     "lowerNote": "Lowering it refunds nothing for this period. Your next payment will be lower.",
     "plan": "Change plan",
     "switch_ANNUAL": "Switch to {{plan}}, billed annually",
-    "switch_MONTHLY": "Switch {{plan}} to monthly billing",
-    "keepAnnual": "Keep annual billing for {{plan}}",
+    "switch_MONTHLY": "Switch to {{plan}}, billed monthly",
     "switchShort_ANNUAL": "Switch to annual",
     "switchShort_MONTHLY": "Switch to monthly",
-    "keepAnnualShort": "Keep annual",
-    "note_ANNUAL": "A year starts today. You pay its price less the unused part of this month.",
-    "note_MONTHLY_later": "Monthly billing starts when your paid year ends, on {{date}}. To change your plan sooner, choose Annual.",
-    "note_ANNUAL_later": "You move to monthly billing on {{date}}. Keep annual billing here, or choose Monthly to change your plan.",
-    "chargedYear": "Your card is charged now for a full year, less the unused part of this month. The year starts today.",
-    "nothingNow": "Nothing is charged today. Your paid year stays as it is.",
-    "from_MONTHLY": "From {{date}} your card is charged {{amount}} each month, tax included.",
-    "from_ANNUAL": "On {{date}} your card is charged {{amount}} for the next year, tax included.",
+    "nothingNow": "Nothing is charged today. What you have now stays until then.",
     "confirmFree": "Confirm change",
-    "doneAtRenewal": "Done. Nothing was charged. The change starts when your subscription renews.",
-    "doneKeptAnnual": "Done. Nothing was charged. You stay on annual billing."
+    "doneAtRenewal": "Done. Nothing was charged. The change starts with your next payment.",
+    "nextPayment": "On {{date}} your card is charged {{amount}}, tax included.",
+    "doneKept": "Done. Nothing was charged, and your subscription stays as it is.",
+    "when": "When should it start?",
+    "startNow": "Start now",
+    "startNowLabel": "Start {{plan}} now",
+    "startLater": "Start on {{date}}",
+    "payToday": "You pay {{amount}} today, tax included.",
+    "payNothing": "You pay nothing today.",
+    "starts": "Starts on {{date}}",
+    "keep": "Keep this plan",
+    "keepLabel": "Keep {{plan}}",
+    "note_ANNUAL": "Annual billing starts when your paid month ends, on {{date}}. A larger plan can start sooner.",
+    "note_MONTHLY": "Monthly billing starts when your paid year ends, on {{date}}. A larger plan can start sooner."
   },
   "payments": {
     "title": "Payments",
@@ -332,8 +332,7 @@
     "grace": "The last payment did not go through. The app becomes read-only on {{date}} unless it is paid.",
     "lapsed": "Your paid time has ended. The app becomes read-only on {{date}} unless you subscribe.",
     "readOnly": "The app is read-only. Your data is safe, and everything works again as soon as you pay.",
-    "cancelled": "Your subscription is cancelled and the app is read-only. You can subscribe again at any time.",
-    "renewsMonthly": "Your paid year ends on {{date}}. Monthly billing starts then, and your card is charged."
+    "cancelled": "Your subscription is cancelled and the app is read-only. You can subscribe again at any time."
   },
   "usage": {
     "title": "Projects and seats",
@@ -345,6 +344,20 @@
     "setProjects": "Set extra projects",
     "seatsQty": "Extra seats to buy",
     "continue": "Continue",
-    "nextStep": "You see the exact charge next, before you pay."
+    "nextStep": "You see the exact charge next, before you pay.",
+    "fewerSeats": "Fewer seats",
+    "fewerSeatsLabel": "Fewer extra seats for {{name}}",
+    "keepSeats": "Extra seats to keep",
+    "keepProjects": "Extra projects to keep",
+    "fewerNote": "You keep what you have until your next payment, which is then lower. Nothing is refunded."
+  },
+  "next": {
+    "title": "From {{date}}:",
+    "plan": "Your plan is {{plan}}",
+    "interval_ANNUAL": "You are billed annually",
+    "interval_MONTHLY": "You are billed monthly",
+    "projects": "Extra projects: {{n}}",
+    "seats": "Extra seats for {{name}}: {{n}}",
+    "undo": "Undo these changes"
   }
 }
