@@ -629,6 +629,10 @@ describe('payments through Paddle (M31, D-201)', () => {
         };
         const shown = (await as(http().post('/billing/paddle/change/preview')).send({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200)).body;
         expect(shown).toMatchObject({ atRenewal: true, totalMinor: 0, nextTotalMinor: 16_240, nextBilledAt: month(1).toISOString() });
+        // Paddle charges before the time we granted is over: the day shown is the day the card is charged.
+        nextBilledAt = new Date(month(1).getTime() - 2 * 86_400_000).toISOString();
+        const earlier = (await as(http().post('/billing/paddle/change/preview')).send({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200)).body;
+        expect(earlier.nextBilledAt).toBe(nextBilledAt);
       });
     });
 

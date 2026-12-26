@@ -4,9 +4,9 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-26 (M35; 63 migrations, newest 20261226090000_m35_billing_interval_switch). Updated on 2026-12-26: M35
--- added one column and no table, so company B has an ended yearly Paddle subscription whose "nextInterval" is monthly. The
--- releases before it were 2026-12-25.2 (M34, three columns), 2026-12-23.2 (M31, the three provider_* tables), 2026-12-22.2 (M27 and the
+-- release-2026-12-26.2 (M35; 64 migrations, newest 20261226150000_m35_next_changes). Updated on 2026-12-26: it added one
+-- column and no table, so company B's ended Paddle subscription has "nextChanges". The releases before it were 2026-12-26
+-- (M35, "nextInterval" on the same row), 2026-12-25.2 (M34, three columns), 2026-12-23.2 (M31, the three provider_* tables), 2026-12-22.2 (M27 and the
 -- legal texts), 2026-12-20 (M25 and M26), 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13
 -- release of 2026-12-17. When `release`
 -- moves, rewrite it again
@@ -379,13 +379,14 @@ VALUES ('b0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-0000000
         now() - INTERVAL '20 days' - INTERVAL '1 year', ARRAY[]::timestamp(3)[], now() - INTERVAL '15 days',
         now() - INTERVAL '15 days', NULL, now() - INTERVAL '400 days', now());
 
--- B had asked for monthly billing from its next renewal (m35), and cancelled before it came.
+-- B had asked for monthly billing, a larger plan and one extra project from its next renewal (m35), and cancelled before it came.
 INSERT INTO "provider_subscriptions" ("id", "companyId", "provider", "subscriptionId", "customerId", "status", "items",
                                       "nextBilledAt", "cancelsAt", "canceledAt", "lastEventAt", "nextInterval",
-                                      "createdAt")
+                                      "nextChanges", "createdAt")
 VALUES ('b0000000-0000-4000-8000-000000000025', 'b0000000-0000-4000-8000-000000000001', 'paddle', 'sub_fixture_2',
         'ctm_fixture_2', 'canceled', '[{"productId": "pro_fixture_basic", "quantity": 1}]', NULL, NULL,
-        now() - INTERVAL '20 days', now() - INTERVAL '20 days', 'MONTHLY', now() - INTERVAL '385 days');
+        now() - INTERVAL '20 days', now() - INTERVAL '20 days', 'MONTHLY',
+        '{"planId": "PROFESSIONAL", "extraProjects": 1}', now() - INTERVAL '385 days');
 
 INSERT INTO "projects" ("id", "companyId", "name", "status", "updatedAt")
 VALUES ('b0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000001', 'Site Two', 'ARCHIVED', now());
