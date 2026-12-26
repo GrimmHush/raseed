@@ -99,6 +99,14 @@ describe('after the trial, before paying', () => {
 });
 
 describe('a paying company', () => {
+  it('while a payment is overdue: fewer applies at once, counted from today, and says the overdue one stays', async () => {
+    const mock = open(ACTIVE, { subscription: card({ status: 'past_due' }), payments: [] }, { extraSeats: 2 });
+    await userEvent.setup().click(await button('Fewer extra seats for Palm Tower'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(enBilling.usage.overdueNote);
+    await answer('Extra seats to keep', '1', 'Continue');
+    await waitFor(() => expect(puts(mock, SEATS)).toEqual([{ projectId: P1, extraSeats: 1 }]));
+  });
+
   it('everything in use: the buttons are off, with the reason and a way to free some', async () => {
     open(ACTIVE, LIVE, { extraSeats: 1, used: 4, extraProjects: 1, projects: 11 });
     const seats = await button('Fewer extra seats for Palm Tower');

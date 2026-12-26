@@ -187,11 +187,12 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
 
       <UsageCard
         summary={summary}
-        plan={plans.find((p) => p.id === next?.planId) ?? current}
+        plan={(canBuy && plans.find((p) => p.id === next?.planId)) || current}
         trialing={trialing}
         canBuy={canBuy}
         cancelling={cancelling}
-        next={next}
+        // Only a live card changes what the next payment is for; otherwise today's number is what changes.
+        next={canBuy ? next : null}
         busy={busy}
         reason={!awaitingPayment && hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
         onAsk={askAddOn}
@@ -216,7 +217,7 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
           addOn={addOn}
           price={priceOf(addOn)}
           // With a card subscription fewer waits for the next payment; without one it applies at once.
-          lowerNote={canBuy ? 'billing:usage.fewerNote' : card || active ? 'billing:change.lowerNote' : 'billing:usage.beforePayingNote'}
+          lowerNote={canBuy ? 'billing:usage.fewerNote' : overdue ? 'billing:usage.overdueNote' : card || active ? 'billing:change.lowerNote' : 'billing:usage.beforePayingNote'}
           busy={busy}
           error={error}
           onSubmit={(count) => void submitAddOn(count)}

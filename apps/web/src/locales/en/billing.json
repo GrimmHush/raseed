@@ -368,7 +368,8 @@
     "trialPrice_seat": "Free during the trial, then {{price}} a month for each extra seat.",
     "trialPrice_project": "Free during the trial, then {{price}} a month for each extra project.",
     "trialNote": "The number you keep is added to your plan's price when you subscribe.",
-    "beforePayingNote": "This applies at once. The price you see when you subscribe is then lower."
+    "beforePayingNote": "This applies at once. The price you see when you subscribe is then lower.",
+    "overdueNote": "This applies at once. The payment that is overdue now stays the same; the ones after it are lower."
   },
   "next": {
     "title": "From {{date}}:",

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { editVersion } from './edit-version';
 
-/** The most extra seats one project can be set to. */
-export const EXTRA_SEATS_MAX = 100;
+/** The most extra seats one project can be set to. Above what purchases reach, so a bought number can always be lowered. */
+export const EXTRA_SEATS_MAX = 500;
 
 const projectName = z.string().trim().min(2).max(120);
 

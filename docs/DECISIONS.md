@@ -27,6 +27,9 @@ not take off extras it would be charged for. Removing a seat or project in use w
 - **What is in use is named.** The button is off with the reason beside it, and the dialog says how many can go. Both link to the project's people or to
   the projects.
 
+- **A first payment keeps only the seats it paid for.** Someone could open the checkout, add free seats, then pay the old price. Seats nobody uses go
+  first; the owner is told, as before.
+
 **Consequences.** Without a card subscription, fewer applies at once, with no refund, as for extra projects. Users takes `?project=`. The page counts
 from its last read; the server decides, with `EXTRA_SEATS_IN_USE` and `EXTRA_PROJECTS_IN_USE`.
 

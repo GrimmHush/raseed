@@ -14,6 +14,7 @@ import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import { PAYMENT_LOCK_CLASS } from './billing.service';
 import type { NextChanges } from './paddle-next';
+import { keepPaid } from './paid-seats';
 import { purchaseOf, withTrialDays, type PaddlePurchase } from './paddle-purchase';
 import { PaddleSubscriptionService } from './paddle-subscription.service';
 import type { WebhookOutcome } from './payment-webhook.service';
@@ -149,6 +150,7 @@ export class PaddleWebhookService {
     const seats = await this.takeNextSeats(db, event.subscriptionId);
     await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id, seats);
     await this.reportSeatMismatch(db, purchase, event);
+    if (event.origin === 'api') await this.keepPaidSeats(db, purchase, id);
     return 'APPLIED';
   }
 
@@ -271,6 +273,31 @@ export class PaddleWebhookService {
     const held = _sum.extraSeats ?? 0;
     if (held !== purchase.extraSeats) {
       this.alert(`paddle seats differ: transaction=${event.transactionId} paid=${purchase.extraSeats} held=${held}`);
+    }
+  }
+
+  /**
+   * Seats added free in the trial after the checkout had been priced are not part of the first payment, so they go, as extra
+   * projects do in `renew` (D-233). Not at a renewal: a difference there can be ours, and is only reported.
+   */
+  private async keepPaidSeats(db: TenantDb, purchase: PaddlePurchase, transactionRowId: string): Promise<void> {
+    const where = { status: ProjectStatus.ACTIVE, extraSeats: { gt: 0 } };
+    const projects = await db.project.findMany({ where, select: { id: true, extraSeats: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    if (projects.length === 0) return;
+    const { seatsPerProject } = await db.plan.findUniqueOrThrow({ where: { id: purchase.planId }, select: { seatsPerProject: true } });
+    const users = await db.user.groupBy({ by: ['homeProjectId'], where: { active: true, homeProjectId: { in: projects.map((p) => p.id) } }, _count: { _all: true } });
+    const used = new Map(users.map((u) => [u.homeProjectId, u._count._all]));
+    const held = projects.map((p) => ({ ...p, free: seatsPerProject + p.extraSeats - (used.get(p.id) ?? 0) }));
+    for (const { id, from, to } of keepPaid(held, purchase.extraSeats)) {
+      await db.project.updateMany({ where: { id }, data: { extraSeats: to } });
+      await this.audit.record({
+        action: 'PROJECT_UPDATED',
+        entity: 'Project',
+        entityId: id,
+        actorId: null,
+        before: { extraSeats: from },
+        after: { extraSeats: to, provider: PADDLE, providerTransactionId: transactionRowId },
+      });
     }
   }
 

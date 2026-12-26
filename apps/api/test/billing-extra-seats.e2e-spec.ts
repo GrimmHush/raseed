@@ -100,7 +100,7 @@ describe('billing: setting extra seats (D-233)', () => {
   });
 
   it('refuses an archived project, an unknown one and a bad count', async () => {
-    await set(101).expect(422);
+    await set(501).expect(422);
     await set(-1).expect(422);
     await set(1, '00000000-0000-4000-8000-000000000000').expect(404);
     await ctx.owner.project.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } });
