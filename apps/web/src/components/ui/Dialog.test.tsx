@@ -177,6 +177,22 @@ describe('Dialog', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Screen' })).toHaveFocus();
   });
 
+  it.each(['it went busy before the dialog opened', 'the browser does not focus a pressed button (Safari)'])('returns to the button that was pressed when %s', (why) => {
+    function Host({ open }: { open: boolean }) {
+      return <main><h1>Billing</h1><button type="button">Switch</button><Dialog open={open} onClose={() => {}} title="T">x</Dialog></main>;
+    }
+    const { rerender } = render(<Host open={false} />);
+    const button = screen.getByRole('button', { name: 'Switch' });
+    if (why.startsWith('it went')) {
+      button.focus();
+      button.blur();
+    } else fireEvent.pointerDown(button);
+    expect(document.body).toHaveFocus();
+    rerender(<Host open />);
+    rerender(<Host open={false} />);
+    expect(button).toHaveFocus();
+  });
+
   it('focuses the screen heading when nothing had focus as it opened', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     const screenOf = (open: boolean) => <main><h1>Screen</h1><Dialog open={open} onClose={() => {}} title="T">x</Dialog></main>;
