@@ -47,6 +47,10 @@ describe('payments through Paddle (M31, D-201)', () => {
 
   const http = () => request(ctx.app.getHttpServer());
   const checkout = (body: Json = { planId: 'BASIC', interval: 'MONTHLY' }) => http().post('/billing/paddle/checkout').set('Authorization', `Bearer ${token}`).send(body);
+  const email = 'founder@paddle.test';
+  const logIn = async () => {
+    token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-paddle' }).expect(200)).body.accessToken;
+  };
   const subscription = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
   const transactions = () => ctx.owner.providerTransactionRecord.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } });
   const post = (raw: string, header: string) => http().post('/billing/webhooks/paddle').set('Content-Type', 'application/json').set('Paddle-Signature', header).send(raw);
@@ -93,10 +97,9 @@ describe('payments through Paddle (M31, D-201)', () => {
   beforeEach(async () => {
     await resetDb(ctx);
     ctx.clock.set(T0);
-    const email = 'founder@paddle.test';
     const signup = await http().post('/auth/signup').send({ companyName: 'Paddle Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
     companyId = signup.body.company.id;
-    token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-paddle' }).expect(200)).body.accessToken;
+    await logIn();
     calls = [];
     nextBilledAt = month(1).toISOString();
     held = { items: [item(PRODUCTS.BASIC, 1)], cancel: false, status: 'active' };
@@ -292,6 +295,12 @@ describe('payments through Paddle (M31, D-201)', () => {
 
   describe('after the first payment (D-203)', () => {
     const as = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
+    /** The founder's first project becomes their home project, which ends the token they had. */
+    const addProject = async (name: string): Promise<string> => {
+      const { id } = (await as(http().post('/projects')).send({ name }).expect(201)).body as { id: string };
+      await logIn();
+      return id;
+    };
     const change = (body: Json) => as(http().post('/billing/paddle/change')).send(body);
     const stored = () => ctx.owner.providerSubscription.findFirstOrThrow({ where: { companyId } });
     const updated = (data: Json = {}) =>
@@ -484,9 +493,8 @@ describe('payments through Paddle (M31, D-201)', () => {
       expect((await subscription()).planId).toBe('PROFESSIONAL');
       expect(patches().at(-1)!.body).toMatchObject({ proration_billing_mode: 'do_not_bill', items: [{ price: { product_id: PRODUCTS.BASIC } }] });
       expect(await next()).toMatchObject({ planId: 'BASIC', interval: 'MONTHLY', seats: [] });
-      const project = (name: string) => as(http().post('/projects')).send({ name });
-      await project('One').expect(201);
-      expect((await project('Two').expect(409)).body).toMatchObject({ code: ERROR_CODES.NEXT_PAYMENT_LIMIT, details: { used: 1, max: 1 } });
+      await addProject('One');
+      expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body).toMatchObject({ code: ERROR_CODES.NEXT_PAYMENT_LIMIT, details: { used: 1, max: 1 } });
       ctx.clock.set(month(1));
       await send(paid('txn_2', month(1), month(2), { origin: 'subscription_recurring', items: held.items })).expect(200);
       expect(await subscription()).toMatchObject({ planId: 'BASIC', periodEndsAt: month(2) });
@@ -496,7 +504,7 @@ describe('payments through Paddle (M31, D-201)', () => {
 
     it('a smaller plan the company does not fit is refused, and asks Paddle for nothing', async () => {
       await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
-      for (const name of ['One', 'Two']) await as(http().post('/projects')).send({ name }).expect(201);
+      for (const name of ['One', 'Two']) await addProject(name);
       const before = patches().length;
       expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.code).toBe(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED);
       expect(patches()).toHaveLength(before);
@@ -550,7 +558,7 @@ describe('payments through Paddle (M31, D-201)', () => {
       });
 
       it('seats: more and fewer wait by project, and are set by the payment', async () => {
-        const id = (await as(http().post('/projects')).send({ name: 'Site' }).expect(201)).body.id as string;
+        const id = await addProject('Site');
         const seats = async () => (await ctx.owner.project.findUniqueOrThrow({ where: { id } })).extraSeats;
         await change({ kind: 'EXTRA_SEATS', projectId: id, qty: 2 }).expect(200);
         expect(await seats()).toBe(2);
@@ -583,7 +591,7 @@ describe('payments through Paddle (M31, D-201)', () => {
 
       it('a smaller plan that waits keeps its limits while a cancel is scheduled: undoing the cancel brings it back', async () => {
         await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
-        await as(http().post('/projects')).send({ name: 'One' }).expect(201);
+        await addProject('One');
         await change({ kind: 'PLAN', planId: 'BASIC' }).expect(200);
         await cancel();
         expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body.code).toBe(ERROR_CODES.NEXT_PAYMENT_LIMIT);
@@ -605,7 +613,7 @@ describe('payments through Paddle (M31, D-201)', () => {
 
       it('a smaller plan whose answer was lost already keeps its limits', async () => {
         await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
-        await as(http().post('/projects')).send({ name: 'One' }).expect(201);
+        await addProject('One');
         answer = (method, url) => (method === 'PATCH' && !url.endsWith('/preview') ? down() : null);
         await change({ kind: 'PLAN', planId: 'BASIC' }).expect(503);
         answer = null;
