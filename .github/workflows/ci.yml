@@ -11,7 +11,7 @@ name: CI
 #     docs a test reads and the root README.md, whose setup block the fresh-clone job runs) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
 #     packages/shared/**, pnpm-lock.yaml, scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch
 #     sets both to true.
-#   - check, e2e, browser, build, images and fresh-clone run when `code` is true; `upgrade` (upgrade from the `release` branch with
+#   - check, unit-web, e2e, browser, build, images and fresh-clone run when `code` is true; `upgrade` (upgrade from the `release` branch with
 #     data, plus the drift check) runs when `migrations` is true. A docs-only PR runs only `changes` and `gate`.
 #   - `gate` always runs and fails unless every job it needs succeeded, or was skipped because its output was false
 #     (scripts/ci/gate.mjs). With gitleaks (secrets.yml), it is what master requires (docs/OPERATIONS.md section 8).
@@ -53,14 +53,35 @@ jobs:
           sed 's/^/  /' "$RUNNER_TEMP/changed.txt"
           node scripts/ci/changes.mjs "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
 
+  # The web's unit tests are half of all unit test time, so they have a machine of their own (D-232).
+  unit-web:
+    name: web unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The packages whose suites run with coverage in `check`; every other package runs here. A new package with a
+      # `test:coverage` script is added to this list and gets its own step there, or it runs twice.
+      PLAIN_TESTS_FILTER: '--filter=!@raseed/api --filter=!@raseed/shared'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 9.12.0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24.17.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @raseed/shared build
+      - run: pnpm -r --workspace-concurrency=1 $PLAIN_TESTS_FILTER test
+      # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
+      - run: pnpm --filter @raseed/web test:scripts
+
   check:
     name: lint, typecheck, unit tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      PLAIN_TESTS_FILTER: '--filter=!@raseed/api --filter=!@raseed/shared'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -92,15 +113,10 @@ jobs:
       - run: node --test scripts/ci/ci-scripts.test.mjs
       # One package's suite at a time, as the root `pnpm test` (final review I2): jest and vitest side by side each
       # take every core, and async tests starve past their timeout.
-      # M16-o: coverage is report-only (no thresholds). The api (jest) and shared (vitest) unit suites run with coverage and the
-      # remaining packages run plain, still one package at a time.
-      # PLAIN_TESTS_FILTER (job env) names the packages that already have a coverage step below; every other package runs
-      # here. A new package with a `test:coverage` script is added to that list (and gets its own step), or it runs twice.
-      - run: pnpm -r --workspace-concurrency=1 $PLAIN_TESTS_FILTER test
+      # M16-o: coverage is report-only (no thresholds). The api (jest) and shared (vitest) unit suites run with coverage here;
+      # every other package's suite runs in `unit-web`.
       - run: pnpm --filter @raseed/shared test:coverage
       - run: pnpm --filter @raseed/api test:coverage
-      # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
-      - run: pnpm --filter @raseed/web test:scripts
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -113,12 +129,17 @@ jobs:
           retention-days: 14
 
   e2e:
-    name: API e2e against Postgres
+    name: API e2e against Postgres (${{ matrix.shard }} of 4)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # 30, not 20 (M25): it took 19 of its 20 minutes on a recent run (13.5 and 17.5 on earlier ones).
-    timeout-minutes: 30
+    timeout-minutes: 20
+    # The files are shared out over four machines, each with a database of its own (D-232). `gate` sees one result, which is
+    # a success only when all four are. The number is written three times: here, in the name and in the `e2e` step.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -137,6 +158,10 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+
+      - name: Do not wait for the disk
+        env: { PGPASSWORD: raseed_ci }
+        run: bash scripts/ci/fast-postgres.sh raseed_test
 
       # The compose init script does not run for a GitHub service container, so create the roles here
       # (scripts/ci/create-roles.sh; keep in step with docker/init-db.sql).
@@ -188,21 +213,25 @@ jobs:
       # No inline env block: the suite reads the .env written above via
       # test/setup-env.ts. Duplicating the URLs here would let the two drift,
       # and the value that drifts is which database role connects.
-      # The suite runs in one process (--runInBand) and passed Node's default
-      # ~2 GB heap at about 41 of 53 suites once M6 added ~200 tests.
+      # One process per machine (--runInBand): the files share one database. It passed Node's default ~2 GB heap at about 41
+      # suites, before they were shared out.
       - name: e2e
-        run: pnpm --filter @raseed/api test:e2e
+        run: pnpm --filter @raseed/api test:e2e --shard=${{ matrix.shard }}/4
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
   browser:
-    name: browser e2e (Playwright)
+    name: browser e2e (Playwright) (${{ matrix.shard }} of 9)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # 30, not 20 (M25): 8.5 min before the phone project, about 14 with it and the screenshots, up to about 18 on a run
-    # that writes every screenshot baseline (each failure restarts the worker and reseeds).
-    timeout-minutes: 30
+    # As for the API suite: nine machines, each with its own API and database (D-232).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    # A run that writes every screenshot baseline takes longer: each failure restarts the worker and reseeds.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -221,6 +250,10 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+
+      - name: Do not wait for the disk
+        env: { PGPASSWORD: raseed_ci }
+        run: bash scripts/ci/fast-postgres.sh raseed_test
 
       # The compose init script does not run for a GitHub service container, so create the roles here
       # (scripts/ci/create-roles.sh; keep in step with docker/init-db.sql).
@@ -271,13 +304,17 @@ jobs:
       # the root @playwright/test pinning the same browser revision.
       - name: Install Chromium for the API
         run: pnpm --filter @raseed/api exec playwright-core install --with-deps chromium
+      # Playwright shares tests out by count, and theirs differ from 1 to 66 seconds. These are the tests for each machine,
+      # in file order, so that each has about 100 seconds of them (D-232). New tests only move the cuts: every test still
+      # runs once. Playwright does not document this variable; without it the shares are even, and the run is slower.
       - name: browser e2e
-        run: pnpm test:e2e:browser
+        env: { PWTEST_SHARD_WEIGHTS: '36:16:36:25:8:13:17:12:35' }
+        run: pnpm test:e2e:browser --shard=${{ matrix.shard }}/9
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
       # The screenshot baselines (e2e/visual.spec.ts, docs/runbooks/visual-baselines.md). A run with a missing baseline
@@ -287,7 +324,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: visual-snapshots
+          name: visual-snapshots-${{ matrix.shard }}
           path: e2e/**/*-snapshots/
           retention-days: 14
           if-no-files-found: error
@@ -479,7 +516,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, check, e2e, browser, build, images, fresh-clone, upgrade]
+    needs: [changes, check, unit-web, e2e, browser, build, images, fresh-clone, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

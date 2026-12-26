@@ -11,6 +11,27 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-232 — The checks run on several machines, and their database does not wait for its disk
+
+**Date:** 2026-12-26
+**Status:** Decided (owner: the checks took too long). Amends D-165.
+
+**Context.** A run took 15 to 21 minutes. The API suite (13 to 21) and the browser suite (15 to 16) each ran one test at a time on one machine, and the
+API suite empties every table before each test, which Postgres made safe against a power cut each time.
+
+**Decision.**
+- **No test is dropped or skipped.** The API files run on four machines and the browser specs on nine, each with its own database; the web's unit
+  tests have one of their own. `gate` still needs every one of them.
+- **The database of a check does not wait for its disk** (`scripts/ci/fast-postgres.sh`, refused outside CI).
+- **The passwords keep their real cost.** The app refuses a weaker one, in tests too, and that rule is worth more than the seconds.
+- **Not done: several API test files at once on one machine.** Some change process settings or wait on locks, so they could fail by chance.
+
+**Consequences.** `a11y.spec.ts` and `keyboard-routes.spec.ts` are shared out by language, and the accessibility scans
+also by office and stores; each group is still whole and in order, with its own company. `PWTEST_SHARD_WEIGHTS` in `ci.yml` says how many tests each browser
+machine takes: when one becomes much slower than the rest, move its share. One run uses about 20 machines, GitHub's limit at once for a free
+account, so a second run at the same time waits its turn. Artifacts carry the machine's
+number (`playwright-report-3`). More machines cost nothing while the repository is public.
+
 ## D-231 — A larger plan lets go of the extra projects it includes (M35)
 
 **Date:** 2026-12-26

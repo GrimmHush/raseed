@@ -30,7 +30,7 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
-### M35: extra projects a larger plan includes (D-231, not released)
+### M35: extra projects a larger plan includes (D-231, `release-2026-12-26.5`)
 
 `CLIENT_LEVEL` stays 2.
 
