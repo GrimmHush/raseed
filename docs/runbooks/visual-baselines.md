@@ -23,7 +23,7 @@ machine.** The browser suite is not run locally anyway (`docs/OPERATIONS.md` sec
 
 ## When a screenshot test fails
 
-Download the run's `playwright-report` artifact and open `index.html`. A failed screenshot test shows three images:
+Download the `playwright-report-<n>` artifact of the machine that failed (the check's name says which, D-232) and open `index.html`. A failed screenshot test shows three images:
 expected, actual and diff (changed pixels in red).
 
 - **A real regression:** the change was not meant to alter that screen (a broken layout, a missing translation, text
@@ -41,13 +41,13 @@ default, so a new baseline can never pass silently. The steps:
 
 1. Delete the PNG files of the changed screens from `e2e/visual.spec.ts-snapshots/` and push.
 2. The `browser` job fails with "A snapshot doesn't exist ... writing actual" for each deleted file. It uploads the
-   whole snapshot directory as the `visual-snapshots` artifact, kept for 14 days.
+   whole snapshot directory as the `visual-snapshots-<n>` artifact, one per machine; the one that ran `visual.spec.ts` has the new ones, kept for 14 days.
 3. Download it into an empty scratch directory outside the checkout. `gh run download` refuses to write over a file
    that already exists ("error extracting ...: The file exists.", exit 1), and the unchanged baselines are still in
    `e2e/visual.spec.ts-snapshots/`, so a download straight into `e2e/` fails:
 
    ```sh
-   gh run download <run-id> -n visual-snapshots -D <scratch-dir>
+   gh run download <run-id> -n visual-snapshots-<n> -D <scratch-dir>
    ```
 
    `<run-id>` is the number in the run's URL, or take it from `gh run list --branch <branch> --workflow ci.yml`. The
@@ -59,7 +59,7 @@ default, so a new baseline can never pass silently. The steps:
 6. Commit those PNGs. Push. The job must pass.
 
 The very first set of baselines is the one exception: `e2e/visual.spec.ts-snapshots/` does not exist yet, so
-`gh run download <run-id> -n visual-snapshots -D e2e` puts the files straight where the spec looks for them.
+`gh run download <run-id> -n visual-snapshots-<n> -D e2e` puts the files straight where the spec looks for them.
 
 **Who approves:** a baseline change is reviewed in the pull request like code: the reviewer opens the new PNGs in the
 pull request's file view. The owner approves the merge to `master`, and with it every baseline change.
