@@ -11,6 +11,24 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-231 — A larger plan lets go of the extra projects it includes (M35)
+
+**Date:** 2026-12-26
+**Status:** Decided (owner). Amends D-070 (extra projects carried across every plan change) for card subscriptions.
+
+**Context.** Extras went along with a plan change unsaid. Basic with two extra projects (3 projects, $155) became Professional with 5 projects for $220,
+though Professional alone includes 3 for $140.
+
+**Decision.**
+- **Upgrading:** only the extra projects still needed to have as many projects as before stay. The dialog says so, and offers to keep them all.
+- **They end with the next payment,** also when the plan starts now, with no refund: D-229's rule for anything that gets smaller.
+- **Extra seats always stay:** every plan has the same seats per project. **Downgrading keeps every extra,** which may be what makes the smaller plan fit.
+- **The dialog lists what is paid for from the next payment** whenever there are extras.
+- **Turning back from a larger plan that waits brings the extra projects back.**
+
+**Consequences.** The browser works out the number and sends it (`extraProjects` on `PLAN`); the server never lets it be more than the company has. A
+request without it keeps them all, so an installed older app behaves as before. The first subscription is unchanged: there the extras are chosen freely in the trial.
+
 ## D-230 — What is new is said once by a card; Install can be put off for a day or for good (M35)
 
 **Date:** 2026-12-26

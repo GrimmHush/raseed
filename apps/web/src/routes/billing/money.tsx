@@ -12,6 +12,26 @@ export function periodPrice(plan: BillingPlan, held: { interval: BillingInterval
   return (annual ? plan.annualPriceUsd : plan.monthlyPriceUsd) + extras * (annual ? MONTHS_PER_YEAR : 1);
 }
 
+/** A plan and its extras, each with its price for one billing period. */
+export function PriceParts({ plan, held }: { plan: BillingPlan; held: { interval: BillingIntervalValue; extraSeats: number; extraProjects: number } }) {
+  const { t, i18n } = useTranslation('billing');
+  const { usd } = useMoney();
+  const annual = held.interval === BillingInterval.ANNUAL;
+  const months = annual ? MONTHS_PER_YEAR : 1;
+  const extras = [
+    { label: t('billing:seats.title'), count: held.extraSeats, each: plan.extraSeatPriceUsd * months },
+    { label: t('billing:extraProjects.title'), count: held.extraProjects, each: plan.extraProjectPriceUsd * months },
+  ].filter((extra) => extra.count > 0);
+  return (
+    <ul className="text-sm text-ink-muted">
+      <li>{t(`billing:plans.${plan.id}`)}: {usd(annual ? plan.annualPriceUsd : plan.monthlyPriceUsd)}</li>
+      {extras.map(({ label, count, each }) => (
+        <li key={label}>{label}: <bdi className="tabular-nums">{formatInt(count, i18n.language as LocaleValue)}</bdi> × {usd(each)}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** Currencies with no smaller unit: Paddle sends their amounts whole. */
 const NO_MINOR_UNIT = new Set(['JPY', 'KRW', 'VND', 'CLP']);
 /** Keeps a minus sign on the number's left inside Arabic text. */

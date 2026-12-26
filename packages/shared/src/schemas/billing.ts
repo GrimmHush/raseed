@@ -70,7 +70,8 @@ function buildPaddleChange() {
   const qty = (max: number) => z.number().int().min(1).max(max);
   return z.discriminatedUnion('kind', [
     // Another `interval` starts when the paid period ends, and so does a smaller plan. Left out, it stays as it is.
-    z.object({ kind: z.literal('PLAN'), planId, interval: z.nativeEnum(BillingInterval).optional(), when, ...previewed }).strict(),
+    // `extraProjects` (D-231): how many stay from the next payment, when the plan now covers some. Never more than there are.
+    z.object({ kind: z.literal('PLAN'), planId, interval: z.nativeEnum(BillingInterval).optional(), extraProjects: z.number().int().min(0).max(EXTRA_PROJECTS_MAX).optional(), when, ...previewed }).strict(),
     z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: qty(EXTRA_SEATS_PURCHASE_MAX), when, ...previewed }).strict(),
     z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: qty(EXTRA_PROJECTS_PURCHASE_MAX), when, ...previewed }).strict(),
     // Less always waits for the next payment: what is paid for is kept until then.

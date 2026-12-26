@@ -26,6 +26,14 @@ describe('what the next payment changes (D-229)', () => {
     expect([fewer.now.extraProjects, fewer.next.extraProjects]).toEqual([2, 1]);
   });
 
+  it('a plan that covers extra projects: they stay until the next payment, and never become more (D-231)', () => {
+    const { now, next } = applyStep(today, today, { kind: 'PLAN', planId: 'ENTERPRISE', extraProjects: 0, when: 'NOW' });
+    expect([now.planId, now.extraProjects, next.planId, next.extraProjects]).toEqual(['ENTERPRISE', 2, 'ENTERPRISE', 0]);
+    expect(applyStep(today, today, { kind: 'PLAN', planId: 'ENTERPRISE', extraProjects: 9, when: 'NOW' }).next.extraProjects).toBe(2);
+    // Back to today's plan while the larger one waits: the extra projects come back with it.
+    expect(applyStep(today, next, { kind: 'PLAN', planId: 'PROFESSIONAL', extraProjects: 2, when: 'RENEWAL' }).next).toEqual(today);
+  });
+
   it('a larger plan now with annual billing later: the plan today, both from the next payment', () => {
     const { now, next } = applyStep(today, today, { kind: 'PLAN', planId: 'ENTERPRISE', interval: 'ANNUAL', when: 'NOW' });
     expect(now).toMatchObject({ planId: 'ENTERPRISE', interval: 'MONTHLY' });

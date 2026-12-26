@@ -583,6 +583,30 @@ describe('payments through Paddle (M31, D-201)', () => {
         expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.BASIC, PRODUCTS.EXTRA_PROJECT]);
       });
 
+      it('a larger plan that includes the extra projects: charged for the plan now, the extras end with the next payment (D-231)', async () => {
+        await change({ kind: 'EXTRA_PROJECTS', qty: 2 }).expect(200);
+        ctx.clock.set(new Date((T0.getTime() + month(1).getTime()) / 2));
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', extraProjects: 0, when: 'NOW' }).expect(200);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', extraProjects: 2 });
+        expect(await next()).toMatchObject({ planId: 'PROFESSIONAL', extraProjects: 0 });
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.PROFESSIONAL]);
+        // Half a month of the difference between the plans: nothing is taken off for the extras.
+        const amount = Number(((charges().at(-1)!.body.items as Json[])[0]!.price as { unit_price: { amount: string } }).unit_price.amount);
+        expect(amount).toBeGreaterThan(3_200);
+        expect(amount).toBeLessThanOrEqual(3_250);
+        await renew(1);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', extraProjects: 0 });
+      });
+
+      it('turning back while a larger plan waits brings the extra projects back; more cannot be asked for this way', async () => {
+        await change({ kind: 'EXTRA_PROJECTS', qty: 2 }).expect(200);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', extraProjects: 0, when: 'RENEWAL' }).expect(200);
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.PROFESSIONAL]);
+        await change({ kind: 'PLAN', planId: 'BASIC', extraProjects: 9 }).expect(200);
+        expect(await next()).toBeNull();
+        expect(held.items).toMatchObject([{ price: { product_id: PRODUCTS.BASIC } }, { price: { product_id: PRODUCTS.EXTRA_PROJECT }, quantity: 2 }]);
+      });
+
       const cancel = async () => {
         await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
         later(1_000);

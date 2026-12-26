@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
 import enBilling from '../../locales/en/billing.json';
 import { bodyOf, callsTo, reply } from '../../test/stubApi';
-import { ACTIVE, P1, card, openPaddleBilling, postsTo, previewOf, previews, summaryOf } from '../../test/paddleBillingFixtures';
+import { ACTIVE, P1, PLANS, card, openPaddleBilling, postsTo, previewOf, previews, summaryOf } from '../../test/paddleBillingFixtures';
 
 const PREVIEW = '/billing/paddle/change/preview';
 const CHANGE = '/billing/paddle/change';
@@ -207,6 +207,85 @@ describe('using less (D-229)', () => {
     await u.click(await button('Continue'));
     await u.click(await button('Confirm change'));
     expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'FEWER_SEATS', projectId: P1, qty: 2, nextBilledAt: previewOf().nextBilledAt }]);
+  });
+});
+
+describe('extras when the plan changes (D-231)', () => {
+  /** On Basic (2 projects) with extra projects; Professional has 10, Enterprise no limit. */
+  const onBasic = (extraProjects: number, limits: Partial<Record<string, number>> = {}, live: Parameters<typeof card>[0] = {}) => {
+    const plans = PLANS.map((p) => ({ ...p, maxProjects: limits[p.id] ?? p.maxProjects }));
+    const basic = { ...ACTIVE, planId: 'BASIC' };
+    const summary = summaryOf(basic, { subscription: card(live), payments: [] }, { extraProjects });
+    const seats = [{ projectId: P1, name: 'Westlands Tower', used: 3, total: 5, extraSeats: 2 }];
+    return openPaddleBilling(basic, LIVE, {
+      handlers: { '/billing/plans': reply(200, { plans }), '/billing/summary': reply(200, { ...summary, plan: plans[0], usage: { ...summary.usage, seats } }), [PREVIEW]: previews, [CHANGE]: reply(200, { changed: true }) },
+    });
+  };
+  const upgradeTo = async (plan: string) => {
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button(`Upgrade to ${plan}`));
+    return { u, extras: within(await screen.findByTestId('plan-extras')) };
+  };
+  const parts = (extras: Pick<typeof screen, 'getAllByRole'>) => extras.getAllByRole('listitem').map((li) => li.textContent);
+
+  it('extra projects the larger plan includes are let go; the seats stay', async () => {
+    const mock = onBasic(2);
+    const { u, extras } = await upgradeTo('Professional');
+    expect(screen.getByTestId('plan-extras')).toHaveTextContent('Professional includes 10 projects, so you no longer need your extra projects (2). They end with your next payment.');
+    expect(parts(extras)).toEqual(['Professional: $140', 'Extra seats: 2 × $15']);
+    await u.click(await button('Confirm and pay'));
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'MONTHLY', extraProjects: 0, when: 'NOW', nextBilledAt: previewOf().nextBilledAt }]);
+  });
+
+  it('they can be kept, with what that costs', async () => {
+    const mock = onBasic(2);
+    const { u, extras } = await upgradeTo('Professional');
+    await u.click(extras.getByRole('checkbox', { name: 'Keep them anyway, for $80 per month' }));
+    expect(parts(extras)).toEqual(['Professional: $140', 'Extra seats: 2 × $15', 'Extra projects: 2 × $40']);
+    await u.click(await button('Confirm and pay'));
+    expect(postsTo(mock, CHANGE).map(bodyOf)).toEqual([expect.objectContaining({ planId: 'PROFESSIONAL', extraProjects: 2, when: 'NOW' })]);
+  });
+
+  it('only those it includes: never fewer projects than before', async () => {
+    onBasic(4, { PROFESSIONAL: 4 });
+    const { extras } = await upgradeTo('Professional');
+    expect(screen.getByTestId('plan-extras')).toHaveTextContent('so you need fewer extra projects: 2 instead of 4');
+    expect(parts(extras)).toContain('Extra projects: 2 × $40');
+  });
+
+  it('a plan with no limit needs none', async () => {
+    onBasic(1);
+    await upgradeTo('Enterprise');
+    expect(screen.getByTestId('plan-extras')).toHaveTextContent('Enterprise has no project limit');
+  });
+
+  it('a smaller plan keeps them all, and says so', async () => {
+    const mock = open({}, { extraProjects: 1 });
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Downgrade to Basic'));
+    const extras = within(await screen.findByTestId('plan-extras'));
+    expect(parts(extras)).toEqual(['Basic: $75', 'Extra projects: 1 × $40']);
+    expect(extras.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY' }]);
+  });
+
+  it('turning back from a larger plan that waits brings the extra projects back', async () => {
+    const mock = onBasic(2, {}, { next: { planId: 'PROFESSIONAL', interval: 'MONTHLY', extraProjects: 0, extraSeats: 2, seats: [] } });
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Keep Basic'));
+    await waitFor(() => expect(postsTo(mock, PREVIEW).map(bodyOf)).toEqual([{ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY', extraProjects: 2 }]));
+  });
+
+  it('without extras nothing is said', async () => {
+    open();
+    const u = userEvent.setup();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Upgrade to Enterprise'));
+    await screen.findByTestId('charge-today');
+    expect(screen.queryByTestId('plan-extras')).not.toBeInTheDocument();
   });
 });
 

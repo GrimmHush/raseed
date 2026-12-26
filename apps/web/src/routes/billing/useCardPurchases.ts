@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PaddleChangeInput, PaddlePreview } from '@raseed/shared';
+import type { BillingIntervalValue, BillingPlan, PaddleChangeInput, PaddlePreview } from '@raseed/shared';
 import { useApi } from '../../api/queries';
 import type { Act } from './useBillingAct';
 
@@ -9,10 +9,24 @@ export interface ChangeOption {
   preview: PaddlePreview;
 }
 
+/** What a change of plan leads to: the plan, and the extras that go with it from the next payment (D-231). */
+export interface PlanStep {
+  plan: BillingPlan;
+  interval: BillingIntervalValue;
+  extraSeats: number;
+  /** The extra projects there are. */
+  extraProjects: number;
+  /** How many of them are still needed to have as many projects as before. */
+  needed: number;
+}
+
 /** What the user is asked to confirm: one option, or a choice of when it starts (D-229). */
 export interface PendingChange {
   title: string;
   options: ChangeOption[];
+  step?: PlanStep;
+  /** The same options with every extra project kept, when the plan covers some of them. */
+  keeping?: ChangeOption[];
 }
 
 /** What was just done: something charged, something that waits for the next payment, or that taken back. */
@@ -30,11 +44,15 @@ export function useCardPurchases(act: Act, { refresh }: { refresh: () => Promise
   };
 
   /** Asks what each of `changes` would cost, then for one of them to be confirmed. */
-  const preview = (title: string, changes: PaddleChangeInput[]) => {
+  const preview = (title: string, changes: PaddleChangeInput[], step?: PlanStep) => {
     open(null);
     return act(async () => {
-      const options = await Promise.all(changes.map(async (change) => ({ change, preview: await api.paddlePreviewChange(change) })));
-      setPending({ title, options });
+      const priced = (all: PaddleChangeInput[]) => Promise.all(all.map(async (change) => ({ change, preview: await api.paddlePreviewChange(change) })));
+      const [options, keeping] = await Promise.all([
+        priced(changes),
+        step && step.needed < step.extraProjects ? priced(changes.map((change) => ({ ...change, extraProjects: step.extraProjects }) as PaddleChangeInput)) : undefined,
+      ]);
+      setPending({ title, options, step, keeping });
     }, 'paddle');
   };
 

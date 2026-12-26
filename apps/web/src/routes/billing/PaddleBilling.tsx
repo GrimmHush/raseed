@@ -163,13 +163,14 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
           plans={plans}
           current={current}
           interval={sub.interval}
+          extras={{ extraProjects: sub.extraProjects, extraSeats: summary.usage.seats.reduce((sum, seat) => sum + seat.extraSeats, 0) }}
           key={`${sub.interval}-${next?.interval ?? ''}`}
           next={next}
           renewsAt={card?.nextBilledAt ?? null}
           day={day}
           canBuy={canBuy}
           busy={busy}
-          onChange={(title, changes) => void preview(title, changes)}
+          onChange={(title, changes, step) => void preview(title, changes, step)}
         >
           {hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
         </ChangePlanCard>

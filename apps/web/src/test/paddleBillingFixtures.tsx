@@ -15,7 +15,7 @@ const plan = (id: string, usd: number, maxProjects: number | null) => ({
   id, monthlyPriceKes: usd * 100, annualPriceKes: usd * 1000, maxProjects, seatsPerProject: 3, extraSeatPriceKes: 1500, extraProjectPriceKes: 4000,
   monthlyPriceUsd: usd, annualPriceUsd: usd * 10, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40,
 });
-const PLANS = [plan('BASIC', 75, 2), plan('PROFESSIONAL', 140, 10), plan('ENTERPRISE', 230, null)];
+export const PLANS = [plan('BASIC', 75, 2), plan('PROFESSIONAL', 140, 10), plan('ENTERPRISE', 230, null)];
 
 export const ACTIVE = sub({ planId: 'PROFESSIONAL' });
 export const TRIAL = sub({ planId: 'PROFESSIONAL', status: 'TRIALING', daysLeft: 5, trialEndsAt: '2026-12-13T00:00:00.000Z', periodEndsAt: null });
