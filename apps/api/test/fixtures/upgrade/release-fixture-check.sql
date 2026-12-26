@@ -4,6 +4,7 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2026-12-26.2 (64 migrations) on 2026-12-26: what that subscription changes at its next payment.
 -- The fixture moved to release-2026-12-26 (63 migrations) on 2026-12-26: a second Paddle subscription, with its next interval.
 -- The fixture moved to release-2026-12-25.2 (62 migrations) on 2026-12-25: a second, decided edit request, and the card of
 -- the paid Paddle transaction.
@@ -129,9 +130,10 @@ BEGIN
   SELECT count(*) INTO n FROM "provider_subscriptions"
   WHERE "subscriptionId" = 'sub_fixture_1' AND "status" = 'active' AND "pendingChange"->>'id' = 'fixture-change-1' AND "pendingAt" IS NOT NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the Paddle subscription lost its open change'; END IF;
-  -- m35_billing_interval_switch (in release's schema).
+  -- m35_billing_interval_switch and m35_next_changes (in release's schema).
   SELECT count(*) INTO n FROM "provider_subscriptions"
-  WHERE "subscriptionId" = 'sub_fixture_2' AND "status" = 'canceled' AND "nextInterval" = 'MONTHLY';
+  WHERE "subscriptionId" = 'sub_fixture_2' AND "status" = 'canceled' AND "nextInterval" = 'MONTHLY'
+    AND "nextChanges" = '{"planId": "PROFESSIONAL", "extraProjects": 1}'::jsonb;
   IF n <> 1 OR (SELECT count(*) FROM "provider_subscriptions") <> 2 THEN
     RAISE EXCEPTION 'upgrade check: the Paddle subscription due to renew monthly did not come through';
   END IF;

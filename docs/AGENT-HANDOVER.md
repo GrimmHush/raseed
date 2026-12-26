@@ -16,7 +16,8 @@ from it.
 >   side panel, account menu and dashboard reworked. No migration, no API change. The guide and
 >   manual pictures were retaken with it.
 > - **M34, all four steps** (D-217 to D-222, `docs/M34-CLOSEOUT.md`), PR #85 to #90: live as `release-2026-12-25.2` = master `bdacc82a`.
-> - **M35** (D-223 to D-227, `docs/M35-CLOSEOUT.md`), PR #91 to #95: live as `release-2026-12-26` = master `90d641fe`. Billing options
+> - **M35** (D-223 to D-227, `docs/M35-CLOSEOUT.md`), PR #91 to #95: live as `release-2026-12-26` = master `90d641fe`.
+>   Then PR #96 to #98 (D-228, D-229: the longer walkthrough, and when a plan change starts), live as `release-2026-12-26.2` = master `150216d4`. Billing options
 >   always shown, monthly/annual switch, urgent alerts, install card, walkthrough, dark mode. Colours are now in
 >   `apps/web/palette.ts`. One migration, expand-only. Owed before the Paddle go-live: one real switch each way in test mode.
 >

@@ -47,7 +47,7 @@ The install card and the icon number on an Android phone and an iPhone; dark mod
 The walkthrough opens every screen a role needs (D-228), closing a dialog no longer jumps to the top of the page, and the front page's
 footer is in columns. A larger plan, more seats or more projects start now or with the next payment, as the customer chooses; a smaller plan, fewer
 seats or projects, and another billing period wait for that payment, are listed on Billing, and can be undone (D-229; one expand-only
-migration, `provider_subscriptions.nextChanges`). Not released until a tag says so.
+migration, `provider_subscriptions.nextChanges`). Released the same day as `release-2026-12-26.2` (PR #96 to #98).
 
 ## Owed before Paddle goes live
 
