@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SubscriptionStatus } from '@raseed/shared';
+import { SubscriptionStatus, type PaddleChangeInput } from '@raseed/shared';
 import { useApi } from '../../api/queries';
 import { useSubscription } from '../../auth/useSubscription';
 import { Alert } from '../../components/ui/Alert';
@@ -15,13 +15,14 @@ import { FocusOnShow } from './FocusOnShow';
 import { useAddOnPrice } from './money';
 import { DoneNotice, PaidNotice, PaymentFailedNotice } from './PaddleNotices';
 import { HoldReason } from './HoldReason';
+import { NextChanges } from './NextChanges';
 import { PaymentsCard } from './PaymentsCard';
 import { PlanCard } from './PlanCard';
 import { SubscribeCard } from './SubscribeCard';
 import { UsageCard } from './UsageCard';
 import { useBillingAct } from './useBillingAct';
 import type { BillingPageProps } from './useBillingData';
-import { useCardPurchases } from './useCardPurchases';
+import { useCardPurchases, type ChangeOption } from './useCardPurchases';
 import { usePaidReturn } from './usePaidReturn';
 import { purchaseHold } from './purchaseHold';
 import { useSubscriptionActions } from './useSubscriptionActions';
@@ -42,7 +43,7 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
     await load();
     await refetch();
   }, [load, refetch]);
-  const { pending, done, preview, askDowngrade, dismiss, confirm } = useCardPurchases(act, { choosePlan, refresh });
+  const { pending, done, preview, dismiss, confirm, undo } = useCardPurchases(act, { refresh });
   const paidPhase = usePaidReturn(summary, setSummary, refetch);
   const [choosingPlan, setChoosingPlan] = useState(false);
   const [addOn, setAddOn] = useState<AddOn | null>(null);
@@ -51,6 +52,7 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
   const sub = summary.subscription;
   const addOnPrice = useAddOnPrice(sub.interval);
   const card = summary.paddle?.subscription ?? null;
+  const next = card?.next ?? null;
   const payments = summary.paddle?.payments ?? [];
   const current = plans.find((p) => p.id === sub.planId) ?? summary.plan;
   const active = sub.status === SubscriptionStatus.ACTIVE;
@@ -80,16 +82,24 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
     clear();
     setAddOn(wanted);
   };
+  /** More starts now or later, as chosen in the next step; fewer waits for the next payment. */
+  const asked = (wanted: AddOn, count: number): Promise<boolean> => {
+    const buy = (title: string, change: PaddleChangeInput & { when?: unknown }) => preview(title, [{ ...change, when: 'NOW' }, { ...change, when: 'RENEWAL' }] as PaddleChangeInput[]);
+    switch (wanted.kind) {
+      case 'seats': return buy(t('billing:quote.seatsTitle', { count, name: wanted.name }), { kind: 'EXTRA_SEATS', projectId: wanted.projectId, qty: count });
+      case 'projects': return buy(t('billing:quote.projectsTitle', { count }), { kind: 'EXTRA_PROJECTS', qty: count });
+      case 'fewerSeats': return preview(t('billing:usage.fewerSeatsLabel', { name: wanted.name }), [{ kind: 'FEWER_SEATS', projectId: wanted.projectId, qty: wanted.owned - count }]);
+      case 'lower': return canBuy ? preview(t('billing:usage.fewerProjects'), [{ kind: 'FEWER_PROJECTS', qty: wanted.owned - count }]) : setExtraProjects(count);
+      case 'set': return setExtraProjects(count);
+    }
+  };
   const submitAddOn = async (count: number) => {
     if (!addOn) return;
-    let accepted: boolean;
-    if (addOn.kind === 'seats') accepted = await preview(t('billing:quote.seatsTitle', { count, name: addOn.name }), { kind: 'EXTRA_SEATS', projectId: addOn.projectId, qty: count });
-    else if (addOn.kind === 'projects') accepted = await preview(t('billing:quote.projectsTitle', { count }), { kind: 'EXTRA_PROJECTS', qty: count });
-    else accepted = await setExtraProjects(count);
+    const accepted = await asked(addOn, count);
     if (accepted) setAddOn(null);
   };
-  const confirmChange = async () => {
-    await confirm();
+  const confirmChange = async (option: ChangeOption) => {
+    await confirm(option);
     setChoosingPlan(false);
   };
 
@@ -126,7 +136,18 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
         footer={!cancelling && offersCancel(sub, card !== null) && (
           <CancelLink onOpen={() => { dismiss(); clear(); cancelDialog.setOpen(true); }} />
         )}
-      />
+      >
+        {next && card?.nextBilledAt && (
+          <NextChanges
+            summary={summary}
+            next={next}
+            plan={plans.find((p) => p.id === next.planId) ?? current}
+            date={<bdi className="whitespace-nowrap tabular-nums">{day(card.nextBilledAt)}</bdi>}
+            busy={busy}
+            onUndo={canBuy ? () => { clear(); void undo(); } : undefined}
+          />
+        )}
+      </PlanCard>
 
       {!card && !active && !awaitingPayment && (
         <SubscribeCard
@@ -142,13 +163,13 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
           plans={plans}
           current={current}
           interval={sub.interval}
-          nextInterval={card?.nextInterval ?? null}
+          key={`${sub.interval}-${next?.interval ?? ''}`}
+          next={next}
           renewsAt={card?.nextBilledAt ?? null}
           day={day}
           canBuy={canBuy}
           busy={busy}
-          onBuy={(title, change) => void preview(title, change)}
-          onDowngrade={(planId) => { clear(); askDowngrade(planId); }}
+          onChange={(title, changes) => void preview(title, changes)}
         >
           {hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
         </ChangePlanCard>
@@ -159,6 +180,7 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
         trialing={trialing}
         canBuy={canBuy}
         cancelling={cancelling}
+        next={next}
         busy={busy}
         reason={!awaitingPayment && hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
         onAsk={askAddOn}
@@ -177,12 +199,13 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
       <ExportCard sub={sub} busy={busy} onRequest={() => void requestExport()} />
 
       {pending ? (
-        <ConfirmChangeDialog pending={pending} day={day} busy={busy} onConfirm={() => void confirmChange()} onDismiss={dismiss} />
+        <ConfirmChangeDialog pending={pending} day={day} busy={busy} onConfirm={(option) => void confirmChange(option)} onDismiss={dismiss} />
       ) : addOn ? (
         <AddOnDialog
           addOn={addOn}
           owned={sub.extraProjects}
-          price={addOn.kind === 'seats' ? addOnPrice('seat', current.extraSeatPriceUsd) : addOnPrice('project', current.extraProjectPriceUsd)}
+          price={addOn.kind === 'seats' || addOn.kind === 'fewerSeats' ? addOnPrice('seat', current.extraSeatPriceUsd) : addOnPrice('project', current.extraProjectPriceUsd)}
+          atOnce={!canBuy}
           busy={busy}
           error={error}
           onSubmit={(count) => void submitAddOn(count)}

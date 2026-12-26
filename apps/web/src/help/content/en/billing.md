@@ -13,20 +13,20 @@ The plans are **Basic**, **Professional** and **Enterprise**. Each has the numbe
 Under **Projects and seats** the Billing screen shows how many you use:
 
 - **Add seats**: more seats for a project when its seats are all in use.
-- **Add projects**: projects beyond what the plan allows. **Fewer extra projects** lowers the number again.
+- **Add projects**: projects beyond what the plan allows.
+- **Fewer seats** and **Fewer extra projects** lower the number again, from your next payment.
 
-Choose **Change plan** to move to another plan:
+Choose **Change plan** to move to another plan, and choose **Monthly** or **Annual** above the plans. What you change decides when it starts:
 
-- **Upgrade** moves you to a larger plan, for a prorated amount for the rest of the period. **Downgrade** is possible only when your active projects and seats fit the smaller plan; the screen lists what to archive or free first.
+- **A larger plan, more seats or more projects**: you choose. **Start now** and pay for the time left until your next payment, or start with your next payment and pay nothing today.
+- **A smaller plan, fewer extra seats or fewer extra projects**: starts with your next payment. You keep what you paid for until then, and nothing is refunded. A smaller plan is possible only when your active projects and seats fit it; the screen lists what to archive or free first.
+- **Monthly to annual, or annual to monthly**: starts when the month or year you paid for ends. If you also choose a larger plan and start it now, you pay for it at your current billing until then.
 
-Above the plans, choose **Monthly** or **Annual**:
-
-- **From monthly to annual**, with or without another plan: a year starts today, and you pay its price less the unused part of the month.
-- **From annual to monthly**: nothing is charged or refunded. Monthly billing starts when your paid year ends, and until then you can choose **Keep annual**.
+What is waiting is listed under your plan, with the date and the new price. Until that day you can add to it, or choose **Undo these changes**. It starts when that payment goes through. If a waiting smaller plan leaves no room for a new project or user, undo the change first.
 
 If these buttons are grey, the screen says why: a payment failed, the subscription is set to cancel, or you have already paid ahead without a card.
 
-During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, an upgrade, an extra seat or an extra project charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar. A smaller plan or fewer extras makes the next payment smaller.
+During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, anything you start now charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar.
 
 # Paying and renewing
 

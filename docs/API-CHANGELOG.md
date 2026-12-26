@@ -30,7 +30,20 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
-### M35: monthly and annual billing (D-227, not released)
+### M35: when a change starts (D-229, not released)
+
+`CLIENT_LEVEL` stays 2: an installed client that sends no `when` starts a larger plan, seats and projects now, as before.
+
+- `POST /billing/paddle/change` and `/change/preview`: `PLAN`, `EXTRA_SEATS` and `EXTRA_PROJECTS` take an optional `when` (`NOW`, the default, or
+  `RENEWAL`). New kinds: `FEWER_SEATS`, `FEWER_PROJECTS` and `KEEP` (takes back all that waits). A smaller plan is accepted here and starts with the
+  next payment. Another billing period now always does; before, monthly to annual was charged at once.
+- `GET /billing/summary`: `paddle.subscription` gains `next`: what the company has from its next payment, or null.
+- `POST /billing/plan`, `PUT /billing/extra-projects` and the project's seats refuse a lower number on a card subscription:
+  `BILLING_ACTION_UNAVAILABLE`, reason `AT_RENEWAL`. An installed client shows its general message until it updates.
+- Reasons: `AT_RENEWAL` and `NO_CHANGE` are new; `USE_DOWNGRADE` and `INTERVAL_AT_RENEWAL` are no longer sent.
+- New error code `NEXT_PAYMENT_LIMIT` (409): a new project or user would not fit the smaller plan that is waiting.
+
+### M35: monthly and annual billing (D-227, released 2026-12-26)
 
 `CLIENT_LEVEL` stays 2.
 

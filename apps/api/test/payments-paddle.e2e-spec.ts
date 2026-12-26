@@ -47,6 +47,10 @@ describe('payments through Paddle (M31, D-201)', () => {
 
   const http = () => request(ctx.app.getHttpServer());
   const checkout = (body: Json = { planId: 'BASIC', interval: 'MONTHLY' }) => http().post('/billing/paddle/checkout').set('Authorization', `Bearer ${token}`).send(body);
+  const email = 'founder@paddle.test';
+  const logIn = async () => {
+    token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-paddle' }).expect(200)).body.accessToken;
+  };
   const subscription = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
   const transactions = () => ctx.owner.providerTransactionRecord.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } });
   const post = (raw: string, header: string) => http().post('/billing/webhooks/paddle').set('Content-Type', 'application/json').set('Paddle-Signature', header).send(raw);
@@ -93,10 +97,9 @@ describe('payments through Paddle (M31, D-201)', () => {
   beforeEach(async () => {
     await resetDb(ctx);
     ctx.clock.set(T0);
-    const email = 'founder@paddle.test';
     const signup = await http().post('/auth/signup').send({ companyName: 'Paddle Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
     companyId = signup.body.company.id;
-    token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-paddle' }).expect(200)).body.accessToken;
+    await logIn();
     calls = [];
     nextBilledAt = month(1).toISOString();
     held = { items: [item(PRODUCTS.BASIC, 1)], cancel: false, status: 'active' };
@@ -292,10 +295,17 @@ describe('payments through Paddle (M31, D-201)', () => {
 
   describe('after the first payment (D-203)', () => {
     const as = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
+    /** The founder's first project becomes their home project, which ends the token they had. */
+    const addProject = async (name: string): Promise<string> => {
+      const { id } = (await as(http().post('/projects')).send({ name }).expect(201)).body as { id: string };
+      await logIn();
+      return id;
+    };
     const change = (body: Json) => as(http().post('/billing/paddle/change')).send(body);
     const stored = () => ctx.owner.providerSubscription.findFirstOrThrow({ where: { companyId } });
     const updated = (data: Json = {}) =>
       event('subscription-past-due', { id: 'sub_1', status: held.status, custom_data: { raseed_reference: reference() }, items: held.items, scheduled_change: null, next_billed_at: nextBilledAt, ...data }, { event_type: 'subscription.updated' });
+    const next = async () => (await as(http().get('/billing/summary')).expect(200)).body.paddle.subscription.next;
     const patches = () => calls.filter((c) => c.method === 'PATCH');
     const audits = (action: string) => ctx.owner.auditLog.count({ where: { companyId, action } });
     const down = () => new Response('{}', { status: 500 });
@@ -474,12 +484,152 @@ describe('payments through Paddle (M31, D-201)', () => {
       expect((await subscription()).extraProjects).toBe(applied);
     });
 
-    it('a smaller plan takes effect here and lowers the next payment without charging', async () => {
+    it('a smaller plan waits for the next payment: what is paid for is kept, nothing is charged, and growing past it is refused', async () => {
       await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
-      expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.details.reason).toBe('USE_DOWNGRADE');
-      await as(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(200);
-      expect((await subscription()).planId).toBe('BASIC');
+      // The old route would take the plan away at once.
+      expect((await as(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(409)).body.details.reason).toBe('AT_RENEWAL');
+      await change({ kind: 'PLAN', planId: 'BASIC' }).expect(200);
+      expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.details.reason).toBe('NO_CHANGE');
+      expect((await subscription()).planId).toBe('PROFESSIONAL');
       expect(patches().at(-1)!.body).toMatchObject({ proration_billing_mode: 'do_not_bill', items: [{ price: { product_id: PRODUCTS.BASIC } }] });
+      expect(await next()).toMatchObject({ planId: 'BASIC', interval: 'MONTHLY', seats: [] });
+      await addProject('One');
+      expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body).toMatchObject({ code: ERROR_CODES.NEXT_PAYMENT_LIMIT, details: { used: 1, max: 1 } });
+      ctx.clock.set(month(1));
+      await send(paid('txn_2', month(1), month(2), { origin: 'subscription_recurring', items: held.items })).expect(200);
+      expect(await subscription()).toMatchObject({ planId: 'BASIC', periodEndsAt: month(2) });
+      expect(await stored()).toMatchObject({ nextInterval: null, nextChanges: null });
+      expect(await next()).toBeNull();
+    });
+
+    it('a smaller plan the company does not fit is refused, and asks Paddle for nothing', async () => {
+      await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+      for (const name of ['One', 'Two']) await addProject(name);
+      const before = patches().length;
+      expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.code).toBe(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED);
+      expect(patches()).toHaveLength(before);
+    });
+
+    describe('now, or with the next payment (D-229)', () => {
+      const charges = () => calls.filter((c) => c.url.endsWith('/charge'));
+      const renew = (n: number, items = held.items) => {
+        ctx.clock.set(month(n));
+        return send(paid(`txn_r${n}`, month(n), month(n + 1), { origin: 'subscription_recurring', items })).expect(200);
+      };
+
+      it('a larger plan with the next payment: nothing today, then it is there', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200);
+        expect((await subscription()).planId).toBe('BASIC');
+        expect(charges()).toHaveLength(0);
+        expect(patches().at(-1)!.body.proration_billing_mode).toBe('do_not_bill');
+        // Paddle's event says nothing new.
+        later(1_000);
+        await send(updated()).expect(200);
+        expect((await subscription()).planId).toBe('BASIC');
+        await renew(1);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', periodEndsAt: month(2) });
+      });
+
+      it('an unpaid next payment gives nothing of what waits for it', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200);
+        ctx.clock.set(month(1));
+        held = { ...held, status: 'past_due' };
+        await send(updated()).expect(200);
+        expect(await subscription()).toMatchObject({ planId: 'BASIC' });
+        expect((await stored()).nextChanges).toEqual({ planId: 'PROFESSIONAL' });
+      });
+
+      it('asked for later, then wanted now: it is paid for, and only its payment gives it', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200);
+        ctx.clock.set(new Date((T0.getTime() + month(1).getTime()) / 2));
+        // Paddle already has these items, so its event must not pass for a payment.
+        answer = (_method, url) => (url.endsWith('/charge') ? down() : null);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'NOW' }).expect(503);
+        answer = null;
+        await send(updated()).expect(200);
+        expect((await subscription()).planId).toBe('BASIC');
+        later(121_000);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'NOW' }).expect(200);
+        expect((await subscription()).planId).toBe('PROFESSIONAL');
+        const amount = Number(((charges().at(-1)!.body.items as Json[])[0]!.price as { unit_price: { amount: string } }).unit_price.amount);
+        expect(amount).toBeGreaterThan(3_200);
+        expect(amount).toBeLessThanOrEqual(3_250);
+        expect(await next()).toBeNull();
+      });
+
+      it('seats: more and fewer wait by project, and are set by the payment', async () => {
+        const id = await addProject('Site');
+        const seats = async () => (await ctx.owner.project.findUniqueOrThrow({ where: { id } })).extraSeats;
+        await change({ kind: 'EXTRA_SEATS', projectId: id, qty: 2 }).expect(200);
+        expect(await seats()).toBe(2);
+        await as(http().patch(`/projects/${id}`)).send({ extraSeats: 0 }).expect(409);
+        await change({ kind: 'FEWER_SEATS', projectId: id, qty: 1 }).expect(200);
+        expect(await seats()).toBe(2);
+        expect(await next()).toMatchObject({ extraSeats: 1, seats: [{ projectId: id, name: 'Site', extraSeats: 1 }] });
+        expect((await change({ kind: 'FEWER_SEATS', projectId: id, qty: 2 }).expect(409)).body.details.reason).toBe('NO_CHANGE');
+        await renew(1);
+        expect(await seats()).toBe(1);
+        expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
+      });
+
+      it('undo takes all of it back; buying now keeps what waits', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200);
+        await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+        expect(await subscription()).toMatchObject({ planId: 'BASIC', extraProjects: 1 });
+        expect(await next()).toMatchObject({ planId: 'PROFESSIONAL', extraProjects: 1 });
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.PROFESSIONAL, PRODUCTS.EXTRA_PROJECT]);
+        await change({ kind: 'KEEP' }).expect(200);
+        expect(await next()).toBeNull();
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.BASIC, PRODUCTS.EXTRA_PROJECT]);
+      });
+
+      const cancel = async () => {
+        await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        later(1_000);
+        await send(updated({ scheduled_change: { action: 'cancel', effective_at: nextBilledAt }, next_billed_at: null })).expect(200);
+      };
+
+      it('a smaller plan that waits keeps its limits while a cancel is scheduled: undoing the cancel brings it back', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+        await addProject('One');
+        await change({ kind: 'PLAN', planId: 'BASIC' }).expect(200);
+        await cancel();
+        expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body.code).toBe(ERROR_CODES.NEXT_PAYMENT_LIMIT);
+        expect((await as(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(409)).body.details.reason).toBe('AT_RENEWAL');
+        await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+        expect(await next()).toMatchObject({ planId: 'BASIC' });
+      });
+
+      it('lowered at once while a cancel is scheduled: undoing the cancel does not charge for what was given back', async () => {
+        await change({ kind: 'EXTRA_PROJECTS', qty: 3 }).expect(200);
+        await change({ kind: 'FEWER_PROJECTS', qty: 1 }).expect(200);
+        await cancel();
+        await as(http().put('/billing/extra-projects')).send({ extraProjects: 0 }).expect(200);
+        expect((await stored()).nextChanges).toBeNull();
+        await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+        expect(held.items.map((i) => i.price.product_id)).toEqual([PRODUCTS.BASIC]);
+        expect(await next()).toBeNull();
+      });
+
+      it('a smaller plan whose answer was lost already keeps its limits', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+        await addProject('One');
+        answer = (method, url) => (method === 'PATCH' && !url.endsWith('/preview') ? down() : null);
+        await change({ kind: 'PLAN', planId: 'BASIC' }).expect(503);
+        answer = null;
+        expect((await stored()).pendingChange).not.toBeNull();
+        expect((await as(http().post('/projects')).send({ name: 'Two' }).expect(409)).body.code).toBe(ERROR_CODES.NEXT_PAYMENT_LIMIT);
+      });
+
+      it('the preview of a later start: nothing today, and the next payment', async () => {
+        answer = (_method, url) => {
+          if (!url.endsWith('/preview')) return null;
+          const totals = { details: { totals: { subtotal: '14000', tax: '2240', total: '16240' } } };
+          return new Response(JSON.stringify({ data: { currency_code: 'USD', next_billed_at: nextBilledAt, immediate_transaction: null, next_transaction: totals } }));
+        };
+        const shown = (await as(http().post('/billing/paddle/change/preview')).send({ kind: 'PLAN', planId: 'PROFESSIONAL', when: 'RENEWAL' }).expect(200)).body;
+        expect(shown).toMatchObject({ atRenewal: true, totalMinor: 0, nextTotalMinor: 16_240, nextBilledAt: month(1).toISOString() });
+      });
     });
 
     it('cancel stops the card first; if Paddle cannot be reached nothing is cancelled', async () => {
@@ -558,40 +708,38 @@ describe('payments through Paddle (M31, D-201)', () => {
         await ctx.owner.providerSubscription.updateMany({ where: { companyId }, data: { nextBilledAt } });
       };
 
-      it('to yearly: pays the year less the unused month, and the year starts now', async () => {
+      it('to yearly: nothing today, the paid month stands, and the next payment starts the year', async () => {
         ctx.clock.set(HALF);
-        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL' }).expect(200);
-        expect(charged()).toEqual([140_000 - 3_750]);
-        const ends = addInterval(HALF, 'ANNUAL');
-        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'ANNUAL', periodStartsAt: HALF, periodEndsAt: ends });
-        expect(await stored()).toMatchObject({ pendingChange: null, nextBilledAt: ends, nextInterval: null });
-        // Paddle's event applies nothing twice; its renewal a year later moves the period on.
-        await send(updated()).expect(200);
-        expect(await audits('SUBSCRIPTION_PLAN_CHANGED')).toBe(1);
-        ctx.clock.set(ends);
-        await send(paid('txn_y2', ends, addInterval(ends, 'ANNUAL'), { origin: 'subscription_recurring', items: [item(PRODUCTS.PROFESSIONAL, 1, 'year')] })).expect(200);
-        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', periodEndsAt: addInterval(ends, 'ANNUAL') });
-      });
-
-      it('to yearly on a smaller plan is one change too; a declined card changes nothing', async () => {
-        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
-        answer = (_method, url) => (url.endsWith('/charge') ? new Response(JSON.stringify({ error: { code: 'subscription_payment_declined' } }), { status: 400 }) : null);
-        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(422);
-        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'MONTHLY', periodEndsAt: month(1) });
-        expect((await stored()).pendingChange).toBeNull();
-        answer = null;
         await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(200);
-        expect(await subscription()).toMatchObject({ planId: 'BASIC', interval: 'ANNUAL' });
+        expect(charged()).toEqual([]);
+        expect(await subscription()).toMatchObject({ interval: 'MONTHLY', periodEndsAt: month(1) });
+        // Paddle started a year at once; its payment is put back to the end of the month.
+        expect(nextBilledAt).toBe(month(1).toISOString());
+        expect(await card()).toMatchObject({ nextInterval: 'ANNUAL', nextBilledAt: month(1).toISOString() });
+        ctx.clock.set(month(1));
+        await send(paid('txn_y', month(1), month(13), { origin: 'subscription_recurring', items: held.items })).expect(200);
+        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', periodStartsAt: month(1), periodEndsAt: month(13) });
       });
 
-      it('to yearly, paid but its items never set: finished later, on the year it paid for', async () => {
+      it('a larger plan now and yearly later: the difference for the month is paid today, at the monthly price', async () => {
+        ctx.clock.set(HALF);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL', when: 'NOW' }).expect(200);
+        expect(charged()).toEqual([3_250]);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'MONTHLY', periodEndsAt: month(1) });
+        expect(nextBilledAt).toBe(month(1).toISOString());
+        expect(await stored()).toMatchObject({ pendingChange: null, nextInterval: 'ANNUAL', nextChanges: null });
+      });
+
+      it('that change paid, but its items never set: finished later, once', async () => {
         answer = (method) => (method === 'PATCH' ? down() : null);
-        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(503);
-        expect((await subscription()).interval).toBe('MONTHLY');
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL', when: 'NOW' }).expect(503);
+        expect((await subscription()).planId).toBe('BASIC');
         answer = null;
         later(121_000);
         await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
-        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', extraProjects: 1 });
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'MONTHLY', extraProjects: 1 });
+        expect(await stored()).toMatchObject({ pendingChange: null, nextInterval: 'ANNUAL' });
+        expect(nextBilledAt).toBe(month(1).toISOString());
       });
 
       it('to monthly: nothing is charged, the paid year stands, and the renewal is monthly', async () => {
@@ -605,7 +753,6 @@ describe('payments through Paddle (M31, D-201)', () => {
         await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
         expect(charged()[0]).toBeGreaterThan(47_900);
         expect(held.items.every((i) => i.price.billing_cycle.interval === 'month')).toBe(true);
-        expect((await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL' }).expect(409)).body.details.reason).toBe('INTERVAL_AT_RENEWAL');
         ctx.clock.set(month(12));
         await send(paid('txn_m', month(12), month(13), { origin: 'subscription_recurring', items: held.items })).expect(200);
         expect(await subscription()).toMatchObject({ interval: 'MONTHLY', extraProjects: 1, periodEndsAt: month(13) });
@@ -636,18 +783,15 @@ describe('payments through Paddle (M31, D-201)', () => {
         expect(await stored()).toMatchObject({ nextInterval: 'MONTHLY', pendingChange: null });
       });
 
-      it('a cancel while a paid switch to yearly is unfinished waits for it, then ends at the end of that year', async () => {
+      it('a cancel while a change is unfinished waits for it', async () => {
         answer = (method) => (method === 'PATCH' ? down() : null);
-        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(503);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL', when: 'NOW' }).expect(503);
         answer = null;
         expect((await as(http().post('/billing/cancel')).send({ confirm: true }).expect(409)).body.details.reason).toBe('CHANGE_IN_PROGRESS');
         expect((await subscription()).cancelsAt).toBeNull();
         later(121_000);
         await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
-        const { interval, periodEndsAt, cancelsAt } = await subscription();
-        expect(interval).toBe('ANNUAL');
-        expect(periodEndsAt!.getTime()).toBeGreaterThan(month(11).getTime());
-        expect(cancelsAt).toEqual(periodEndsAt);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'MONTHLY', cancelsAt: month(1) });
       });
 
       it('a late event with the passing renewal date does not move the paid year', async () => {
@@ -657,14 +801,6 @@ describe('payments through Paddle (M31, D-201)', () => {
         await send(updated({ next_billed_at: month(1).toISOString() })).expect(200);
         await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(200);
         expect(nextBilledAt).toBe(month(12).toISOString());
-      });
-
-      it('an amount shown for a new year is asked again after an hour', async () => {
-        const shown = addInterval(ctx.clock.now(), 'ANNUAL').toISOString();
-        later(3_600_001);
-        const refused = await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL', nextBilledAt: shown }).expect(409);
-        expect(refused.body.details.reason).toBe('PREVIEW_OUTDATED');
-        expect(charged()).toEqual([]);
       });
 
       it('items set without billing earn no credit at Paddle: buying more then costs the difference only', async () => {

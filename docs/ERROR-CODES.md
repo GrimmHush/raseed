@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-112 codes.
+113 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `CANNOT_RESET_OWN_PASSWORD` | 409 | You cannot reset your own password. Change it from your account instead. | لا يمكنك إعادة تعيين كلمة مرورك. غيّرها من حسابك. | (text only) |
 | `RESET_LINK_INVALID` | 400 | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | 409 | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
+| `NEXT_PAYMENT_LIMIT` | 409 | This won't fit the smaller plan that starts at your next payment. Undo that change in Billing first. | لا تتسع لهذا الباقة الأصغر التي تبدأ مع دفعتك التالية. تراجع عن التغيير من الفوترة أولاً. | (text only) |
 | `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Users.tsx` |
 | `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. Management can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للإدارة تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |

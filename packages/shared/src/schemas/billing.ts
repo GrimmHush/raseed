@@ -59,21 +59,33 @@ export type ExtraProjectsPurchaseInput = z.infer<typeof extraProjectsPurchaseSch
 export const extraProjectsSetSchema = z.object({ extraProjects: z.number().int().min(0).max(EXTRA_PROJECTS_MAX) }).strict();
 export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;
 
-/**
- * M31 (D-203): something bought in the middle of a period on a card subscription. `POST /billing/paddle/change` charges
- * for it now; `POST /billing/paddle/change/preview` answers what that charge would be. Smaller plans and fewer add-ons
- * keep their own routes, because they charge nothing.
- */
-const previewed = {
+/** The most extra seats taken off one project in one change. */
+export const FEWER_SEATS_MAX = 500;
+
+function buildPaddleChange() {
   /** The renewal the confirmed preview counted to: once it has passed, the same change costs far more (D-204). */
-  nextBilledAt: z.string().datetime().nullish(),
-};
-export const paddleChangeSchema = z.discriminatedUnion('kind', [
-  // `interval` (D-227): left out, the billing period stays as it is. From yearly to monthly starts at the renewal, on the same plan only.
-  z.object({ kind: z.literal('PLAN'), planId, interval: z.nativeEnum(BillingInterval).optional(), ...previewed }).strict(),
-  z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX), ...previewed }).strict(),
-  z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX), ...previewed }).strict(),
-]);
+  const previewed = { nextBilledAt: z.string().datetime().nullish() };
+  /** When more starts (D-229): now, for the rest of the period, or with the next payment. Left out: now. */
+  const when = z.enum(['NOW', 'RENEWAL']).optional();
+  const qty = (max: number) => z.number().int().min(1).max(max);
+  return z.discriminatedUnion('kind', [
+    // Another `interval` starts when the paid period ends, and so does a smaller plan. Left out, it stays as it is.
+    z.object({ kind: z.literal('PLAN'), planId, interval: z.nativeEnum(BillingInterval).optional(), when, ...previewed }).strict(),
+    z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: qty(EXTRA_SEATS_PURCHASE_MAX), when, ...previewed }).strict(),
+    z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: qty(EXTRA_PROJECTS_PURCHASE_MAX), when, ...previewed }).strict(),
+    // Less always waits for the next payment: what is paid for is kept until then.
+    z.object({ kind: z.literal('FEWER_SEATS'), projectId: z.string().uuid(), qty: qty(FEWER_SEATS_MAX), ...previewed }).strict(),
+    z.object({ kind: z.literal('FEWER_PROJECTS'), qty: qty(EXTRA_PROJECTS_MAX), ...previewed }).strict(),
+    // Takes back everything that waits.
+    z.object({ kind: z.literal('KEEP'), ...previewed }).strict(),
+  ]);
+}
+/**
+ * M31 (D-203), D-229: a change to a card subscription. `POST /billing/paddle/change` makes it and charges for what starts
+ * now; `POST /billing/paddle/change/preview` answers what that charge would be, and the next one. Marked pure because only
+ * the API checks it: the web's first download leaves it out.
+ */
+export const paddleChangeSchema = /* @__PURE__ */ buildPaddleChange();
 export type PaddleChangeInput = z.infer<typeof paddleChangeSchema>;
 
 /** `POST /billing/plan` (D-048, D-051): a free plan change in the trial, or a downgrade while ACTIVE. */

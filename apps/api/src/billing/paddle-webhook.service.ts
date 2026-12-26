@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { ProjectStatus, renewedTimes } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { getErrorReporter } from '../common/errors/error-reporter';
@@ -13,6 +13,7 @@ import { tenantCreate } from '../tenancy/tenant-create';
 import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import { PAYMENT_LOCK_CLASS } from './billing.service';
+import type { NextChanges } from './paddle-next';
 import { purchaseOf, withTrialDays, type PaddlePurchase } from './paddle-purchase';
 import { PaddleSubscriptionService } from './paddle-subscription.service';
 import type { WebhookOutcome } from './payment-webhook.service';
@@ -144,10 +145,9 @@ export class PaddleWebhookService {
       return this.unapplied(id, event, 'PERIOD_ALREADY_PAID');
     }
     // A paid change still open here is applied before the renewal sets what was paid for, so it is not counted twice.
-    if (event.subscriptionId) await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items, null);
-    await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id);
-    // The renewal was on the interval it was waiting for (D-227).
-    if (event.subscriptionId) await db.providerSubscription.updateMany({ where: { provider: PADDLE, subscriptionId: event.subscriptionId }, data: { nextInterval: null } });
+    if (event.subscriptionId) await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items, null, true);
+    const seats = await this.takeNextSeats(db, event.subscriptionId);
+    await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id, seats);
     await this.reportSeatMismatch(db, purchase, event);
     return 'APPLIED';
   }
@@ -213,7 +213,7 @@ export class PaddleWebhookService {
     return 'UNAPPLIED';
   }
 
-  private async renew(db: TenantDb, sub: CurrentSubscription, purchase: PaddlePurchase, period: { start: Date; end: Date }, transactionRowId: string): Promise<void> {
+  private async renew(db: TenantDb, sub: CurrentSubscription, purchase: PaddlePurchase, period: { start: Date; end: Date }, transactionRowId: string, seats: Record<string, number> | null): Promise<void> {
     const { planId, interval, extraProjects } = purchase;
     // As BillingService's SUBSCRIPTION effect (M17-f): each lapse gets one export.
     const resetsExport = sub.status === 'CANCELLED' || sub.status === 'READ_ONLY';
@@ -242,6 +242,7 @@ export class PaddleWebhookService {
         planId,
         interval,
         extraProjects,
+        ...(seats ? { extraSeats: Object.entries(seats).map(([projectId, n]) => `${projectId}: ${n}`).join(', ') } : {}),
         periodStartsAt: period.start.toISOString(),
         periodEndsAt: period.end.toISOString(),
         cancelsAt: null,
@@ -249,6 +250,19 @@ export class PaddleWebhookService {
         providerTransactionId: transactionRowId,
       },
     });
+  }
+
+  /**
+   * The next payment has come, so what waited for it starts (D-229). The plan, the interval and the extra projects are read
+   * from what was paid; Paddle does not know which project a seat is for, so those are ours to set.
+   */
+  private async takeNextSeats(db: TenantDb, subscriptionId: string | null): Promise<Record<string, number> | null> {
+    if (!subscriptionId) return null;
+    const row = await db.providerSubscription.findFirst({ where: { provider: PADDLE, subscriptionId }, select: { nextChanges: true } });
+    const seats = (row?.nextChanges as NextChanges | null | undefined)?.seats ?? null;
+    for (const [id, extraSeats] of Object.entries(seats ?? {})) await db.project.updateMany({ where: { id, status: ProjectStatus.ACTIVE }, data: { extraSeats } });
+    await db.providerSubscription.updateMany({ where: { provider: PADDLE, subscriptionId }, data: { nextInterval: null, nextChanges: Prisma.DbNull } });
+    return seats;
   }
 
   /** Seats belong to projects, which Paddle does not know, so a difference is for the owner to settle. */

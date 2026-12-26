@@ -56,6 +56,7 @@
   - M8 evidence (`ebc70f0`, `1eb2e33`, D-070, D-071): `downgradeFit` uses `maxProjects + extraProjects`, and a lower below usage answers 409 `EXTRA_PROJECTS_IN_USE`. Tests: `entitlements.limits.e2e-spec.ts`, `billing-extra-projects.e2e-spec.ts` (R5 and ACTIVE lower cases).
 - [x] Downgrade takes effect at period end (or immediately with credit) **[owner]**
   - **Amended (D-051, ruling M6-d): immediately, with no refund and no credit.** The owner ruled it in M6.
+  - **Card subscriptions since D-229 (2026-12-26): at period end, no refund.** Tests: `test/payments-paddle.e2e-spec.ts`, `cardPurchases.test.tsx`.
 - [x] Monthly to annual switch handled
   - M15 evidence (audit-13, D-050): an ACTIVE early renewal may change the interval, applied when paid. Test: `test/billing.e2e-spec.ts` "ACTIVE early renewal: the next period starts at the current end; the interval may change; the plan may not".
 

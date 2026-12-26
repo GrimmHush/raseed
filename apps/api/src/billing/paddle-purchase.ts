@@ -68,16 +68,11 @@ export function purchaseTotal(items: readonly PaddleCheckoutItem[]): number {
   return items.reduce((sum, i) => sum + i.unitMinor * i.quantity, 0);
 }
 
-/**
- * What a change costs today, in cents before tax, counted by us and not by Paddle (D-227). On the same interval: the
- * difference for the rest of the paid period. To another interval, whose period starts now: its full price less what is
- * left of the period paid for.
- */
+/** What starts now costs today, in cents before tax, counted by us and not by Paddle (D-227): the difference for the rest of the paid period. */
 export function changeCharge(from: readonly PaddleCheckoutItem[], to: readonly PaddleCheckoutItem[], period: { startsAt: Date; endsAt: Date }, now: Date): number {
   const length = period.endsAt.getTime() - period.startsAt.getTime();
   const left = length > 0 ? Math.min(1, Math.max(0, (period.endsAt.getTime() - now.getTime()) / length)) : 0;
-  const restOf = (cents: number) => Math.round(cents * left);
-  return from[0]?.interval === to[0]?.interval ? restOf(purchaseTotal(to) - purchaseTotal(from)) : purchaseTotal(to) - restOf(purchaseTotal(from));
+  return Math.round((purchaseTotal(to) - purchaseTotal(from)) * left);
 }
 
 /** Whether a subscription holds exactly this purchase. By product, quantity and interval: a price id differs per change. */

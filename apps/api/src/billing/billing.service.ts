@@ -45,6 +45,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
+import { changesAtRenewal, liveSubscription, lowerWaiting, type NextChanges } from './paddle-next';
 import { cardSubscriptionEnded, paddleBilling } from './paddle-view';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
@@ -451,6 +452,7 @@ export class BillingService {
       throw DomainException.conflict(ERROR_CODES.EXTRA_PROJECTS_PAYMENT_REQUIRED, { status: sub.status });
     }
     if (next < previous) {
+      await this.assertNotAtRenewal(sub.status);
       const { maxProjects } = await this.plan(sub.planId);
       if (maxProjects !== null) {
         const active = await this.prisma.db.project.count({ where: { status: ProjectStatus.ACTIVE } });
@@ -459,6 +461,7 @@ export class BillingService {
       }
     }
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { extraProjects: next } });
+    if (next < previous) await lowerWaiting(this.prisma.db, { extraProjects: next });
     await this.audit.record({
       action: 'EXTRA_PROJECTS_CHANGED',
       entity: 'Subscription',
@@ -483,6 +486,9 @@ export class BillingService {
 
     const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(input.planId)]);
     if (sub.status === 'ACTIVE') {
+      await this.assertNotAtRenewal(sub.status);
+      // Another plan already waits, and undoing a cancel brings it back: which of the two is meant is asked, not guessed.
+      if (((await liveSubscription(this.prisma.db))?.nextChanges as NextChanges | null | undefined)?.planId) throw unavailable(sub.status, 'AT_RENEWAL');
       // Compared at the current period's prices, as the upgrade it would otherwise be (O5).
       const at = this.prorationDate(sub);
       const [fromPrices, toPrices] = [await this.prices.priceAt(from.id, sub.interval, at), await this.prices.priceAt(to.id, sub.interval, at)];
@@ -500,6 +506,11 @@ export class BillingService {
     });
     await this.voidOpenInvoices({ kinds: QUOTE_KINDS, reason: 'PLAN_CHANGED' });
     return this.summary();
+  }
+
+  /** D-229: with a card subscription, less waits for the next payment (`POST /billing/paddle/change`), so what is paid for is kept. */
+  private async assertNotAtRenewal(status: string): Promise<void> {
+    if (status === 'ACTIVE' && (await changesAtRenewal(this.prisma.db))) throw unavailable(status, 'AT_RENEWAL');
   }
 
   /**

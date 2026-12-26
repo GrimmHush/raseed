@@ -5,7 +5,7 @@ import { initI18n, setLocale } from '../../i18n';
 import arBilling from '../../locales/ar/billing.json';
 import enBilling from '../../locales/en/billing.json';
 import { bodyOf, reply } from '../../test/stubApi';
-import { ACTIVE, PAYMENT, TRIAL, card, openPaddleBilling, payment, postsTo, stubAssign, summaryOf } from '../../test/paddleBillingFixtures';
+import { ACTIVE, PAYMENT, TRIAL, card, openPaddleBilling, payment, postsTo, previews, stubAssign, summaryOf } from '../../test/paddleBillingFixtures';
 import { CANCELLED, GRACE_3, READ_ONLY } from '../../test/subscriptionFixtures';
 
 const NO_CARD = { subscription: null, payments: [] };
@@ -156,16 +156,16 @@ describe('the card', () => {
 
   it('cancelling takes away the notice of an earlier change', async () => {
     const cancelled = summaryOf(ACTIVE, WITH_CARD, { cancelsAt: '2026-12-30T00:00:00.000Z' });
-    openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/plan': reply(200, summaryOf(ACTIVE, WITH_CARD)), '/billing/cancel': reply(200, cancelled) } });
+    openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/paddle/change/preview': previews, '/billing/paddle/change': reply(200, { changed: true }), '/billing/cancel': reply(200, cancelled) } });
     const u = userEvent.setup();
     await u.click(await button('Change plan'));
     await u.click(await button('Downgrade to Basic'));
-    await u.click(await button('Confirm downgrade'));
-    expect(await screen.findByText(enBilling.change.doneDowngrade)).toBeInTheDocument();
+    await u.click(await button('Confirm change'));
+    expect(await screen.findByText(enBilling.change.doneAtRenewal)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Cancel subscription' }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel subscription' }));
     expect(await button('Undo cancellation')).toBeEnabled();
-    expect(screen.queryByText(enBilling.change.doneDowngrade)).not.toBeInTheDocument();
+    expect(screen.queryByText(enBilling.change.doneAtRenewal)).not.toBeInTheDocument();
   });
 
   it('a cancel Paddle could not be told about says it was NOT cancelled', async () => {
@@ -218,13 +218,13 @@ describe('the subscription at the top (D-220)', () => {
   });
 
   it('an older error does not come back when a downgrade is dismissed', async () => {
-    openPaddleBilling(ACTIVE, { subscription: card(), payments: [payment()] }, { handlers: { [`/billing/paddle/payments/${PAYMENT}/invoice`]: reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
+    openPaddleBilling(ACTIVE, { subscription: card(), payments: [payment()] }, { handlers: { '/billing/paddle/change/preview': previews, [`/billing/paddle/payments/${PAYMENT}/invoice`]: reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
     const u = userEvent.setup();
     await u.click(await button('Open invoice 123-10001'));
     expect(await screen.findByText(enBilling.failure.paddle)).toBeInTheDocument();
     await u.click(await button('Change plan'));
     await u.click(await button('Downgrade to Basic'));
-    await u.click(await button('Cancel'));
+    await u.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText(enBilling.failure.paddle)).not.toBeInTheDocument();
   });
 
