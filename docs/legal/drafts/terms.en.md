@@ -90,8 +90,8 @@ While your company is read-only, your Users can sign in and view the data, but c
 
 ## 11. Changing plan, cancelling and refunds {#refunds}
 
-1. **Upgrading**, or adding seats or projects, takes effect when paid. You pay at once for the rest of the current period, less the unused value of what you replace. The smallest amount a card can be charged is USD 0.70 before tax, so a smaller amount is charged as USD 0.70. The amount is shown before you confirm.
-2. **Downgrading** to a smaller plan, or removing extra seats or projects, takes effect at once, only if your active projects and Users fit what remains. The rest of the current period is not refunded; your next renewal is charged at the lower amount.
+1. **Upgrading**, or adding seats or projects, starts now or with your next payment, as you choose. If it starts now, you pay at once for the rest of the current period, less the unused value of what you replace. The smallest amount a card can be charged is USD 0.70 before tax, so a smaller amount is charged as USD 0.70. The amount is shown before you confirm.
+2. **Downgrading** to a smaller plan, or removing extra seats or projects, takes effect with your next payment, and only if your active projects and Users fit what remains. Until then you keep what you paid for, and you can undo the change. Nothing is refunded; your next renewal is charged at the lower amount. Moving between monthly and annual billing also takes effect with your next payment.
 3. **Cancelling.** A Management User can cancel in the Service. You can also cancel through the link in Paddle's emails or at [paddle.net](https://paddle.net). A paid period is cancelled at its end: you keep full access until then and can undo the cancellation until then; afterwards the company becomes read-only. A trial, or a company already in grace or read-only, is cancelled at once.
 4. **Refunds.** Payments are not refunded for unused time, except:
    - in a dispute: you forgot to cancel before a renewal, chose the wrong plan, or the Service did not work as promised; we look at each case individually and refund what is fair;

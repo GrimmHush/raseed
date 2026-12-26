@@ -35,7 +35,7 @@ so it never pushes a form down in use.
 4. **The front page and paper stay light.** If wrong: `holdLight` in `Landing.tsx`.
 5. **On an iPhone the user says "I've added it".** Safari does not tell us, so without it the card is back every 48 hours.
 
-6. **Annual to monthly waits for the end of the paid year,** so nothing is refunded; monthly to annual starts at once. If wrong: `plan()` in
+6. **Annual to monthly waits for the end of the paid year,** so nothing is refunded. Since D-229 monthly to annual waits too. If wrong: `timed` in
    `paddle-subscription.service.ts`.
 
 ## Owed to the owner: real devices
@@ -45,11 +45,14 @@ The install card and the icon number on an Android phone and an iPhone; dark mod
 ## After the release (2026-12-26)
 
 The walkthrough opens every screen a role needs (D-228), closing a dialog no longer jumps to the top of the page, and the front page's
-footer is in columns. Not released until a tag says so.
+footer is in columns. A larger plan, more seats or more projects start now or with the next payment, as the customer chooses; a smaller plan, fewer
+seats or projects, and another billing period wait for that payment, are listed on Billing, and can be undone (D-229; one expand-only
+migration, `provider_subscriptions.nextChanges`). Not released until a tag says so.
 
 ## Owed before Paddle goes live
 
-One real monthly to annual switch, and one annual to monthly, in Paddle's test mode. Only price previews were run there.
+In Paddle's test mode: one real change of each kind in `release-qa.md` "M31 checks", Change, through one renewal. Only price previews were run there.
+A new Terms version for section 11 (drafts updated): the owner's word is needed to publish it.
 
 ## Questions for the client
 

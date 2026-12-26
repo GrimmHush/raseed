@@ -11,6 +11,28 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-229 — A subscriber chooses when a larger purchase starts; anything smaller waits for the next payment (M35)
+
+**Date:** 2026-12-26
+**Status:** Decided (owner). Amends D-227 (monthly to annual no longer starts today), D-203 and D-051 for card subscriptions. The KES and
+console paths are unchanged.
+
+**Context.** The owner asked that a plan change work like a cancellation: what was paid for runs to its end. For growing, waiting can also be wrong
+(a company needs the seat today), so the customer chooses.
+
+**Decision.**
+- **A larger plan, more seats, more projects:** now, for the price difference over the time left, or with the next payment, for nothing today.
+- **A smaller plan, fewer seats, fewer projects, and another billing period:** always with the next payment. No refund. A larger plan together with
+  another period can start now at today's period's price; the period follows.
+- **What waits is one record,** `provider_subscriptions.nextChanges` and `nextInterval`. Paddle's items are set to it without billing, so its next charge is right by
+  itself; the company's own limits change when that payment is **paid**. A failed renewal changes nothing.
+- **It can be added to and taken back** (`KEEP`) until then. Growing past a waiting smaller plan is refused (`NEXT_PAYMENT_LIMIT`), because
+  the plan would no longer fit on the day it starts.
+- Archiving a project frees its paid seats at once, as before. Cancelling is unchanged.
+
+**Consequences.** Terms section 11 (clauses 1 and 2) says a smaller plan takes effect at once. The new rule is better for the customer, and the drafts are
+updated, but publishing a new version is the owner's step. Audit action: `SUBSCRIPTION_NEXT_CHANGED`.
+
 ## D-228 — The walkthrough opens every screen a role needs (M35)
 
 **Date:** 2026-12-26

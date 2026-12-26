@@ -409,7 +409,8 @@ declined at the renewal.
 - **Subscribe**, monthly and (another company) yearly, once with an extra user and an extra project. Billing shows the
   plan, the next payment with tax, and the payment with its invoice. Unused trial days are added to the first period.
   **Done 2026-12-23**, monthly and yearly, without add-ons.
-- **Change.** Upgrade, downgrade, add and remove an extra user. Each confirmation shows an amount before it charges.
+- **Change (D-229).** A larger plan now, and one with the next payment; a smaller plan; fewer seats and projects; monthly to annual and back; undo. Each
+  confirmation shows what is paid today and at the next payment. Then let one renewal happen and check the plan, the limits and Paddle's items.
 - **The smallest charge (D-204).** Add one extra user in the last day and a half before a renewal: the confirmation says
   USD 0.70 before tax and why, and the user can be added at once. **Done 2026-12-23** on the live site in test mode: the subscription's next payment was
   moved to 24 hours ahead in Paddle (`next_billed_at`, `do_not_bill`), one extra user cost USD 0.70 plus 0.08 tax and was
