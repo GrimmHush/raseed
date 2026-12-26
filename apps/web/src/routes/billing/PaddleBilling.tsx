@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SubscriptionStatus, type BillingPlan } from '@raseed/shared';
+import { SubscriptionStatus } from '@raseed/shared';
 import { useApi } from '../../api/queries';
 import { useSubscription } from '../../auth/useSubscription';
 import { Alert } from '../../components/ui/Alert';
@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { RetryButton } from '../../components/ui/RetryButton';
 import { AddOnDialog, type AddOn } from './AddOnDialog';
 import { CancelDialog, CancelLink, ExportCard, offersCancel, scheduledCancel, useCancelDialog } from './CancelSubscription';
+import { ChangePlanCard } from './ChangePlanCard';
 import { ConfirmChangeDialog } from './ConfirmChangeDialog';
 import { DowngradeBlocked } from './DowngradeBlocked';
 import { FocusOnShow } from './FocusOnShow';
@@ -16,7 +17,6 @@ import { DoneNotice, PaidNotice, PaymentFailedNotice } from './PaddleNotices';
 import { HoldReason } from './HoldReason';
 import { PaymentsCard } from './PaymentsCard';
 import { PlanCard } from './PlanCard';
-import { PlanOptions } from './PlanOptions';
 import { SubscribeCard } from './SubscribeCard';
 import { UsageCard } from './UsageCard';
 import { useBillingAct } from './useBillingAct';
@@ -74,20 +74,6 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
   const goTo = (ask: () => Promise<{ url: string }>) =>
     void act(async () => { window.location.assign((await ask()).url); }, 'paddle');
   const updateCard = () => goTo(() => api.paddleCardPage());
-
-  const changeAction = (plan: BillingPlan) => {
-    if (plan.id === sub.planId) return null;
-    const name = t(`billing:plans.${plan.id}`);
-    return plan.monthlyPriceUsd > current.monthlyPriceUsd ? (
-      <Button writes loading={busy} disabled={!canBuy} aria-label={t('billing:change.upgradeLabel', { plan: name })} onClick={() => void preview(t('billing:quote.upgradeTitle', { plan: name }), { kind: 'PLAN', planId: plan.id })}>
-        {t('billing:actions.upgrade')}
-      </Button>
-    ) : (
-      <Button writes variant="ghost" loading={busy} disabled={!canBuy} aria-label={t('billing:change.downgradeLabel', { plan: name })} onClick={() => { clear(); askDowngrade(plan.id); }}>
-        {t('billing:actions.downgrade')}
-      </Button>
-    );
-  };
 
   const askAddOn = (wanted: AddOn | null) => {
     dismiss();
@@ -152,9 +138,20 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
         />
       )}
       {showsPlans && choosingPlan && (
-        <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={sub.planId} interval={sub.interval} action={changeAction}>
+        <ChangePlanCard
+          plans={plans}
+          current={current}
+          interval={sub.interval}
+          nextInterval={card?.nextInterval ?? null}
+          renewsAt={card?.nextBilledAt ?? null}
+          day={day}
+          canBuy={canBuy}
+          busy={busy}
+          onBuy={(title, change) => void preview(title, change)}
+          onDowngrade={(planId) => { clear(); askDowngrade(planId); }}
+        >
           {hold && <HoldReason hold={hold} periodEndsAt={sub.periodEndsAt} day={day} />}
-        </PlanOptions>
+        </ChangePlanCard>
       )}
 
       <UsageCard

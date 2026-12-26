@@ -12,10 +12,7 @@ export const PADDLE = 'paddle';
 export interface PaddleItem {
   productId: string;
   quantity: number;
-}
-
-/** One line of a payment, with how often it recurs (`month`, `year`), or null for a one-time charge. */
-export interface PaddlePaymentItem extends PaddleItem {
+  /** How often it recurs (`month`, `year`), or null for a one-time charge. */
   interval: string | null;
 }
 
@@ -39,7 +36,7 @@ export interface PaddlePaymentEvent extends PaddleEventBase {
   /** The reference our server put on the first transaction; Paddle copies it to the subscription and its renewals. */
   reference: string | null;
   invoiceNumber: string | null;
-  items: PaddlePaymentItem[];
+  items: PaddleItem[];
   /** `api` (our checkout), `subscription_recurring` (a renewal), `subscription_update`, `subscription_charge`, ... */
   origin: string;
   /** Our change this payment is the minimum charge of (D-204), or null. */
@@ -149,7 +146,7 @@ const subscriptionData = z.object({
   customer_id: id,
   custom_data: reference,
   status: z.enum(['active', 'canceled', 'past_due', 'paused', 'trialing']),
-  items: z.array(z.object({ quantity: z.number().int().positive(), price: z.object({ product_id: id }) })),
+  items: z.array(z.object({ quantity: z.number().int().positive(), price: z.object({ product_id: id, billing_cycle: z.object({ interval: z.string() }).nullish() }) })),
   next_billed_at: when.nullable(),
   scheduled_change: z.object({ action: z.string(), effective_at: when }).nullable(),
   canceled_at: when.nullable(),
@@ -227,7 +224,7 @@ export function parsePaddleEvent(json: unknown): PaddleEvent | null {
       customerId: d.customer_id,
       reference: d.custom_data,
       status: d.status,
-      items: d.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity })),
+      items: d.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity, interval: i.price.billing_cycle?.interval ?? null })),
       nextBilledAt: d.next_billed_at,
       cancelsAt: d.scheduled_change?.action === 'cancel' ? d.scheduled_change.effective_at : null,
       canceledAt: d.canceled_at,

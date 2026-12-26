@@ -1197,6 +1197,8 @@ model ProviderSubscription {
   canceledAt     DateTime? @db.Timestamptz(3)
   /// When the event this state came from happened; an older event never overwrites it.
   lastEventAt    DateTime  @db.Timestamptz(3)
+  /// M35 (D-227): the interval it renews on, when that is not the one the company is on now.
+  nextInterval   BillingInterval?
   /// M31 (D-203): a change asked of the provider and not yet applied here: { id, change, target }.
   pendingChange  Json?
   pendingAt      DateTime? @db.Timestamptz(3)

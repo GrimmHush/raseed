@@ -1,7 +1,7 @@
 import { comparePaddleSubscriptions, type OurPaddleSubscription } from './paddle-reconcile';
 import type { PaddleSubscriptionState } from '../billing/providers/paddle.client';
 
-const their = (over: Partial<PaddleSubscriptionState> = {}): PaddleSubscriptionState => ({ id: 'sub_1', status: 'active', nextBilledAt: null, cancelScheduled: false, items: [], ...over });
+const their = (over: Partial<PaddleSubscriptionState> = {}): PaddleSubscriptionState => ({ id: 'sub_1', status: 'active', nextBilledAt: null, cancelScheduled: false, items: [], credits: true, ...over });
 const our = (over: Partial<OurPaddleSubscription> = {}): OurPaddleSubscription => ({ subscriptionId: 'sub_1', status: 'active', settling: false, ...over });
 const compare = (o: { company?: { status: string | null; cancelScheduled: boolean }; ours?: OurPaddleSubscription[]; theirs?: PaddleSubscriptionState[]; same?: boolean }) =>
   comparePaddleSubscriptions(o.company ?? { status: 'ACTIVE', cancelScheduled: false }, o.ours ?? [our()], new Map((o.theirs ?? [their()]).map((s) => [s.id, s])), () => o.same ?? true).map((f) => f.kind);

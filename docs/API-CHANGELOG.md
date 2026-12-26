@@ -30,6 +30,15 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M35: monthly and annual billing (D-227, not released)
+
+`CLIENT_LEVEL` stays 2.
+
+- `POST /billing/paddle/change` and `/change/preview`: `PLAN` takes an optional `interval`. Left out, the billing period stays as it is.
+- The preview gains an optional `atRenewal`: nothing is charged today, and the change starts at `nextBilledAt`.
+- `GET /billing/summary`: `paddle.subscription` gains `nextInterval`, or null.
+- `BILLING_ACTION_UNAVAILABLE` gains the reason `INTERVAL_AT_RENEWAL`.
+
 ### M35: which urgent alerts are new (D-223, not released)
 
 `CLIENT_LEVEL` stays 2.

@@ -7,7 +7,7 @@ export async function paddleBilling(db: TenantDb) {
   const live = await db.providerSubscription.findFirst({
     where: { provider: PADDLE, status: { not: 'canceled' } },
     orderBy: { createdAt: 'desc' },
-    select: { subscriptionId: true, status: true, nextBilledAt: true, cancelsAt: true },
+    select: { subscriptionId: true, status: true, nextBilledAt: true, cancelsAt: true, nextInterval: true },
   });
   // The newest transaction has the card now on file; a changed card is a transaction of 0.
   const latest = live && (await db.providerTransactionRecord.findFirst({
@@ -23,7 +23,7 @@ export async function paddleBilling(db: TenantDb) {
     include: { adjustments: { orderBy: { createdAt: 'asc' }, select: { action: true, status: true, totalMinor: true } } },
   });
   return {
-    subscription: live && { status: live.status, nextBilledAt: live.nextBilledAt, cancelsAt: live.cancelsAt },
+    subscription: live && { status: live.status, nextBilledAt: live.nextBilledAt, cancelsAt: live.cancelsAt, nextInterval: live.nextInterval },
     card: latest?.cardType && latest.cardLast4 ? { type: latest.cardType, last4: latest.cardLast4 } : null,
     // A COMPLETED row holds every one of these (CHECK provider_transactions_completed_shape).
     payments: payments.map((p) => ({
@@ -53,7 +53,9 @@ export async function cardSubscriptionEnded(db: TenantDb, periodStartsAt: Date |
     where: { provider: PADDLE, status: 'COMPLETED', periodStartsAt, subscriptionId: { in: rows.map((s) => s.subscriptionId) } },
     select: { id: true },
   });
-  return paid !== null;
+  if (paid) return true;
+  // A year started by a switch from monthly begins when it was applied, not at its payment's own dates (D-227).
+  return (await db.auditLog.count({ where: { action: 'SUBSCRIPTION_PLAN_CHANGED', after: { path: ['periodStartsAt'], equals: periodStartsAt.toISOString() } } })) > 0;
 }
 
 /** `paddleBilling` for the platform console, with Paddle's subscription id and why a payment gave no access, and without the card. */

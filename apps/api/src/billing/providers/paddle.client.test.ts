@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
-import { BelowMinimumChargeError, PaddleClient } from './paddle.client';
+import { BelowMinimumChargeError, MINIMUM_CHARGE_MINOR, PaddleClient } from './paddle.client';
 
 jest.mock('../../config/env', () => ({ getEnv: () => ({ PAYMENT_PROVIDER: 'paddle', PADDLE_ENV: 'sandbox', PADDLE_API_KEY: 'pdl_sdbx_apikey_secret' }) }));
 
@@ -11,7 +11,7 @@ const SUB = {
   status: 'active',
   next_billed_at: '2027-04-05T00:00:00Z',
   scheduled_change: { action: 'cancel' },
-  items: [{ quantity: 1, price: { product_id: 'pro_b' } }],
+  items: [{ quantity: 1, price: { product_id: 'pro_b', billing_cycle: { interval: 'month' } } }],
 };
 
 describe('PaddleClient (M31, D-201)', () => {
@@ -60,7 +60,7 @@ describe('PaddleClient (M31, D-201)', () => {
     await expect(client.setItems('sub_1', [], true)).rejects.toBeInstanceOf(BelowMinimumChargeError);
     const fetch = answer(200, { data: SUB });
     fetch.mockClear();
-    await client.chargeMinimum('sub_1', 'pro_s', 'c1');
+    await client.chargeOnce('sub_1', { productId: 'pro_s', changeId: 'c1', amountMinor: MINIMUM_CHARGE_MINOR });
     const [url, init] = fetch.mock.calls[0]!;
     expect([url, init?.method]).toEqual(['https://sandbox-api.paddle.com/subscriptions/sub_1/charge', 'POST']);
     expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -70,10 +70,10 @@ describe('PaddleClient (M31, D-201)', () => {
     });
   });
 
-  it('a minimum charge is found by its change id only', async () => {
+  it('a one-off charge is found by its change id only', async () => {
     const charge = (custom_data: unknown) => ({ id: 'txn_1', items: [{ price: { custom_data } }] });
     const fetch = answer(200, { data: [charge(null), charge({ raseed_change: 'c1' })], meta: { pagination: { has_more: false } } });
-    expect([await client.minimumPaid('sub_1', 'c1'), await client.minimumPaid('sub_1', 'c2')]).toEqual([true, false]);
+    expect([await client.chargePaid('sub_1', 'c1'), await client.chargePaid('sub_1', 'c2')]).toEqual([true, false]);
     expect(String(fetch.mock.calls[0]![0])).toContain('subscription_id=sub_1&origin=subscription_charge&status=paid%2Ccompleted');
   });
 
@@ -83,7 +83,7 @@ describe('PaddleClient (M31, D-201)', () => {
     fetch.mockResolvedValueOnce(page('sub_1', true)).mockResolvedValueOnce(page('sub_2', false));
     const all = await client.liveSubscriptions();
     expect(all.map((s) => s.id)).toEqual(['sub_1', 'sub_2']);
-    expect(all[0]).toEqual({ id: 'sub_1', status: 'active', nextBilledAt: new Date(SUB.next_billed_at), cancelScheduled: true, items: [{ productId: 'pro_b', quantity: 1 }] });
+    expect(all[0]).toEqual({ id: 'sub_1', status: 'active', nextBilledAt: new Date(SUB.next_billed_at), cancelScheduled: true, items: [{ productId: 'pro_b', quantity: 1, interval: 'month' }], credits: true });
     expect(String(fetch.mock.calls[1]![0])).toContain('after=sub_1');
   });
 

@@ -19,6 +19,11 @@ Choose **Change plan** to move to another plan:
 
 - **Upgrade** moves you to a larger plan, for a prorated amount for the rest of the period. **Downgrade** is possible only when your active projects and seats fit the smaller plan; the screen lists what to archive or free first.
 
+Above the plans, choose **Monthly** or **Annual**:
+
+- **From monthly to annual**, with or without another plan: a year starts today, and you pay its price less the unused part of the month.
+- **From annual to monthly**: nothing is charged or refunded. Monthly billing starts when your paid year ends, and until then you can choose **Keep annual**.
+
 If these buttons are grey, the screen says why: a payment failed, the subscription is set to cancel, or you have already paid ahead without a card.
 
 During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, an upgrade, an extra seat or an extra project charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar. A smaller plan or fewer extras makes the next payment smaller.
