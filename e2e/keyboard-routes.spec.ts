@@ -371,6 +371,8 @@ test.describe('the platform console by keyboard', () => {
     test.setTimeout(8 * 60_000);
     const email = process.env.E2E_PLATFORM_KEYBOARD_ADMIN_EMAIL;
     if (!email) throw new Error('E2E_PLATFORM_KEYBOARD_ADMIN_EMAIL is set by e2e/global-setup.ts; run through playwright.config.ts');
+    // The console lists companies: one of its own, so it does not need another spec to have run on this database (D-232).
+    await seedScreens('en', 'kbdconsole');
     // As a11y.spec.ts: the helpers are Arabic, and the session is in memory, so the console is moved through by its links.
     await platformPasswordStep(page, email, PLATFORM_ADMIN_PASSWORD);
     await enrolThroughUi(page);

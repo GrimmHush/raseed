@@ -1231,6 +1231,8 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
     test.slow();
     const email = process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL;
     if (!email) throw new Error('E2E_PLATFORM_A11Y_ADMIN_EMAIL is set by e2e/global-setup.ts; run through playwright.config.ts');
+    // The console lists companies: one of its own, so it does not need another spec to have run on this database (D-232).
+    await seedScreens('en', 'a11yconsole');
     await page.setViewportSize(DESKTOP);
     // The helpers are Arabic (the suite's storage state); the session is in memory, so the console is moved through by
     // its links and the language by its own toggle, never by page.goto.
