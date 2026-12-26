@@ -69,6 +69,8 @@ live, strike its section in the next close-out.
      - Done for the 2026-12-25 releases (`release-2026-12-25` and `.2`: M32 to M34), on 2026-12-25: M34 added three columns and
        no table, so the fixture sets them (`edit_requests."decisionSeenAt"` on a decided request, `cardType` and `cardLast4` on
        the paid Paddle transaction) and its header names the 62 migrations.
+     - Done for the 2026-12-26 release (`release-2026-12-26`: M35), on 2026-12-26: M35 added one column and no table, so
+       company B has a cancelled Paddle subscription with `"nextInterval"` set, and its header names the 63 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time: any time between 19:00 and 07:00 Nairobi time (16:00 to 04:00 UTC; owner answer 2026-12-22,
