@@ -5,6 +5,7 @@ installed. New users are shown around. There is a dark mode. A subscriber can mo
 annual billing.
 
 - **Plan:** `docs/superpowers/plans/2026-12-25-m35-easier-to-find-and-start.md`. **Decisions:** D-223 to D-227.
+- **Released** as `release-2026-12-26` (PR #91 to #95).
 - **One migration**, expand-only: `provider_subscriptions.nextInterval`. API: see `docs/API-CHANGELOG.md`.
 
 ## Delivered
@@ -40,6 +41,10 @@ so it never pushes a form down in use.
 ## Owed to the owner: real devices
 
 The install card and the icon number on an Android phone and an iPhone; dark mode on a phone outdoors.
+
+## Owed before Paddle goes live
+
+One real monthly to annual switch, and one annual to monthly, in Paddle's test mode. Only price previews were run there.
 
 ## Questions for the client
 
