@@ -8,9 +8,8 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
-import { cellLabel } from '../ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_NUM,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_NUM, cellLabel,
 } from '../ui/table';
 import { TableWrap } from '../ui/TableWrap';
 
@@ -44,7 +43,7 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
           action={<Link to="/imports/guide" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('history.openGuide')}</Link>}
         />
       ) : (
-        <TableWrap label={t('history.title')} sticky>
+        <TableWrap label={t('history.title')} sticky className="-mx-4 sm:mx-0">
           {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
           <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
             <caption className="sr-only">{t('history.title')}</caption>
@@ -61,17 +60,17 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
             <tbody role="rowgroup" className={STACK_TBODY}>
               {items.map((job) => (
                 <tr key={job.id} role="row" className={STACK_TR}>
-                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.kind'), t)}>{t(`kinds.${job.kind}`)}</td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.kind'))}>{t(`kinds.${job.kind}`)}</td>
                   <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}><bdi>{job.projectId ? (projectNames.get(job.projectId) ?? '—') : '—'}</bdi></td>
-                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.file'), t)}><bdi>{job.fileName}</bdi></td>
-                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.status'), t)}><Badge tone={STATUS_TONE[job.status]}>{t(`status.${job.status}`)}</Badge></td>
+                  <td role="cell" className={`${STACK_TD} order-first sm:order-none ${STACK_FULL} break-words font-semibold sm:font-normal`}><bdi>{job.fileName}</bdi></td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.status'))}><Badge tone={STATUS_TONE[job.status]}>{t(`status.${job.status}`)}</Badge></td>
                   <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{formatInt(job.rowCount, locale)}</td>
-                  <td role="cell" className={`${STACK_TD} tabular-nums ${STACK_LABEL}`} {...cellLabel(t('history.date'), t)}>
+                  <td role="cell" className={`${STACK_TD} tabular-nums ${STACK_LABEL}`} {...cellLabel(t('history.date'))}>
                     <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{dayInZone(job.createdAt, timeZone)}</bdi>
                   </td>
                   <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}><bdi>{userNames.get(job.createdById) ?? '—'}</bdi></td>
-                  <td role="cell" className={`${STACK_TD} ${STACK_FULL}`}>
-                    <Button variant="ghost" className="min-h-11" onClick={() => onOpen(job.id)}>{t('history.open')}</Button>
+                  <td role="cell" className={`${STACK_TD} self-end`}>
+                    <Button variant="secondary" size="sm" className="min-h-11" onClick={() => onOpen(job.id)}>{t('history.open')}</Button>
                   </td>
                 </tr>
               ))}

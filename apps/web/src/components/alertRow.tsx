@@ -32,12 +32,19 @@ export function targetOf(a: AlertRow): string | null {
 }
 
 /** What an alert says in the reader's language: its link's words, and its figures as given. */
-export function useAlertWords(): { labelOf: (a: AlertRow) => string; factsOf: (a: AlertRow) => ReactNode[] } {
+export function useAlertWords(): { labelOf: (a: AlertRow) => string; labelNode: (a: AlertRow) => ReactNode; factsOf: (a: AlertRow) => ReactNode[] } {
   const { t, i18n } = useTranslation(['alerts', 'common']);
   const locale = i18n.language as LocaleValue;
   const labelOf = (a: AlertRow): string => {
     const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
     return a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t(OPEN_LABEL[a.type] ?? 'alerts:open');
+  };
+  /** The label on screen. Code and name are isolated apart: in one run a Latin code turned an Arabic name round it. */
+  const labelNode = (a: AlertRow): ReactNode => {
+    const label = labelOf(a);
+    if (!a.itemCode || label === a.itemCode) return <bdi>{label}</bdi>;
+    // One element, so that the space survives a flex parent.
+    return <span><bdi>{a.itemCode}</bdi> <bdi>{label.slice(a.itemCode.length + 1)}</bdi></span>;
   };
   const factsOf = (a: AlertRow): ReactNode[] => {
     const out: ReactNode[] = [];
@@ -55,5 +62,5 @@ export function useAlertWords(): { labelOf: (a: AlertRow) => string; factsOf: (a
     if (a.value !== undefined) out.push(t('alerts:facts.value', { value: formatMoney(a.value, locale) }));
     return out;
   };
-  return { labelOf, factsOf };
+  return { labelOf, labelNode, factsOf };
 }

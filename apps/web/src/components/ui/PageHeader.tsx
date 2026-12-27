@@ -28,3 +28,6 @@ export function PageHeader({ title, subtitle, actions, aside, docTitle }: {
     </header>
   );
 }
+
+/** The link above a screen's title that goes back to its list: close to the title it belongs to, not a section of its own. */
+export const BACK_LINK = '-mb-5 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline';

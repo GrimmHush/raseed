@@ -48,7 +48,7 @@
     "companies": "Companies",
     "signOut": "Sign out",
     "back": "Back to companies",
-    "audit": "Sign-ins and actions",
+    "audit": "Activity",
     "metrics": "Metrics"
   },
   "status": {
@@ -57,14 +57,25 @@
     "GRACE": "Grace period",
     "READ_ONLY": "Read-only",
     "CANCELLED": "Cancelled",
-    "none": "No subscription"
+  "none": "No subscription"
   },
-  "interval": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
-  "method": { "BANK_TRANSFER": "Bank transfer", "OTHER": "Other", "MPESA": "M-Pesa", "CARD": "Card" },
-  "invoiceStatus": { "OPEN": "Open", "PAID": "Paid", "VOID": "Void" },
+  "interval": {
+    "MONTHLY": "monthly",
+    "ANNUAL": "yearly"
+  },
+  "method": {
+    "BANK_TRANSFER": "Bank transfer",
+    "OTHER": "Other",
+    "MPESA": "M-Pesa",
+    "CARD": "Card"
+  },
+  "invoiceStatus": {
+    "OPEN": "Open",
+    "PAID": "Paid",
+    "VOID": "Void"
+  },
   "kes": "KES {{amount}}",
   "none": "None",
-  "loading": "Loading…",
   "companies": {
     "title": "Companies",
     "empty": "There are no companies yet.",
@@ -74,45 +85,43 @@
       "status": "Status",
       "plan": "Plan",
       "endsAt": "Ends",
-      "daysLeft": "Days left",
-      "open": "Open invoices",
-      "export": "Export"
+      "open": "Open invoices"
     },
     "daysLeft_one": "{{count}} day",
     "daysLeft_other": "{{count}} days",
     "cancelsOn": "Cancels on {{date}}",
-    "view": "Open"
-  },
-  "export": {
-    "none": "Not requested",
-    "requested": "Requested",
-    "used": "Used"
+    "search": "Find a company",
+    "show": "Show",
+    "noMatch": "No company matches.",
+    "wantsExport": "Wants its data",
+    "filter": {
+      "all": "All companies",
+      "attention": "Need attention",
+      "trial": "On trial",
+      "active": "Active",
+      "overdue": "Payment overdue",
+      "ended": "Ended"
+    },
+    "partial_one": "Looking through the {{n}} company loaded so far.",
+    "partial_other": "Looking through the {{n}} companies loaded so far."
   },
   "events": {
     "title": "Unmatched payment events",
-    "hint": "Webhook events whose reference matched no payment attempt, so no company. Newest first.",
-    "empty": "No unmatched events.",
-    "col": { "received": "Received", "provider": "Provider", "eventId": "Event", "reference": "Reference", "outcome": "Outcome" }
+    "hint": "Webhook events whose reference matched no payment attempt, so no company. Newest first."
   },
   "detail": {
-    "loadFailed": "The company could not be loaded.",
-    "summary": "Subscription",
     "created": "Created",
     "periodEnds": "Period ends",
     "trialEnds": "Trial ends",
     "graceEnds": "Grace ends",
     "cancelledAt": "Cancelled",
     "cancelsOn": "Cancels on",
-    "counts": "Usage",
-    "projects": "Projects: {{active}} active of {{total}}",
-    "users": "Users: {{active}} active of {{total}}",
-    "seats": "Seat capacity: {{count}}",
+    "projects": "Projects in use",
+    "users": "Active users",
+    "seats": "Seats",
     "invoices": "Invoices",
-    "noInvoices": "No invoices.",
     "payments": "Payments",
-    "noPayments": "No payments.",
     "events": "Payment events",
-    "noEvents": "No payment events.",
     "col": {
       "number": "Number",
       "kind": "Kind",
@@ -122,11 +131,31 @@
       "method": "Method",
       "reference": "Reference",
       "applied": "Applied",
-      "refunded": "Refunded",
-      "note": "Note"
+      "refunded": "Refunded"
     },
     "applied": "Applied",
-    "paddle": {"title":"Card payments (Paddle)","hint":"Refunds are made in Paddle’s dashboard and appear here. A refund does not end access: cancel the subscription too if it should.","none":"No active card subscription.","origin":"Origin","next":"next payment {{day}}","cancels":"cancels {{day}}","status":{"active":"Active","past_due":"Payment overdue","paused":"Paused","trialing":"Trial"}},
+    "paddle": {
+      "title": "Card payments (Paddle)",
+      "hint": "Refunds are made in Paddle’s dashboard and appear here. A refund does not end access: cancel the subscription too if it should.",
+      "none": "No active card subscription.",
+      "origin": "Origin",
+      "next": "next payment {{day}}",
+      "cancels": "cancels {{day}}",
+      "status": {
+        "active": "Active",
+        "past_due": "Payment overdue",
+        "paused": "Paused",
+        "trialing": "Trial"
+      },
+      "origins": {
+        "api": "First payment",
+        "web": "Checkout",
+        "subscription_recurring": "Renewal",
+        "subscription_update": "Plan change",
+        "subscription_charge": "One-time charge",
+        "subscription_payment_method_change": "Card change"
+      }
+    },
     "unapplied": "Not applied: {{reason}}",
     "resolvedOn": "Resolved {{day}}",
     "resolve": {
@@ -140,7 +169,6 @@
     "record": {
       "title": "Record a payment",
       "hint": "A bank transfer or other payment received outside the card and M-Pesa flows.",
-      "noOpen": "There is no open invoice to pay.",
       "invoice": "Invoice",
       "amount": "Amount (KES)",
       "method": "Method",
@@ -166,7 +194,6 @@
       "requestedAt": "Requested {{day}}",
       "fulfil": "Download export",
       "used": "The one export has been provided.",
-      "notRequested": "The company has not requested its export.",
       "reset": "Allow another export",
       "resetTitle": "Allow another export?",
       "resetBody": "This lets the company be given its one export again. Do it only when the first file was lost.",
@@ -176,16 +203,19 @@
     "country": {
       "title": "Country",
       "hint": "M-Pesa is offered unless a country is set and it is not KE. Leave it unset when you do not know.",
-      "current": "Current: {{country}}",
-      "unset": "Current: not set (M-Pesa offered)",
+      "unset": "Not set",
       "label": "Two-letter country code, for example KE",
       "save": "Save country",
       "clear": "Clear country",
-      "saved": "Country saved."
-    }
+      "saved": "Country saved.",
+      "change": "Change",
+      "changeLabel": "Change the country"
+    },
+    "activeOf": "{{active}} of {{total}}",
+    "noMoney": "Nothing billed yet."
   },
   "audit": {
-    "title": "Sign-ins and actions",
+    "title": "Activity",
     "hint": "Every platform sign-in, failed sign-in and console action, newest first. Times are in this browser's time zone.",
     "empty": "Nothing recorded yet.",
     "more": "Load more",
@@ -253,11 +283,7 @@
       "expansionMrrKes": "Expansion",
       "contractionMrrKes": "Contraction",
       "churnedMrrKes": "Lost revenue",
-      "cancellations": "Cancellations",
-      "reason": "Reason",
-      "companyWeeks": "Companies",
-      "source": "Source",
-      "signupCount": "Signups"
+      "cancellations": "Cancellations"
     },
     "source": {
       "SEARCH": "Search engine",
@@ -275,6 +301,18 @@
       "SWITCHED_TOOL": "Switched to another tool",
       "OTHER": "Other",
       "NONE": "No reason given"
-    }
-  }
+    },
+    "group": {
+      "growth": "Growth",
+      "use": "Use",
+      "money": "Money"
+    },
+    "groupLabel": "Figures shown"
+  },
+  "plan": {
+    "BASIC": "Basic",
+    "PROFESSIONAL": "Professional",
+    "ENTERPRISE": "Enterprise"
+  },
+  "planEvery": "{{plan}}, {{interval}}"
 }

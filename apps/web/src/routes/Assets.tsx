@@ -17,9 +17,8 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Money } from '../components/ui/Figures';
 import { PageHeader } from '../components/ui/PageHeader';
-import { cellLabel } from '../components/ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_NUM,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TH, TH_NUM, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
@@ -137,18 +136,18 @@ export function Assets() {
                 </thead>
                 <tbody role="rowgroup" className={STACK_TBODY}>
                   {assets.map((a) => (
-                    <tr role="row" key={a.id} data-testid="asset-row" className={STACK_TR}>
+                    <tr role="row" key={a.id} data-testid="asset-row" className={STACK_TR_THREE}>
                       <th role="rowheader" scope="row" className={`${STACK_TD} ${STACK_FULL} text-start font-medium`}>
                         <Link className="text-brand-700 underline" to={`/assets/${a.id}`}><bdi>{a.name}</bdi></Link>
                         {!a.active && <> <InactiveBadge /></>}
                       </th>
                       <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:total'), t)}>{formatInt(a.totalQty, locale)}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:assigned'), t)}>{formatInt(a.outstandingQty, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:total'))}>{formatInt(a.totalQty, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:assigned'))}>{formatInt(a.outstandingQty, locale)}</td>
                       {/* The card shows lost only when it has no available figure to show instead. */}
-                      <td role="cell" className={fullFigures ? `${STACK_TD_NUM} ${STACK_HIDE}` : `${STACK_TD_NUM} ${STACK_LABEL}`} {...(fullFigures ? {} : cellLabel(t('assets:lost'), t))}>{formatInt(a.lostQty, locale)}</td>
+                      <td role="cell" className={fullFigures ? `${STACK_TD_NUM} ${STACK_HIDE}` : `${STACK_TD_NUM} ${STACK_LABEL}`} {...(fullFigures ? {} : cellLabel(t('assets:lost')))}>{formatInt(a.lostQty, locale)}</td>
                       {fullFigures && (
-                        <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:available'), t)}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>
+                        <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:available'))}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>
                       )}
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}><Money value={a.unitPrice} /></td>
                       {fullFigures && <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}><Money value={a.value} empty="" /></td>}
@@ -161,7 +160,7 @@ export function Assets() {
         )}
         {moreError && <Alert>{moreError}</Alert>}
         {assets && cursor && (
-          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('assets:loadMore')}</Button>
+          <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('assets:loadMore')}</Button>
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
       </Page>

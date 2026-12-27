@@ -66,7 +66,7 @@ describe('platform audit view (M10 Task 5)', () => {
     });
     renderAt('/platform/audit');
 
-    expect(await screen.findByRole('heading', { name: 'Sign-ins and actions' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument();
     const table = await screen.findByRole('table');
     let rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
@@ -96,7 +96,7 @@ describe('platform audit view (M10 Task 5)', () => {
       '/platform/audit': reply(200, { items: [], nextCursor: null }),
     });
     renderAt('/platform');
-    await userEvent.click(await screen.findByRole('link', { name: 'Sign-ins and actions' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Activity' }));
     expect(await screen.findByText('Nothing recorded yet.')).toBeInTheDocument();
   });
 

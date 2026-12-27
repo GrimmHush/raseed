@@ -9,16 +9,17 @@ import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { useFormErrors } from '../components/ui/formValidation';
-import { PageHeader } from '../components/ui/PageHeader';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
 import { useToast } from '../components/ui/LiveAnnouncer';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const KINDS = [ProjectListKind.BLOCK, ProjectListKind.FLOOR, ProjectListKind.ELEMENT] as const;
 
@@ -72,6 +73,7 @@ export function ProjectLists() {
           </div>
         )}
 
+        {lists === null && loadError === null && <LoadingStatus rows={3} />}
         {lists && KINDS.map((kind) => (
           <KindSection key={kind} projectId={projectId} kind={kind} lists={lists} onChanged={load} />
         ))}

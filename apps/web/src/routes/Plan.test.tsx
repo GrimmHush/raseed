@@ -450,9 +450,9 @@ describe('Plan', () => {
       open('ACCOUNTANT', { [VS]: reply(200, { rows: [row({ block: 'Block A' })] }) });
       const cells = within(await screen.findByTestId('plan-row')).getAllByRole('cell');
       // cells: block, element, planned, issued, returned, actual, remaining, % used.
-      expect(cells[2]).toHaveAttribute('data-label', 'Planned:');
-      expect(cells[5]).toHaveAttribute('data-label', 'Actual:');
-      expect(cells[6]).toHaveAttribute('data-label', 'Remaining:');
+      expect(cells[2]).toHaveAttribute('data-label', 'Planned');
+      expect(cells[5]).toHaveAttribute('data-label', 'Actual');
+      expect(cells[6]).toHaveAttribute('data-label', 'Remaining');
       expect(cells[0]).not.toHaveAttribute('data-label');
       // The card shows the block under the name; the cell keeps its own text for the table.
       expect(within(screen.getByRole('rowheader')).getByText('Block A')).toBeInTheDocument();

@@ -26,7 +26,7 @@ export function RetryButton({ onRetry, className }: { onRetry: () => Promise<unk
   };
   return (
     <Button
-      variant="ghost"
+      variant="secondary"
       className={`aria-busy:opacity-50 ${className ?? ''}`}
       aria-busy={busy || undefined}
       aria-disabled={busy || undefined}

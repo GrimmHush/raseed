@@ -32,14 +32,14 @@ export function formatQty(value: Decimal.Value, locale: LocaleValue): string {
 }
 
 /**
- * A quantity with its unit, as one string: the figure from `formatQty`, a narrow no-break space
- * (U+202F, so the two never wrap apart) and the unit inside FSI ... PDI (U+2068 / U+2069). The unit
+ * A quantity with its unit, as one string: the figure from `formatQty`, a no-break space
+ * (U+00A0, so the two never wrap apart) and the unit inside FSI ... PDI (U+2068 / U+2069). The unit
  * is user text of either direction, so it is isolated: a Latin "m3" cannot reorder an Arabic
  * sentence, and an Arabic unit cannot pull the figure to its other side in English. A translation
  * that names a quantity takes this as ONE placeholder, so word order and isolation live here only.
  */
 export function formatQtyUnit(qty: Decimal.Value, unit: string, locale: LocaleValue = 'en'): string {
-  return `${formatQty(qty, locale)}\u202F\u2068${unit}\u2069`;
+  return `${formatQty(qty, locale)}\u00A0\u2068${unit}\u2069`;
 }
 
 /**

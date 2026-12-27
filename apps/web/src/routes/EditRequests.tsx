@@ -12,17 +12,18 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { PageHeader } from '../components/ui/PageHeader';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const DASH = '—';
 
@@ -332,7 +333,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (
-        <Button variant="ghost" writes className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
+        <Button variant="secondary" writes className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
           {t('movements:editRequests.cancel')}
         </Button>
       )}
@@ -424,6 +425,7 @@ export function EditRequests() {
             <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
+        {items === null && error === null && <LoadingStatus rows={3} />}
         {items && items.length === 0 && (
           <Card>
             {isManager ? (
@@ -459,7 +461,7 @@ export function EditRequests() {
             )}
           </ul>
         )}
-        {cursor && <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
+        {cursor && <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
       </Page>
     </AppShell>
   );

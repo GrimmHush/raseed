@@ -51,6 +51,7 @@
     "storekeeperCanEnterPrices": "أمين المخزن يُدخل الأسعار"
   },
   "users": {
+    "actionsFor": "إجراءات {{name}}",
     "viewOnly": "للعرض فقط. الإدارة وحدها تضيف المستخدمين وتعدّلهم وتعطّلهم.",
     "lastSignIn": {
       "label": "آخر تسجيل دخول:",

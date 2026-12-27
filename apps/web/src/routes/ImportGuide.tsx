@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { formatInt, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATES, ImportKind, Role, type ImportKindValue, type LocaleValue } from '@raseed/shared';
@@ -5,7 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { AppShell } from '../components/shell/AppShell';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TH } from '../components/ui/table';
+import { STACK_FULL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD, STACK_TR, TABLE, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 import { buttonLinkClass } from '../components/ui/Button';
@@ -79,27 +81,27 @@ export function ImportGuide() {
             const template = IMPORT_TEMPLATES[kind];
             return (
               <div key={kind} className="space-y-2">
-                <TableWrap label={t(`imports:kinds.${kind}`)}>
-                  <table className={TABLE}>
-                    <caption className="pb-2 text-start text-lg font-semibold text-ink">{t(`imports:kinds.${kind}`)}</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col" className={TH}>{t('columns.column')}</th>
-                        <th scope="col" className={TH}>{t('columns.status')}</th>
-                        <th scope="col" className={TH}>{t('columns.help')}</th>
+                <TableWrap label={t(`imports:kinds.${kind}`)} className="-mx-4 sm:mx-0">
+                  <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
+                    <caption className="block px-4 pb-2 text-start text-lg font-semibold text-ink sm:table-caption sm:px-0">{t(`imports:kinds.${kind}`)}</caption>
+                    <thead role="rowgroup" className={STACK_THEAD}>
+                      <tr role="row">
+                        <th role="columnheader" scope="col" className={TH}>{t('columns.column')}</th>
+                        <th role="columnheader" scope="col" className={TH}>{t('columns.status')}</th>
+                        <th role="columnheader" scope="col" className={TH}>{t('columns.help')}</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup" className={STACK_TBODY}>
                       {template.columns.map((c) => (
-                        <tr key={c.key}>
-                          <td className={`${TD} align-top font-semibold`}>
+                        <tr role="row" key={c.key} className={STACK_TR}>
+                          <td role="cell" className={`${STACK_TD} align-top font-semibold`}>
                             <span>{ar ? c.labelAr : c.labelEn}</span>
                             {c.required && <span aria-hidden="true" className="text-danger-700"> *</span>}
                           </td>
-                          <td className={`${TD} align-top ${c.required ? 'font-semibold text-danger-700' : 'text-ink-muted'}`}>
+                          <td role="cell" className={`${STACK_TD} text-end align-top sm:text-start ${c.required ? 'font-semibold text-danger-700' : 'text-ink-muted'}`}>
                             {c.required ? t('columns.required') : t('columns.optional')}
                           </td>
-                          <td className={`${TD} align-top text-ink-muted`}>{ar ? c.helpAr : c.helpEn}</td>
+                          <td role="cell" className={`${STACK_TD} -mt-2 align-top text-ink-muted ${STACK_FULL}`}>{ar ? c.helpAr : c.helpEn}</td>
                         </tr>
                       ))}
                     </tbody>

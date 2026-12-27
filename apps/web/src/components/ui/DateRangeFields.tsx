@@ -98,14 +98,15 @@ export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLab
         {(compact || preset === 'custom') && <option value="custom">{t('range.custom')}</option>}
       </SelectField>
       {(!compact || preset === 'custom') && (
-        <>
+        // Side by side on a phone; from `sm` up each takes its own column of the filter grid.
+        <div className="grid grid-cols-2 gap-3 sm:contents">
           <Field id={`${idPrefix}-from`} label={fromLabel}>
-            <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => onChange({ from: event.target.value, to })} />
+            <Input ltr type="date" className="min-h-11 min-w-0" value={from} max={to || undefined} onChange={(event) => onChange({ from: event.target.value, to })} />
           </Field>
           <Field id={`${idPrefix}-to`} label={toLabel}>
-            <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => onChange({ from, to: event.target.value })} />
+            <Input ltr type="date" className="min-h-11 min-w-0" value={to} min={from || undefined} onChange={(event) => onChange({ from, to: event.target.value })} />
           </Field>
-        </>
+        </div>
       )}
     </>
   );

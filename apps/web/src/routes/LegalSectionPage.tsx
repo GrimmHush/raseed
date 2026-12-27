@@ -10,6 +10,7 @@ import { legalSection, type LegalSectionName } from '../components/legalSection'
 import { Markdown } from '../components/Markdown';
 import { Button } from '../components/ui/Button';
 import { usePageTitle } from '../components/usePageTitle';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 type Shown = { state: 'loading' } | { state: 'none' } | { state: 'error' } | { state: 'ok'; terms: TermsVersion };
 
@@ -45,7 +46,7 @@ function LegalSectionPage({ section }: { section: LegalSectionName }) {
   return (
     <LegalShell>
       <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal">{title}</h1>
-      {shown.state === 'loading' && <p role="status" className="mt-4 text-ink-muted">{t('common:state.loading')}</p>}
+      {shown.state === 'loading' && <LoadingStatus shape="article" />}
       {shown.state === 'none' && <p className="mt-4">{t('legal:terms.none')}</p>}
       {shown.state === 'error' && (
         <div className="mt-4 space-y-3">

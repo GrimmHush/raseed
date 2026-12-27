@@ -69,13 +69,13 @@ describe('ImportHistory', () => {
     expect(within(empty).getByRole('link', { name: 'Open import guide' })).toHaveAttribute('href', '/imports/guide');
   });
 
-  it('each history row labels its kind, file, status and date for the card view, and leaves project, rows and who to wider screens', () => {
+  it('each history row labels its kind, status and date for the card view, and leaves project, rows and who to wider screens', () => {
     render(<MemoryRouter><ImportHistory items={[item({})]} projectNames={new Map()} userNames={new Map([[U1, 'Amina']])} onOpen={vi.fn()} /></MemoryRouter>);
     const cells = within(screen.getAllByRole('row')[1]!).getAllByRole('cell');
-    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Kind:', null, 'File:', 'Status:', null, 'Date:', null, null]);
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Kind', null, null, 'Status', null, 'Date', null, null]);
     for (const i of [1, 4, 6]) expect(cells[i]!.className).toContain('hidden');
-    // Every cell keeps its bare text; the Open button takes its own line.
+    // Every cell keeps its bare text; the file's name is the card's first line.
     expect(cells[2]).toHaveTextContent(/^items\.xlsx$/);
-    expect(cells[7]!.className).toContain('basis-full');
+    expect(cells[2]!.className).toContain('order-first');
   });
 });

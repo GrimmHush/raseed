@@ -49,6 +49,8 @@ export default {
         sheet: { from: { transform: 'translateY(100%)' } },
         pop: { from: { transform: 'scale(0.4)' }, '60%': { transform: 'scale(1.12)' } },
         draw: { from: { strokeDashoffset: '1' } },
+        // For a placeholder, which holds no words: ruling 4 is about text.
+        appear: { from: { opacity: '0' } },
       },
       animation: {
         rise: 'rise 200ms cubic-bezier(.2,.8,.2,1)',
@@ -57,6 +59,7 @@ export default {
         sheet: 'sheet 240ms cubic-bezier(.2,.8,.2,1)',
         pop: 'pop 220ms ease-out',
         draw: 'draw 320ms 80ms ease-out backwards',
+        appear: 'appear 150ms 180ms ease-out backwards',
       },
     },
   },

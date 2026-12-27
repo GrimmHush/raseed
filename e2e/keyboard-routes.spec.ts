@@ -188,7 +188,7 @@ async function focusMain(page: Page): Promise<void> {
 /** Buttons that say they expand something: Enter opens it, Enter again closes it. */
 async function expanders(page: Page, where: string): Promise<string[]> {
   const problems: string[] = [];
-  const closed = page.locator('main button[aria-expanded="false"]');
+  const closed = page.locator('main button[aria-expanded="false"]:visible');
   const count = Math.min(await closed.count(), MAX_EXPANDERS);
   const handles = await Promise.all(Array.from({ length: count }, (_, i) => closed.nth(i).elementHandle()));
   for (const button of handles) {

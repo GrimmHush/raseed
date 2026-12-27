@@ -14,10 +14,10 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
-import { PageHeader } from '../components/ui/PageHeader';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { DateRangeFields, periodChipText } from '../components/ui/DateRangeFields';
 import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { HelpTip } from '../components/ui/HelpTip';
@@ -99,7 +99,7 @@ export function ItemCard() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
+            <Button variant="secondary" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
         {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
@@ -316,8 +316,8 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               <span className="ms-2 text-xl font-normal tracking-normal"><bdi>{item.unit}</bdi></span>
             </p>
           </div>
-          {/* Two figures a row, one on a 320px phone: a label and its help button need 7.5rem side by side. */}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] sm:grid-cols-2 content-center gap-x-6 gap-y-5 p-5 sm:p-7">
+          {/* One figure a row on a phone: a value in the millions with its currency is wider than half of it. */}
+          <div className="grid content-center sm:grid-cols-2 gap-x-6 gap-y-5 p-5 sm:p-7">
             <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
             <Figure
               label={t('card.avgCost')}
@@ -427,7 +427,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
           )}
 
           {data.nextCursor && (
-            <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('card.loadMore')}</Button>
+            <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('card.loadMore')}</Button>
           )}
         </>
       )}

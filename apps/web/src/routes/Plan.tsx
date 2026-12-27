@@ -24,11 +24,10 @@ import { Field } from '../components/ui/Field';
 import { useFormErrors } from '../components/ui/formValidation';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { cellLabel } from '../components/ui/cellLabel';
 import { nextSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_DENSE, TH,
+  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TABLE_DENSE, TH, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
@@ -109,17 +108,17 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className={ACTIONS_START}>
       {error && <Alert>{error}</Alert>}
-      <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
+      <Button variant="ghost" writes size="sm" className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
       {confirming ? (
         <>
-          <p className="basis-full text-sm text-ink-muted">{t('deleteQuestion', { qty: formatQtyUnit(row.planned, row.item.unit, locale) })}</p>
+          <p className="basis-full ps-3.5 text-sm text-ink-muted sm:ps-0">{t('deleteQuestion', { qty: formatQtyUnit(row.planned, row.item.unit, locale) })}</p>
           <Button writes className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId), tc('toast.removed'))}>{t('confirmDelete')}</Button>
           <Button variant="ghost" disabled={busy} className="min-h-11" onClick={() => setConfirming(false)}>{t('cancel')}</Button>
         </>
       ) : (
-        <Button variant="ghost" writes className="min-h-11" onClick={() => setConfirming(true)}>{t('delete')}</Button>
+        <Button variant="ghost" writes size="sm" className="min-h-11" onClick={() => setConfirming(true)}>{t('delete')}</Button>
       )}
     </div>
   );
@@ -409,7 +408,7 @@ export function Plan() {
                       key={row.planLineId}
                       data-testid="plan-row"
                       data-overrun={row.overrun ? 'true' : 'false'}
-                      className={`${STACK_TR}${row.overrun ? ' bg-danger-50 font-semibold text-danger-700' : ''}`}
+                      className={`${STACK_TR_THREE}${row.overrun ? ' bg-danger-50 font-semibold text-danger-700' : ''}`}
                     >
                       <th role="rowheader" scope="row" className={`${STACK_TD} ${STACK_FULL} text-start align-top font-medium`}>
                         <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>
@@ -425,11 +424,11 @@ export function Plan() {
                       </th>
                       <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
                       <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:planned'), t)}><Quantity value={row.planned} unit={row.item.unit} /></td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:planned'))}><Quantity value={row.planned} unit={row.item.unit} /></td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.issued, locale)}</td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.returned, locale)}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:actual'), t)}>{formatQty(row.actual, locale)}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:remaining'), t)}>{formatQty(row.remaining, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:actual'))}>{formatQty(row.actual, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:remaining'))}>{formatQty(row.remaining, locale)}</td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatPercent(row.pctUsed, locale)}</td>
                       {canEdit && <td role="cell" className={`${STACK_TD} ${STACK_FULL} align-top`}><LineActions row={row} onChanged={load} /></td>}
                     </tr>

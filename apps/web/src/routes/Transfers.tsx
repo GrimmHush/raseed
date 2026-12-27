@@ -229,7 +229,7 @@ export function Transfers() {
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-card bg-card shadow-card">
             {rows.map((row) => (
               <li key={row.id}>
-                <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-4 transition duration-150 hover:bg-surface sm:px-6">
+                <Link to={`/transfers/${row.id}`} className="flex min-h-11 items-center justify-between gap-3 px-4 py-4 transition duration-150 hover:bg-surface sm:px-6">
                   <span className="min-w-0 space-y-0.5">
                     <span className="block font-semibold text-ink">
                       {t('transfers:list.route', { from: isolate(row.from.name), to: isolate(row.to.name) })}
@@ -238,7 +238,7 @@ export function Transfers() {
                       <bdi>{dayInZone(row.occurredAt, timeZone)}</bdi> · {t('transfers:list.lines', { count: row.lineCount })}
                     </span>
                   </span>
-                  <TransferStatusBadge status={row.status} discrepancyValue={row.hasDiscrepancy ? row.discrepancyValue : undefined} />
+                  <span className="shrink-0"><TransferStatusBadge status={row.status} discrepancyValue={row.hasDiscrepancy ? row.discrepancyValue : undefined} /></span>
                 </Link>
               </li>
             ))}
@@ -246,7 +246,7 @@ export function Transfers() {
         )}
         {cursor && (
           <Button
-            variant="ghost"
+            variant="secondary"
             className="min-h-11"
             loading={more}
             onClick={() => { setMore(true); void load(cursor).finally(() => setMore(false)); }}

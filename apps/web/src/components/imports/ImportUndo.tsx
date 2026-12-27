@@ -139,7 +139,7 @@ export function ImportUndo({ job, onUndone }: { job: ImportJobDto; onUndone: (ne
 
   return (
     <>
-      <Button variant="ghost" writes className="min-h-11" onClick={() => setOpen(true)}>
+      <Button variant="secondary" writes className="min-h-11" onClick={() => setOpen(true)}>
         {t('undo.button')}
       </Button>
       {open && (

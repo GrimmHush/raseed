@@ -18,8 +18,7 @@
     "dismiss": "Dismiss"
   },
   "page": {
-    "title": "Billing",
-    "loading": "Loading billing…"
+    "title": "Billing"
   },
   "status": {
     "TRIALING": "Trial",

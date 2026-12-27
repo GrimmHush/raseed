@@ -89,7 +89,8 @@ export function Dialog({ open, onClose, title, children, footer, describedBy }: 
           if (dialog && dialog.isConnected && openRef.current && !dialog.open) dialog.showModal();
         });
       }}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] animate-rise rounded-card bg-card p-0 text-start text-ink shadow-raised backdrop:bg-slate-900/40"
+      // !m-auto: a dialog rendered inside a spaced column (space-y-*) would take the column's margin and sit at the top.
+      className="!m-auto w-[min(28rem,calc(100%-2rem))] animate-rise rounded-card bg-card p-0 text-start text-ink shadow-raised backdrop:bg-slate-900/40"
     >
       <div className="space-y-5 p-6 sm:p-7">
         <h2 id={titleId} className="text-xl font-semibold tracking-tight text-ink rtl:tracking-normal">{title}</h2>

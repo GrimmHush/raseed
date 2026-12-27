@@ -866,7 +866,7 @@ for (const lang of ['en', 'ar'] as const) {
         expect(await computed(assetsHead, 'position'), 'the Assets header at 640 px').toBe('sticky');
         expect(await computed(row, 'display'), 'an asset row at 640 px').toBe('table-row');
         await page.setViewportSize({ width: 360, height: 740 });
-        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('flex');
+        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('grid');
         expect(await computed(assetsHead, 'display'), 'the Assets header at 360 px is not displayed').toBe('none');
         expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is not stuck').not.toBe('sticky');
       } finally {
@@ -1261,7 +1261,7 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
       const first = companies.getByRole('link').first();
       const name = (await first.textContent())!.trim();
       await first.click();
-      await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByRole('heading', { level: 2 }) });
+      await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByText(platform.detail.created, { exact: true }) });
       await page.getByRole('link', { name: platform.nav.audit, exact: true }).click();
       await visit(page, `platform-audit-${lang}`, { url: /\/platform\/audit$/, h1: platform.audit.title, loaded: tableRegion(page, COPY[lang]) });
       // M18 Task 8 (D-172): the metrics. The week table is always drawn (a week the rollup has not reached shows a dash),

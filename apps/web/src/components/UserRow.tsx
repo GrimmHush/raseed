@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Ellipsis } from 'lucide-react';
 import { ProjectStatus, type LocaleValue, type RoleValue, Role, updateUserSchema } from '@raseed/shared';
 import type { Project, User } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
@@ -12,6 +13,9 @@ import { useFormErrors } from './ui/formValidation';
 import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
 import { useToast } from './ui/LiveAnnouncer';
+
+/** An action: a row of the list on a phone, a button in the user's own row from `sm` up. */
+const ACTION = 'min-h-12 !rounded-control text-start sm:min-h-11 sm:!rounded-full sm:text-center';
 
 const ROLES = Object.values(Role) as RoleValue[];
 
@@ -49,6 +53,9 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
   const { t } = useTranslation(['settings', 'common']);
   const { forIssues } = useErrorText();
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** On a phone the actions wait behind one button; from `sm` up they are always in the row. */
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const { t: tc } = useTranslation('common');
   // A blank contact field is not sent: a correction replaces a contact, it never removes one (the API refuses null).
@@ -105,8 +112,8 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
 
   return (
     <li className="space-y-3 px-5 py-4 sm:px-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
+      <div className="flex flex-wrap items-start gap-3 sm:items-center">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <bdi className="font-semibold text-ink">{user.name}</bdi>
             {!user.active && (
@@ -115,71 +122,96 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
           </div>
           <p className="text-sm text-ink-muted">
             {t(`settings:users.roles.${user.role}`)}
-            {contact && <> · <bdi>{contact}</bdi></>}
+            {contact && <><span className="hidden sm:inline"> · </span><span className="block break-words sm:inline"><bdi>{contact}</bdi></span></>}
           </p>
           {showLastSignIn && <LastSignIn user={user} />}
         </div>
         {canManage && !draft && (
-          <div className="flex flex-wrap gap-1">
-            <Button
-              variant="ghost"
-              writes
-              className="min-h-11"
-              disabled={busy}
-              aria-label={t('settings:users.editFor', { name: user.name })}
-              onClick={() => setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId, email: user.email ?? '', phone: user.phone ?? '' })}
+          <>
+            <button
+              ref={menuButton}
+              type="button"
+              aria-expanded={menu}
+              aria-controls={`actions-${user.id}`}
+              aria-label={t('settings:users.actionsFor', { name: user.name })}
+              onClick={() => setMenu((now) => !now)}
+              className="-me-2 -mt-2 flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-muted transition duration-150 hover:bg-slate-100 active:scale-95 aria-expanded:bg-slate-100 sm:hidden"
             >
-              {t('settings:users.edit')}
-            </Button>
-            {user.active ? (
-              // Not `writes`: it only frees a seat, so a read-only company may do it (D-233), as it may archive.
-              <Button
-                variant="ghost"
-                className="min-h-11"
-                disabled={busy}
-                aria-label={t('settings:users.deactivateFor', { name: user.name })}
-                onClick={() => onAskDeactivate(user)}
-              >
-                {t('settings:users.deactivate')}
-              </Button>
-            ) : !deIdentified && (
-              <Button
-                variant="ghost"
-                writes
-                className="min-h-11"
-                loading={busy}
-                aria-label={t('settings:users.reactivateFor', { name: user.name })}
-                onClick={() => void act(onReactivate)}
-              >
-                {t('settings:users.reactivate')}
-              </Button>
-            )}
-            {/* A de-identified user has no password to reset (409 USER_DE_IDENTIFIED). */}
-            {!deIdentified && (
+              <Ellipsis aria-hidden className="h-5 w-5" />
+            </button>
+            {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- it only hears Escape from the buttons inside it */}
+            <div
+              id={`actions-${user.id}`}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || !menu) return;
+                setMenu(false);
+                menuButton.current?.focus();
+              }}
+              className={`${menu ? 'flex animate-settle' : 'hidden'} basis-full flex-col divide-y divide-slate-200 rounded-control border border-slate-200 sm:flex sm:basis-auto sm:flex-row sm:flex-wrap sm:gap-1 sm:divide-y-0 sm:border-0`}
+            >
               <Button
                 variant="ghost"
                 writes
-                className="min-h-11"
+                className={ACTION}
                 disabled={busy}
-                aria-label={t('settings:users.resetPasswordFor', { name: user.name })}
-                onClick={() => onResetPassword(user)}
+                aria-label={t('settings:users.editFor', { name: user.name })}
+                onClick={() => {
+                  setMenu(false);
+                  setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId, email: user.email ?? '', phone: user.phone ?? '' });
+                }}
               >
-                {t('settings:users.reset.action')}
+                {t('settings:users.edit')}
               </Button>
-            )}
-            {onResetMfa && user.mfaEnrolled === true && (
-              <Button
-                variant="ghost"
-                writes
-                className="min-h-11"
-                disabled={busy}
-                aria-label={t('settings:users.mfaReset.actionFor', { name: user.name })}
-                onClick={() => onResetMfa(user)}
-              >
-                {t('settings:users.mfaReset.action')}
-              </Button>
-            )}
-          </div>
+              {/* A de-identified user has no password to reset (409 USER_DE_IDENTIFIED). */}
+              {!deIdentified && (
+                <Button
+                  variant="ghost"
+                  writes
+                  className={ACTION}
+                  disabled={busy}
+                  aria-label={t('settings:users.resetPasswordFor', { name: user.name })}
+                  onClick={() => onResetPassword(user)}
+                >
+                  {t('settings:users.reset.action')}
+                </Button>
+              )}
+              {onResetMfa && user.mfaEnrolled === true && (
+                <Button
+                  variant="ghost"
+                  writes
+                  className={ACTION}
+                  disabled={busy}
+                  aria-label={t('settings:users.mfaReset.actionFor', { name: user.name })}
+                  onClick={() => onResetMfa(user)}
+                >
+                  {t('settings:users.mfaReset.action')}
+                </Button>
+              )}
+              {user.active ? (
+                // Not `writes`: it only frees a seat, so a read-only company may do it (D-233), as it may archive.
+                <Button
+                  variant="ghost"
+                  className={`${ACTION} !text-danger-700`}
+                  disabled={busy}
+                  aria-label={t('settings:users.deactivateFor', { name: user.name })}
+                  onClick={() => onAskDeactivate(user)}
+                >
+                  {t('settings:users.deactivate')}
+                </Button>
+              ) : !deIdentified && (
+                <Button
+                  variant="ghost"
+                  writes
+                  className={ACTION}
+                  loading={busy}
+                  aria-label={t('settings:users.reactivateFor', { name: user.name })}
+                  onClick={() => void act(onReactivate)}
+                >
+                  {t('settings:users.reactivate')}
+                </Button>
+              )}
+            </div>
+          </>
         )}
       </div>
 

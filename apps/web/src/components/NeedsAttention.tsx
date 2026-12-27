@@ -25,7 +25,7 @@ export function pickUrgent(alerts: readonly AlertRow[], max = SHOWN): AlertRow[]
 export function NeedsAttention({ counts }: { counts: AlertCounts }) {
   const { t } = useTranslation(['alerts', 'common']);
   const api = useApi();
-  const { labelOf, factsOf } = useAlertWords();
+  const { labelNode, factsOf } = useAlertWords();
   const [rows, setRows] = useState<AlertRow[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -48,7 +48,7 @@ export function NeedsAttention({ counts }: { counts: AlertCounts }) {
             <li key={i}>
               <Link to={targetOf(a) ?? '/alerts'} className="-mx-3 flex flex-wrap items-baseline justify-between gap-x-4 rounded-control px-3 py-2.5 transition duration-150 hover:bg-slate-50 active:bg-slate-100">
                 <span className="min-w-0">
-                  <bdi className="font-semibold text-ink">{labelOf(a)}</bdi>
+                  <span className="font-semibold text-ink">{labelNode(a)}</span>
                   <span className="block text-sm text-ink-muted">
                     <span className="font-semibold text-danger-700">{t(`alerts:types.${a.type}`)}</span>
                     {a.projectName && <>{t('common:nav.listSeparator')}<bdi>{a.projectName}</bdi></>}

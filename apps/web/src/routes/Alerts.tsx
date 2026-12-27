@@ -58,7 +58,7 @@ export function Alerts() {
   const { session } = useAuth();
   const api = useApi();
   const { forError } = useErrorText();
-  const { labelOf, factsOf } = useAlertWords();
+  const { labelOf, labelNode, factsOf } = useAlertWords();
   const [alerts, setAlerts] = useState<AlertRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Which type+project lists show every row, and which one just did (its first revealed row takes the focus).
@@ -149,7 +149,7 @@ export function Alerts() {
                     const open = expanded.has(key);
                     const shown = open ? bucket.rows : bucket.rows.slice(0, FIRST_ROWS);
                     return (
-                      <div key={bucket.key} data-testid={bucket.name === null ? undefined : 'alert-project'} className="space-y-1">
+                      <div key={bucket.key} data-testid={bucket.name === null ? undefined : 'alert-project'} className="space-y-1.5 pt-1">
                         {bucket.name !== null && (
                           <h4 className="text-sm font-semibold text-ink"><bdi>{bucket.name}</bdi></h4>
                         )}
@@ -165,13 +165,13 @@ export function Alerts() {
                                 data-testid="alert-row"
                                 ref={revealed ? (el) => { if (el) { el.focus(); setFocusKey(null); } } : undefined}
                                 tabIndex={i === FIRST_ROWS ? -1 : undefined}
-                                className={`px-3 py-2.5 text-sm ${tone.row}`}
+                                className={`px-3 py-2.5 text-sm coarse:pt-0 ${tone.row}`}
                               >
-                                <div className="space-y-0.5">
+                                <div className="space-y-0.5 coarse:space-y-0">
                                   {to ? (
-                                    <Link to={to} className="inline-flex min-h-6 items-center font-semibold underline coarse:min-h-11"><bdi>{label}</bdi></Link>
+                                    <Link to={to} className="inline-flex min-h-6 items-center font-semibold underline coarse:min-h-11">{labelNode(a)}</Link>
                                   ) : (
-                                    <span className="font-semibold"><bdi>{label}</bdi></span>
+                                    <span className="font-semibold">{labelNode(a)}</span>
                                   )}
                                   <p className="tabular-nums">{factsOf(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
                                 </div>

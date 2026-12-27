@@ -116,10 +116,10 @@ describe('Assets', () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[1]!).getByRole('rowheader')).toHaveTextContent('Concrete mixer');
     const assigned = within(rows[1]!).getAllByRole('cell')[2]!;
-    expect(assigned).toHaveAttribute('data-label', 'Assigned:');
+    expect(assigned).toHaveAttribute('data-label', 'Assigned');
     // The label is generated content: the cell's text is the figure alone, at every width.
     expect(assigned).toHaveTextContent(/^2,000$/);
-    expect(within(rows[1]!).getAllByRole('cell')[1]).toHaveAttribute('data-label', 'Total:');
+    expect(within(rows[1]!).getAllByRole('cell')[1]).toHaveAttribute('data-label', 'Total');
     expect(within(rows[1]!).getAllByRole('cell')[0]).not.toHaveAttribute('data-label');
   });
 
@@ -134,7 +134,7 @@ describe('Assets', () => {
   it('a list with no available figure shows lost in the card instead', async () => {
     openList('STOREKEEPER', { '/assets': reply(200, page([asset({ availableQty: null, value: null })])) });
     const cells = within(await screen.findByTestId('asset-row')).getAllByRole('cell');
-    expect(cells[3]).toHaveAttribute('data-label', 'Lost:');
+    expect(cells[3]).toHaveAttribute('data-label', 'Lost');
     expect(cells[3]).not.toHaveClass('hidden');
   });
 

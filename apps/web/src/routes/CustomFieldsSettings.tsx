@@ -32,6 +32,7 @@ import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
 import { FieldError } from '../components/ui/FieldError';
 import { useToast } from '../components/ui/LiveAnnouncer';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
 const TYPES = [CustomFieldType.TEXT, CustomFieldType.NUMBER, CustomFieldType.DATE, CustomFieldType.SELECT] as const;
@@ -91,6 +92,7 @@ export function CustomFieldsSettings() {
             <RetryButton onRetry={() => load()} />
           </div>
         )}
+        {lists === null && loadError === null && <LoadingStatus rows={3} />}
         {lists && ENTITIES.map((entity) => {
           const heading = t(`settings:customFields.entities.${entity}`);
           return (

@@ -11,6 +11,25 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-234 — A phone shows rows as cards on a grid, and the platform console leads with what needs doing (M36)
+
+**Date:** 2026-12-27
+**Status:** Decided. Applies to every table of the web app; amends the console's layout, not its rules.
+
+**Context.** The owner found the actions on Users ragged on a phone. A tour of every phone screen in both languages showed the same cause elsewhere:
+stacked rows had no columns, some tables scrolled sideways, and dialogs opened inside a spaced page sat at the top. The console showed every form and
+table at once.
+
+**Decision.**
+- **Below `sm`, a table row is a grid** (`STACK_TR` in `components/ui/table.ts`): a title line, then two or three columns, each label above its value.
+- **Three or more actions on a person go behind one button** on a phone. From `sm` up they stay in the row.
+- **Every first load shows the shape of what is coming** (`LoadingStatus` `shape`), after 180 ms, so a quick answer never flashes grey.
+- **The console has three tabs.** Companies can be searched and filtered by what needs doing. Payments, setup fees and the country are dialogs, opened by
+  a button. A card with nothing in it is not shown, and the payment events are folded.
+- **A quantity and its unit are joined by U+00A0**, not U+202F, which our Arabic font drew with no width.
+
+**Consequences.** No route, permission or stored value changed. A new table uses the stack classes, so it needs no layout of its own.
+
 ## D-233 — Extra seats are set on Billing in the trial, and "in use" says what to do (M35)
 
 **Date:** 2026-12-27

@@ -29,6 +29,7 @@ import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /** Rows of history a page holds (the API's own default, D-129). */
 const HISTORY_PAGE = 50;
@@ -64,6 +65,8 @@ export function Imports() {
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reloading, setReloading] = useState(false);
+  /** Until the first answer the list is not known to be empty, so it does not say "no imports yet". */
+  const [historyRead, setHistoryRead] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Bumped on every upload or open, so re-opening the job on screen starts its preview afresh.
   const [opened, setOpened] = useState(0);
@@ -90,7 +93,10 @@ export function Imports() {
       if (mine !== latestHistory.current) return;
       setHistoryError(forError(failure));
     } finally {
-      if (mine === latestHistory.current) setReloading(false);
+      if (mine === latestHistory.current) {
+        setReloading(false);
+        setHistoryRead(true);
+      }
     }
   }, [api, forError]);
 
@@ -247,7 +253,7 @@ export function Imports() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="ghost" className="min-h-11" loading={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
+              <Button variant="secondary" className="min-h-11" loading={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
                 {t('downloadTemplate')}
               </Button>
               {template.busy && <p role="status" className="text-sm text-ink-muted">{t('downloading')}</p>}
@@ -277,9 +283,10 @@ export function Imports() {
         {job && <ImportPreview key={`${job.id}:${opened}`} initial={job} customFields={customFor(job.kind)} onSettled={() => void loadHistory()} />}
 
         {historyError && <Alert>{historyError}</Alert>}
-        <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />
+        {!historyRead && !historyError && <LoadingStatus rows={3} />}
+        {(historyRead || historyError) && <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />}
         {historyCursor !== null && !reloading && (
-          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreHistory()}>{t('history.loadMore')}</Button>
+          <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreHistory()}>{t('history.loadMore')}</Button>
         )}
       </Page>
     </AppShell>

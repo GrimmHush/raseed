@@ -10,6 +10,7 @@ import { LegalShell } from '../components/LegalShell';
 import { Markdown } from '../components/Markdown';
 import { Button } from '../components/ui/Button';
 import { usePageTitle } from '../components/usePageTitle';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 type Shown =
   | { state: 'loading' }
@@ -80,9 +81,7 @@ export function Terms() {
   return (
     <LegalShell>
       <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal">{t('legal:terms.title')}</h1>
-      {shown.state === 'loading' && (
-        <p role="status" className="mt-4 text-ink-muted">{t('common:state.loading')}</p>
-      )}
+      {shown.state === 'loading' && <LoadingStatus shape="article" />}
       {shown.state === 'none' && <p className="mt-4">{t('legal:terms.none')}</p>}
       {shown.state === 'notFound' && (
         <p className="mt-4">{t('legal:terms.notFound', { version: shown.version })}</p>

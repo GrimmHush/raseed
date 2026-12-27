@@ -48,7 +48,7 @@ export function PaymentsCard({ payments, invoices, day, busy, onInvoice, more }:
         {invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} date={day(invoice.createdAt)} pdf={pdfButton(invoice)} />)}
       </ul>
       {error && <Alert>{error}</Alert>}
-      {more && <Button variant="ghost" loading={more.loading} onClick={more.load}>{t('billing:invoices.more')}</Button>}
+      {more && <Button variant="secondary" loading={more.loading} onClick={more.load}>{t('billing:invoices.more')}</Button>}
     </Card>
   );
 }

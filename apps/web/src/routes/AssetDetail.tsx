@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
@@ -10,14 +12,20 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
-import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TD_NUM, TH, TH_NUM, TH_WRAPS } from '../components/ui/table';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD, STACK_TR, TABLE, TH, TH_NUM, TH_WRAPS, cellLabel,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
+
+/** A cell of the history: on a phone it is there only when there is something to say. */
+const known = (value: unknown) => `${STACK_TD} align-top ${value ? STACK_LABEL : STACK_HIDE}`;
 
 /**
  * One asset with its history, newest first as the server orders it (D-028). A stores manager may
@@ -115,6 +123,7 @@ export function AssetDetail() {
             <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
+        {!asset && !loadError && <LoadingStatus shape="record" />}
         {asset && (
           <>
             <PageHeader
@@ -130,8 +139,8 @@ export function AssetDetail() {
               }
               actions={canWrite && (
                 <>
-                  <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
-                  <Button variant="ghost" writes className="min-h-11" loading={toggling} onClick={() => (asset.active ? setConfirmingDeactivate(true) : void setActive(true))}>
+                  <Button variant="secondary" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
+                  <Button variant="secondary" writes className="min-h-11" loading={toggling} onClick={() => (asset.active ? setConfirmingDeactivate(true) : void setActive(true))}>
                     {t(asset.active ? 'assets:deactivate' : 'assets:reactivate')}
                   </Button>
                   {/* A deactivated asset refuses new assignments (ASSET_INACTIVE); it can still be returned and read. */}
@@ -160,7 +169,7 @@ export function AssetDetail() {
               </dl>
             </Card>
             <Card title={t('assets:byCondition')}>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-ink sm:flex sm:flex-wrap">
                 {Object.values(AssetCondition).map((c) => (
                   <li key={c}>{t(`assets:conditions.${c}`)}: <span className="tabular-nums">{formatInt(asset.byCondition[c] ?? 0, locale)}</span></li>
                 ))}
@@ -177,45 +186,45 @@ export function AssetDetail() {
             <Card title={t('assets:history')}>
               {asset.assignments.length === 0 && <EmptyState title={t('assets:noHistory')} />}
               {asset.assignments.length > 0 && (
-                <TableWrap label={t('assets:history')}>
-                  <table className={TABLE}>
+                <TableWrap label={t('assets:history')} className="-mx-4 sm:mx-0">
+                  <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
                     <caption className="sr-only">{t('assets:history')}</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issued')}</th>
-                        <th scope="col" className={`${TH_NUM} ${TH_WRAPS}`}>{t('assets:qty')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:to')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issuedBy')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:expectedReturn')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returned')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:condition')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issueNotes')}</th>
-                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returnNotes')}</th>
-                        {canWrite && <th scope="col" className={`${TH} ${TH_WRAPS}`}><span className="sr-only">{t('assets:actions')}</span></th>}
+                    <thead role="rowgroup" className={STACK_THEAD}>
+                      <tr role="row">
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issued')}</th>
+                        <th role="columnheader" scope="col" className={`${TH_NUM} ${TH_WRAPS}`}>{t('assets:qty')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:to')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issuedBy')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:expectedReturn')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returned')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:condition')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issueNotes')}</th>
+                        <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returnNotes')}</th>
+                        {canWrite && <th role="columnheader" scope="col" className={`${TH} ${TH_WRAPS}`}><span className="sr-only">{t('assets:actions')}</span></th>}
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup" className={STACK_TBODY}>
                       {asset.assignments.map((a) => (
-                        <tr key={a.id} data-testid="assignment-row">
-                          <td className={`${TD} align-top`}>{day(a.issuedAt)}</td>
-                          <td className={TD_NUM}>{formatInt(a.qty, locale)}</td>
-                          <td className={`${TD} align-top`}>
+                        <tr key={a.id} role="row" data-testid="assignment-row" className={STACK_TR}>
+                          <td role="cell" className={`${STACK_TD} ${STACK_LABEL} align-top`} {...cellLabel(t('assets:issued'))}>{day(a.issuedAt)}</td>
+                          <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:qty'))}>{formatInt(a.qty, locale)}</td>
+                          <td role="cell" className={`${STACK_TD} order-first align-top font-semibold sm:order-none sm:font-normal ${STACK_FULL}`}>
                             {[a.projectName, a.personName].filter(Boolean).map((name) => <span key={name} className="me-2"><bdi>{name}</bdi></span>)}
                           </td>
-                          <td className={`${TD} align-top`}><bdi>{a.issuedByName}</bdi></td>
-                          <td className={`${TD} align-top`}>{a.expectedReturn ?? ''}</td>
-                          <td className={`${TD} align-top`}>
+                          <td role="cell" className={`${STACK_TD} ${STACK_LABEL} align-top`} {...cellLabel(t('assets:issuedBy'))}><bdi>{a.issuedByName}</bdi></td>
+                          <td role="cell" className={known(a.expectedReturn)} {...cellLabel(t('assets:expectedReturn'))}>{a.expectedReturn ?? ''}</td>
+                          <td role="cell" className={`${STACK_TD} ${STACK_LABEL} align-top`} {...cellLabel(t('assets:returned'))}>
                             {a.returnedAt ? (
                               <>{day(a.returnedAt)}{a.returnedByName && <> <bdi>({a.returnedByName})</bdi></>}</>
                             ) : t('assets:outstanding')}
                           </td>
-                          <td className={`${TD} align-top`}>{a.condition ? t(`assets:conditions.${a.condition}`) : ''}</td>
-                          <td className={`${TD} align-top`} data-testid="issue-notes">{a.notes && <bdi>{a.notes}</bdi>}</td>
-                          <td className={`${TD} align-top`} data-testid="return-notes">{a.returnNotes && <bdi>{a.returnNotes}</bdi>}</td>
+                          <td role="cell" className={known(a.condition)} {...cellLabel(t('assets:condition'))}>{a.condition ? t(`assets:conditions.${a.condition}`) : ''}</td>
+                          <td role="cell" className={`${known(a.notes)} ${STACK_FULL}`} {...cellLabel(t('assets:issueNotes'))} data-testid="issue-notes">{a.notes && <bdi>{a.notes}</bdi>}</td>
+                          <td role="cell" className={`${known(a.returnNotes)} ${STACK_FULL}`} {...cellLabel(t('assets:returnNotes'))} data-testid="return-notes">{a.returnNotes && <bdi>{a.returnNotes}</bdi>}</td>
                           {canWrite && (
-                            <td className={`${TD} align-top`}>
+                            <td role="cell" className={`${STACK_TD} align-top ${a.returnedAt ? STACK_HIDE : STACK_FULL}`}>
                               {!a.returnedAt && (
-                                <Button variant="ghost" writes className="min-h-11" onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
+                                <Button variant="secondary" size="sm" writes onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
                               )}
                             </td>
                           )}

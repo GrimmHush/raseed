@@ -261,14 +261,16 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
         await row.getByRole('link', { name: company }).click();
 
         await expect(ops.getByRole('heading', { name: company, level: 1 })).toBeVisible();
-        const fee = ops.getByRole('region', { name: arPlatform.detail.setupFee.title });
+        await ops.getByRole('button', { name: arPlatform.detail.setupFee.title, exact: true }).click();
+        const fee = ops.getByRole('dialog', { name: arPlatform.detail.setupFee.title });
         await fee.getByRole('button', { name: interpolate(arPlatform.detail.setupFee.suggestWithout, { amount: '20,000' }) }).click();
         await expect(fee.getByLabel(arPlatform.detail.setupFee.amount, { exact: true })).toHaveValue('20000');
         await fee.getByLabel(arPlatform.detail.record.reference, { exact: true }).fill(`BANK-${stamp}`);
         const recorded = ops.waitForResponse((r) => /\/api\/platform\/companies\/[^/]+\/setup-fee$/.test(r.url()));
         await fee.getByRole('button', { name: arPlatform.detail.setupFee.submit }).click();
         expect((await recorded).status()).toBe(201);
-        await expect(fee.getByText(arPlatform.detail.setupFee.done)).toBeVisible();
+        await expect(fee).toHaveCount(0);
+        await expect(ops.getByRole('status').filter({ hasText: arPlatform.detail.setupFee.done })).toBeVisible();
         // The detail re-reads: the renewal invoice and the PAID setup fee, and the payment under its reference.
         const invoices = ops.getByRole('region', { name: arPlatform.detail.invoices, exact: true });
         await expect(invoices.locator('tbody tr')).toHaveCount(2);

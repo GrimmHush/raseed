@@ -186,8 +186,10 @@ describe('alerts', () => {
   it('shows the Arabic item name in the Arabic UI with English fallback', async () => {
     await setLocale('ar');
     openPage(ALERTS.slice(0, 2));
-    expect(await screen.findByText('CEM أسمنت')).toBeInTheDocument();
-    expect(screen.getByText('ADH Adhesive')).toBeInTheDocument();
+    // Code and name are isolated apart, so the Latin code cannot turn the Arabic name round it.
+    expect(await screen.findByText('أسمنت')).toBeInTheDocument();
+    expect(screen.getByText('CEM').parentElement).toHaveTextContent(/^CEM أسمنت$/);
+    expect(screen.getByText('ADH').parentElement).toHaveTextContent(/^ADH Adhesive$/);
   });
 
   it('plan rows label the quantity as planned, not minimum', async () => {

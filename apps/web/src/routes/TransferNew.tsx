@@ -12,17 +12,18 @@ import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { newId } from '../auth/deviceId';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { FieldError } from '../components/ui/FieldError';
 import { Input } from '../components/ui/Input';
-import { PageHeader } from '../components/ui/PageHeader';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 interface Line { key: number; item: ItemSummary | null; qty: string }
 
@@ -117,10 +118,10 @@ export function TransferNew() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
+            <Button variant="secondary" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {!projects && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
+        {!projects && !loadError && <LoadingStatus shape="form" rows={5} />}
         {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} prefetched={prefetchRef.current} /></Card>}
       </Page>
     </AppShell>
@@ -382,7 +383,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
             onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
           />
         ))}
-        <Button id={ADD_LINE_ID} variant="ghost" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
+        <Button id={ADD_LINE_ID} variant="secondary" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
           {t('transfers:new.addLine')}
         </Button>
       </fieldset>

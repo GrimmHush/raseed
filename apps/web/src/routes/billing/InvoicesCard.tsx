@@ -69,7 +69,7 @@ export function InvoicesCard({ title, invoices, kes, day, hasMore, loadingMore, 
       )}
       {error && <Alert>{error}</Alert>}
       {hasMore && (
-        <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => onLoadMore()}>{t('billing:invoices.more')}</Button>
+        <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => onLoadMore()}>{t('billing:invoices.more')}</Button>
       )}
     </Card>
   );
