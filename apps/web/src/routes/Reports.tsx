@@ -40,9 +40,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
 import { nextSort, parseSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
-import { cellLabel } from '../components/ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TD, TH, THEAD_STICKY,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TD, TH, THEAD_STICKY, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';

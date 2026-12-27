@@ -60,3 +60,11 @@ export const STACK_HIDE = 'hidden sm:table-cell';
 export const STACK_LABEL = 'before:mb-0.5 before:block before:text-xs before:font-normal before:text-ink-muted before:content-[attr(data-label)] sm:before:content-none';
 /** Text buttons in a card or at the start of a line: their words, not their padding, line up with the text above. */
 export const ACTIONS_START = '-ms-3.5 -mb-2 flex flex-wrap items-center gap-x-1 sm:m-0';
+
+/**
+ * The `data-label` of a stacked table's cell (STACK_LABEL draws it above the value below `sm`). It is an attribute,
+ * not a text node, so the cell's own text stays the value alone at every width.
+ */
+export function cellLabel(label: string): { 'data-label': string } {
+  return { 'data-label': label };
+}

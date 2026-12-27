@@ -17,9 +17,8 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Money } from '../components/ui/Figures';
 import { PageHeader } from '../components/ui/PageHeader';
-import { cellLabel } from '../components/ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TH, TH_NUM,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TH, TH_NUM, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';

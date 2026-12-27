@@ -217,6 +217,36 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
     });
 
+    it('finds a company by name and narrows the list to those that need attention', async () => {
+      signedIn();
+      stubApi({
+        '/platform/companies': reply(200, { companies: [
+          row(),
+          row({ id: '33333333-3333-4333-8333-333333333333', name: 'Trial Co', status: 'TRIALING', trialEndsAt: '2026-12-05T00:00:00.000Z', daysLeft: 1 }),
+          row({ id: '44444444-4444-4444-8444-444444444444', name: 'Late Co', status: 'GRACE', daysLeft: 3 }),
+          row({ id: '55555555-5555-4555-8555-555555555555', name: 'Gone Co', status: 'CANCELLED', daysLeft: 0, exportRequestedAt: '2026-12-02T08:00:00.000Z' }),
+          row({ id: '66666666-6666-4666-8666-666666666666', name: 'New Co', status: 'TRIALING', daysLeft: 6 }),
+        ], nextCursor: 'more' }),
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform');
+      const names = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
+      await screen.findByText('Acme Builders');
+      expect(names()).toHaveLength(5);
+      expect(screen.getByText('Wants its data')).toBeInTheDocument();
+      // No events: no section about them.
+      expect(screen.queryByText('Unmatched payment events')).not.toBeInTheDocument();
+
+      await userEvent.selectOptions(screen.getByLabelText('Show'), 'Need attention (3)');
+      expect(names()).toEqual(['Trial Co', 'Late Co', 'Gone Co']);
+      // More are on the server: the page says what it looked through.
+      expect(screen.getByText('Looking through the 5 companies loaded so far.')).toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText('Find a company'), 'LATE');
+      expect(names()).toEqual(['Late Co']);
+      await userEvent.type(screen.getByLabelText('Find a company'), 'x');
+      expect(screen.getByText('No company matches.')).toBeInTheDocument();
+    });
+
     it('M17-q: a scheduled cancel shows "Cancels on <date>" under the status; none without one', async () => {
       signedIn();
       stubApi({
@@ -254,7 +284,7 @@ describe('PlatformApp', () => {
       stubApi({ '/platform/companies': list(row()), '/platform/payment-events/unmatched': reply(200, { events: [] }) });
       renderAt('/platform');
       const cell = await screen.findByText('KES 15,000');
-      expect(cell.closest('td')).toHaveClass('text-end');
+      expect(cell.closest('td')).toHaveClass('sm:text-end');
       expect(screen.getByRole('columnheader', { name: 'Open invoices' })).toHaveClass('text-end');
     });
 
@@ -284,7 +314,7 @@ describe('PlatformApp', () => {
       signedIn();
       stubDetail(row({ cancelsAt: '2026-12-20T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' }));
       renderAt(`/platform/companies/${COMPANY}`);
-      expect(await screen.findByTestId('cancels-on')).toHaveTextContent('Cancels on: 2026-12-20');
+      expect(await screen.findByTestId('cancels-on')).toHaveTextContent('Cancels on2026-12-20');
     });
 
     it('M17: an ACTIVE company with a stale cancelledAt and no cancelsAt shows no Cancelled row; a CANCELLED one does', async () => {
@@ -297,7 +327,7 @@ describe('PlatformApp', () => {
       view.unmount();
       stubDetail(row({ status: 'CANCELLED', daysLeft: null, cancelledAt: '2026-12-02T08:00:00.000Z' }));
       renderAt(`/platform/companies/${COMPANY}`);
-      expect(await screen.findByTestId('cancelled-at')).toHaveTextContent('Cancelled: 2026-12-02');
+      expect(await screen.findByTestId('cancelled-at')).toHaveTextContent('Cancelled2026-12-02');
     });
 
     it('M31: shows the card subscription, its payments, a refund, and why a payment gave no access', async () => {
@@ -305,7 +335,9 @@ describe('PlatformApp', () => {
       stubApi({ [`/platform/companies/${COMPANY}`]: reply(200, { ...detail(), paddle }) });
       renderAt(`/platform/companies/${COMPANY}`);
       const card = await screen.findByRole('region', { name: 'Card payments (Paddle)' });
-      expect(card).toHaveTextContent('sub_1 · Active · next payment 2027-01-22');
+      expect(card).toHaveTextContent('Active, next payment 2027-01-22sub_1');
+      // Where a payment came from, in words, not Paddle's code.
+      expect(within(card).getByText('First payment')).toBeInTheDocument();
       expect(within(card).getByText('USD 104.40')).toBeInTheDocument();
       expect(within(card).getByText('refund USD 104.40 (approved)')).toBeInTheDocument();
       expect(within(card).getByText('Not applied: NOT_OUR_CHECKOUT')).toBeInTheDocument();
@@ -324,14 +356,14 @@ describe('PlatformApp', () => {
       });
       renderAt(`/platform/companies/${COMPANY}`);
       const invoices = await screen.findByRole('region', { name: 'Invoices' });
-      expect(within(invoices).getByText('KES 15,000').closest('td')).toHaveClass('text-end');
+      expect(within(invoices).getByText('KES 15,000').closest('td')).toHaveClass('sm:text-end');
       expect(within(invoices).getByRole('columnheader', { name: 'Amount' })).toHaveClass('text-end');
       const payments = screen.getByRole('region', { name: 'Payments' });
-      expect(within(payments).getByText('KES 12,000').closest('td')).toHaveClass('text-end');
+      expect(within(payments).getByText('KES 12,000').closest('td')).toHaveClass('sm:text-end');
       expect(within(payments).getByRole('columnheader', { name: 'Amount' })).toHaveClass('text-end');
       // M17c (C8): the refunded total of a payment, aligned as money; "None" when nothing is refunded.
       expect(within(payments).getByRole('columnheader', { name: 'Refunded' })).toHaveClass('text-end');
-      expect(within(payments).getByText('KES 2,500').closest('td')).toHaveClass('text-end');
+      expect(within(payments).getByText('KES 2,500').closest('td')).toHaveClass('sm:text-end');
       const second = within(payments).getByText('BANK-2').closest('tr')!;
       expect(within(second as HTMLElement).getByText('None')).toBeInTheDocument();
     });
@@ -340,8 +372,8 @@ describe('PlatformApp', () => {
       signedIn();
       const api = stubDetail();
       renderAt(`/platform/companies/${COMPANY}`);
-      await screen.findByRole('heading', { name: 'Record a payment' });
-      const section = screen.getByRole('region', { name: 'Record a payment' });
+      await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }));
+      const section = screen.getByRole('dialog', { name: 'Record a payment' });
       await userEvent.click(within(section).getByRole('button', { name: 'Record payment' }));
       expect(await within(section).findByText('Enter the payment reference.')).toBeInTheDocument();
       expect(callsTo(api, `/payments`)).toHaveLength(0);
@@ -353,11 +385,12 @@ describe('PlatformApp', () => {
         [`/platform/companies/${COMPANY}/payments`]: reply(200, { outcome: 'APPLIED', paymentId: INVOICE, invoiceId: INVOICE }),
       });
       renderAt(`/platform/companies/${COMPANY}`);
-      await screen.findByRole('heading', { name: 'Record a payment' });
+      const opener = await screen.findByRole('button', { name: 'Record a payment' });
       const detailCalls = () => callsTo(api, `/platform/companies/${COMPANY}`).length;
       expect(detailCalls()).toBe(1);
 
-      const section = screen.getByRole('region', { name: 'Record a payment' });
+      await userEvent.click(opener);
+      const section = screen.getByRole('dialog', { name: 'Record a payment' });
       await userEvent.type(within(section).getByLabelText('Reference'), 'BANK-123');
       await userEvent.click(within(section).getByRole('button', { name: 'Record payment' }));
 
@@ -366,7 +399,41 @@ describe('PlatformApp', () => {
       expect(body).toMatchObject({ invoiceId: INVOICE, amountKes: 15000, method: 'BANK_TRANSFER', reference: 'BANK-123' });
       expect(typeof body['paidAt']).toBe('string');
       expect(await screen.findByText('Payment recorded.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       await waitFor(() => expect(detailCalls()).toBe(2));
+    });
+
+    it('says a payment was kept but not applied, as a warning (D-050)', async () => {
+      signedIn();
+      stubDetail(row(), {
+        [`/platform/companies/${COMPANY}/payments`]: reply(200, { outcome: 'UNAPPLIED', paymentId: INVOICE, invoiceId: INVOICE, reason: 'SHORT_PAYMENT' }),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }));
+      await userEvent.type(screen.getByLabelText('Reference'), 'BANK-9');
+      await userEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+      expect(await screen.findByText('Payment recorded but not applied to the invoice.')).toHaveClass('text-warning-700');
+    });
+
+    it('a refused payment keeps the dialog and what was typed', async () => {
+      signedIn();
+      stubDetail(row(), { [`/platform/companies/${COMPANY}/payments`]: reply(500, { code: 'INTERNAL' }) });
+      renderAt(`/platform/companies/${COMPANY}`);
+      await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }));
+      await userEvent.type(screen.getByLabelText('Reference'), 'BANK-9');
+      await userEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+      expect(await within(screen.getByRole('dialog')).findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByLabelText('Reference')).toHaveValue('BANK-9');
+    });
+
+    it('leaves out what there is none of: no payment to record without an open invoice, no export, no empty lists', async () => {
+      signedIn();
+      stubApi({ [`/platform/companies/${COMPANY}`]: reply(200, { ...detail(row({ openInvoiceTotalKes: 0 })), invoices: [] }) });
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByText('Nothing billed yet.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Record a payment' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Record a setup fee' })).toBeInTheDocument();
+      for (const name of ['Data export', 'Invoices', 'Payments']) expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     });
 
     it('suggests 20,000 and 30,000 for a setup fee and sends the amount entered', async () => {
@@ -375,8 +442,8 @@ describe('PlatformApp', () => {
         [`/platform/companies/${COMPANY}/setup-fee`]: reply(201, { id: INVOICE }),
       });
       renderAt(`/platform/companies/${COMPANY}`);
-      await screen.findByRole('heading', { name: 'Record a setup fee' });
-      const section = screen.getByRole('region', { name: 'Record a setup fee' });
+      await userEvent.click(await screen.findByRole('button', { name: 'Record a setup fee' }));
+      const section = screen.getByRole('dialog', { name: 'Record a setup fee' });
       const amount = within(section).getByLabelText('Amount (KES)');
 
       await userEvent.click(within(section).getByRole('button', { name: /20,000/ }));
@@ -427,7 +494,7 @@ describe('PlatformApp', () => {
       signedIn();
       stubDetail(company);
       renderAt(`/platform/companies/${COMPANY}`);
-      await screen.findByRole('heading', { name: 'Data export' });
+      await screen.findByRole('heading', { level: 1, name: 'Acme Builders' });
       expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
     });
 
@@ -458,7 +525,8 @@ describe('PlatformApp', () => {
         [`/platform/companies/${COMPANY}/country`]: (init: RequestInit) => reply(200, row({ country: (JSON.parse(String(init.body)) as { country: string | null }).country })),
       });
       renderAt(`/platform/companies/${COMPANY}`);
-      expect(await screen.findByText('Current: KE')).toBeInTheDocument();
+      expect(await screen.findByText('KE')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Change the country' }));
       const input = screen.getByLabelText('Two-letter country code, for example KE');
       await userEvent.clear(input);
       await userEvent.type(input, 'eg');
@@ -469,6 +537,7 @@ describe('PlatformApp', () => {
       expect(bodyOf(put)).toEqual({ country: 'EG' });
       expect(await screen.findByText('Country saved.')).toBeInTheDocument();
 
+      await userEvent.click(screen.getByRole('button', { name: 'Change the country' }));
       await userEvent.click(screen.getByRole('button', { name: 'Clear country' }));
       await waitFor(() => expect(callsTo(api, '/country')).toHaveLength(2));
       expect(bodyOf(callsTo(api, '/country')[1])).toEqual({ country: null });
@@ -478,7 +547,8 @@ describe('PlatformApp', () => {
       signedIn();
       const api = stubDetail(row({ country: null }));
       renderAt(`/platform/companies/${COMPANY}`);
-      expect(await screen.findByText('Current: not set (M-Pesa offered)')).toBeInTheDocument();
+      expect(await screen.findByText('Not set')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Change the country' }));
       expect(screen.queryByRole('button', { name: 'Clear country' })).not.toBeInTheDocument();
       await userEvent.type(screen.getByLabelText('Two-letter country code, for example KE'), 'K');
       await userEvent.click(screen.getByRole('button', { name: 'Save country' }));
@@ -582,12 +652,12 @@ describe('PlatformApp', () => {
     renderAt('/platform');
     const link = await screen.findByRole('link', { name: 'Acme Builders' });
     const region = screen.getByTestId('live-announcer');
-    // Both scroll boxes on the list page are focusable regions, and each table is named by its heading.
+    // The list's scroll box is a focusable region, and the table is named.
     expect(screen.getByRole('region', { name: 'Table: Companies' })).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('region', { name: 'Table: Unmatched payment events' })).toHaveAttribute('tabindex', '0');
+    expect(await screen.findByRole('region', { name: 'Unmatched payment events' })).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Companies' })).toBeInTheDocument();
     await userEvent.click(link);
-    await screen.findByRole('heading', { name: 'Record a payment' });
+    await screen.findByRole('button', { name: 'Record a payment' });
     expect(screen.getByRole('region', { name: 'Table: Invoices' })).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('table', { name: 'Invoices' })).toBeInTheDocument();
     expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);

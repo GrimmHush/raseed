@@ -33,7 +33,7 @@ export function formatQty(value: Decimal.Value, locale: LocaleValue): string {
 
 /**
  * A quantity with its unit, as one string: the figure from `formatQty`, a no-break space
- * (U+202F, so the two never wrap apart) and the unit inside FSI ... PDI (U+2068 / U+2069). The unit
+ * (U+00A0, so the two never wrap apart) and the unit inside FSI ... PDI (U+2068 / U+2069). The unit
  * is user text of either direction, so it is isolated: a Latin "m3" cannot reorder an Arabic
  * sentence, and an Arabic unit cannot pull the figure to its other side in English. A translation
  * that names a quantity takes this as ONE placeholder, so word order and isolation live here only.

@@ -1,15 +1,22 @@
+/* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { PlatformAuditEntry, PlatformAuditList } from '@raseed/shared';
 import { useErrorText } from '../auth/formErrors';
 import { Alert } from '../components/ui/Alert';
-import { TableWrap } from '../components/ui/TableWrap';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
+import { PageHeader } from '../components/ui/PageHeader';
+import { STACK_FULL, STACK_HIDE, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD, STACK_TR, TABLE, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { platformFetch } from './platformClient';
 
-const th = 'p-2 text-start font-semibold text-ink-muted';
-const td = 'p-2 align-top';
+/** What someone was refused: shown in red. */
+const REFUSED = new Set<string>(['PLATFORM_SIGN_IN_FAILED', 'PLATFORM_SIGN_IN_LOCKED', 'PLATFORM_MFA_FAILED']);
 
 /**
  * An instant as `YYYY-MM-DD HH:mm` in `timeZone` (the browser's own when omitted). Built from parts, so the digits
@@ -65,38 +72,38 @@ export function PlatformAudit() {
   }, [load]);
 
   return (
-    <section aria-labelledby="audit-title" className="space-y-3">
-      <h1 id="audit-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:audit.title')}</h1>
-      <p className="text-sm text-ink-muted">{t('platform:audit.hint')}</p>
+    <>
+      <PageHeader title={t('platform:audit.title')} subtitle={t('platform:audit.hint')} />
       {error && <Alert>{error}</Alert>}
-      {!items && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
-      {items && items.length === 0 && <p className="text-sm text-ink-muted">{t('platform:audit.empty')}</p>}
+      {!items && !error && <LoadingStatus rows={8} />}
+      {items && items.length === 0 && <Card><EmptyState title={t('platform:audit.empty')} /></Card>}
       {items && items.length > 0 && (
-        <TableWrap label={t('platform:audit.title')} className="rounded-card border border-slate-200 bg-card">
-          <table aria-labelledby="audit-title" className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200">
-                <th scope="col" className={th}>{t('platform:audit.col.time')}</th>
-                <th scope="col" className={th}>{t('platform:audit.col.admin')}</th>
-                <th scope="col" className={th}>{t('platform:audit.col.action')}</th>
-                <th scope="col" className={th}>{t('platform:audit.col.company')}</th>
-                <th scope="col" className={th}>{t('platform:audit.col.ip')}</th>
+        <TableWrap label={t('platform:audit.title')} className="rounded-card bg-card shadow-card">
+          <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
+            <caption className="sr-only">{t('platform:audit.title')}</caption>
+            <thead role="rowgroup" className={STACK_THEAD}>
+              <tr role="row">
+                <th role="columnheader" scope="col" className={TH}>{t('platform:audit.col.time')}</th>
+                <th role="columnheader" scope="col" className={TH}>{t('platform:audit.col.action')}</th>
+                <th role="columnheader" scope="col" className={TH}>{t('platform:audit.col.company')}</th>
+                <th role="columnheader" scope="col" className={TH}>{t('platform:audit.col.admin')}</th>
+                <th role="columnheader" scope="col" className={TH}>{t('platform:audit.col.ip')}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className={STACK_TBODY}>
               {items.map((row) => (
-                <tr key={row.id} className="border-b border-slate-100 last:border-0">
-                  <td className={`${td} whitespace-nowrap tabular-nums`}><bdi>{localTime(row.at)}</bdi></td>
-                  <td className={td}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-ink-subtle">{t('platform:audit.unknownAdmin')}</span>}</td>
-                  <td className={td}>{t(`platform:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
-                  <td className={td}>
-                    {row.companyId === null && t('platform:none')}
+                <tr key={row.id} role="row" className={`${STACK_TR} !gap-y-1.5`}>
+                  <td role="cell" className={`${STACK_TD} whitespace-nowrap tabular-nums text-ink-muted`}><bdi>{localTime(row.at)}</bdi></td>
+                  {/* The card's first line on a phone; a refused sign-in is the one an operator looks for. */}
+                  <td role="cell" className={`${STACK_TD} ${STACK_FULL} order-first font-semibold sm:order-none ${REFUSED.has(row.action) ? 'text-danger-700' : ''}`}>{t(`platform:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
+                  <td role="cell" className={row.companyId === null ? `${STACK_TD} ${STACK_HIDE}` : STACK_TD}>
                     {row.companyId !== null && row.companyName !== null && (
-                      <Link to={`/platform/companies/${row.companyId}`} className="font-semibold text-brand-700 underline"><bdi>{row.companyName}</bdi></Link>
+                      <Link to={`/platform/companies/${row.companyId}`} className="font-semibold text-brand-700 hover:underline"><bdi>{row.companyName}</bdi></Link>
                     )}
-                    {row.companyId !== null && row.companyName === null && <bdi className="text-ink-subtle">{row.companyId}</bdi>}
+                    {row.companyId !== null && row.companyName === null && <bdi className="break-words text-ink-muted">{row.companyId}</bdi>}
                   </td>
-                  <td className={`${td} tabular-nums`} dir="ltr">{row.ip ?? t('platform:none')}</td>{/* logical-css-ignore: IP addresses are direction-fixed */}
+                  <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-ink-muted">{t('platform:audit.unknownAdmin')}</span>}</td>
+                  <td role="cell" className={`${STACK_TD} tabular-nums text-ink-muted ${row.ip ? '' : STACK_HIDE}`}><bdi>{row.ip}</bdi></td>
                 </tr>
               ))}
             </tbody>
@@ -105,13 +112,13 @@ export function PlatformAudit() {
       )}
       {cursor && (
         <Button
-          variant="ghost"
+          variant="secondary"
           loading={more}
           onClick={() => { setMore(true); void load(cursor).finally(() => setMore(false)); }}
         >
           {t('platform:audit.more')}
         </Button>
       )}
-    </section>
+    </>
   );
 }

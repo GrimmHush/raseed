@@ -16,9 +16,8 @@ import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { usePersistedFilters } from '../components/usePersistedFilters';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { cellLabel } from '../components/ui/cellLabel';
 import {
-  STACK_FULL, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
+  STACK_FULL, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { SelectField } from '../components/ui/SelectField';

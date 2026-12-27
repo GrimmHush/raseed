@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  STACK_LABEL, STACK_THEAD, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY,
-} from './table';
+import { STACK_LABEL, STACK_THEAD, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY, cellLabel } from './table';
 
 describe('table classes', () => {
   it('sets the text colour on the table, so a cell colour such as text-danger-700 is not overridden', () => {
@@ -49,4 +47,9 @@ describe('table classes', () => {
     expect(STACK_THEAD_STICKY).toContain('sm:top-0');
     expect(STACK_THEAD_STICKY).toMatch(/\bsm:bg-/);
   });
+});
+
+it('gives the label as data-label, which the card draws on its own line', () => {
+  expect(cellLabel('Assigned')).toEqual({ 'data-label': 'Assigned' });
+  expect(cellLabel('المخصص')).toEqual({ 'data-label': 'المخصص' });
 });

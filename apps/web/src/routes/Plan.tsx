@@ -24,11 +24,10 @@ import { Field } from '../components/ui/Field';
 import { useFormErrors } from '../components/ui/formValidation';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { cellLabel } from '../components/ui/cellLabel';
 import { nextSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
 import {
-  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TABLE_DENSE, TH,
+  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR_THREE, TABLE, TABLE_DENSE, TH, cellLabel,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';

@@ -1,17 +1,17 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CANCEL_REASONS, formatInt, formatPercent, formatQty, SIGNUP_SOURCES, type LocaleValue, type PlatformMetrics, type PlatformMetricsWeek } from '@raseed/shared';
 import { Alert } from '../components/ui/Alert';
+import { Card } from '../components/ui/Card';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
+import { PageHeader } from '../components/ui/PageHeader';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { TABLE, TABLE_DENSE, TD, TD_NUM, TH, TH_END, TH_WRAPS } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { usePlatformLoad } from './usePlatformLoad';
 
 /** How many weeks the page asks for (the route's default). */
 export const METRICS_WEEKS = 12;
-
-const th = 'p-2 text-start font-semibold text-ink-muted';
-const thNum = 'p-2 text-end font-semibold text-ink-muted';
-const td = 'p-2 align-top whitespace-nowrap';
-const tdNum = `${td} text-end tabular-nums`;
 
 /** The reason keys of a week's `cancelReasons`, in the shared order, then "no reason given". */
 const REASON_KEYS = [...CANCEL_REASONS, 'NONE'] as const;
@@ -19,12 +19,16 @@ const REASON_KEYS = [...CANCEL_REASONS, 'NONE'] as const;
 /** The keys of a week's `signupsBySource`: the shared sources, then "not given". */
 const SOURCE_KEYS = [...SIGNUP_SOURCES, 'UNKNOWN'] as const;
 
+/** Seventeen figures a week do not fit one table a person can read: they are shown by what they are about. */
+const GROUPS = ['growth', 'use', 'money'] as const;
+type Group = (typeof GROUPS)[number];
+
 /** The number columns of the weekly table, in order: each reads one field of a week. */
-type Column = { key: string; cell: (w: PlatformMetricsWeek) => ReactNode };
+type Column = { key: string; group: Group; cell: (w: PlatformMetricsWeek) => ReactNode };
 
 /**
  * M18 Task 8 (owner answer O1, D-172): the platform metrics, from `GET /platform/metrics`. A KPI row for the last full
- * week, a table of the last 12 weeks (newest first) and the cancel reasons over them. Counts and codes only; numbers in
+ * week, a table of the last 12 weeks (newest first; growth, use or money) and the cancel reasons over them. Counts and codes only; numbers in
  * Western digits in both languages; no chart library. A week the rollup had not run for shows a dash, never 0.
  */
 export function Metrics() {
@@ -47,24 +51,25 @@ export function Metrics() {
   // A figure to one place (hours, movements per project).
   const dec = (n: number | null) => (n == null ? dash : formatQty(Math.round(n * 10) / 10, locale));
 
+  const [group, setGroup] = useState<Group>('growth');
   const columns: Column[] = [
-    { key: 'signups', cell: (w) => int(w.signups) },
-    { key: 'activationRate', cell: (w) => pct(w.activationRate) },
-    { key: 'activationPending', cell: (w) => int(w.activationPending) },
-    { key: 'trialToPaidRate', cell: (w) => pct(w.trialToPaidRate) },
-    { key: 'medianHoursToFirstMovement', cell: (w) => dec(w.medianHoursToFirstMovement) },
-    { key: 'activeCompanies', cell: (w) => int(w.activeCompanies) },
-    { key: 'activeStorekeepers', cell: (w) => int(w.activeStorekeepers) },
-    { key: 'movements', cell: (w) => int(w.movements) },
-    { key: 'movementsPerActiveProject', cell: (w) => dec(w.movementsPerActiveProject) },
-    { key: 'viaQueueShare', cell: (w) => pct(w.viaQueueShare) },
-    { key: 'syncIssueRate', cell: (w) => pct(w.syncIssueRate) },
-    { key: 'mrrKes', cell: (w) => kes(w.mrrKes) },
-    { key: 'newMrrKes', cell: (w) => kes(w.newMrrKes) },
-    { key: 'expansionMrrKes', cell: (w) => kes(w.expansionMrrKes) },
-    { key: 'contractionMrrKes', cell: (w) => kes(w.contractionMrrKes) },
-    { key: 'churnedMrrKes', cell: (w) => kes(w.churnedMrrKes) },
-    { key: 'cancellations', cell: (w) => int(w.cancellations) },
+    { key: 'signups', group: 'growth', cell: (w) => int(w.signups) },
+    { key: 'activationRate', group: 'growth', cell: (w) => pct(w.activationRate) },
+    { key: 'activationPending', group: 'growth', cell: (w) => int(w.activationPending) },
+    { key: 'trialToPaidRate', group: 'growth', cell: (w) => pct(w.trialToPaidRate) },
+    { key: 'medianHoursToFirstMovement', group: 'growth', cell: (w) => dec(w.medianHoursToFirstMovement) },
+    { key: 'activeCompanies', group: 'use', cell: (w) => int(w.activeCompanies) },
+    { key: 'activeStorekeepers', group: 'use', cell: (w) => int(w.activeStorekeepers) },
+    { key: 'movements', group: 'use', cell: (w) => int(w.movements) },
+    { key: 'movementsPerActiveProject', group: 'use', cell: (w) => dec(w.movementsPerActiveProject) },
+    { key: 'viaQueueShare', group: 'use', cell: (w) => pct(w.viaQueueShare) },
+    { key: 'syncIssueRate', group: 'use', cell: (w) => pct(w.syncIssueRate) },
+    { key: 'mrrKes', group: 'money', cell: (w) => kes(w.mrrKes) },
+    { key: 'newMrrKes', group: 'money', cell: (w) => kes(w.newMrrKes) },
+    { key: 'expansionMrrKes', group: 'money', cell: (w) => kes(w.expansionMrrKes) },
+    { key: 'contractionMrrKes', group: 'money', cell: (w) => kes(w.contractionMrrKes) },
+    { key: 'churnedMrrKes', group: 'money', cell: (w) => kes(w.churnedMrrKes) },
+    { key: 'cancellations', group: 'money', cell: (w) => int(w.cancellations) },
   ];
 
   const weeks = data?.weeks ?? [];
@@ -87,101 +92,96 @@ export function Metrics() {
   }));
 
   return (
-    <section aria-labelledby="metrics-title" className="space-y-4">
-      <h1 id="metrics-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:metrics.title')}</h1>
-      <p className="text-sm text-ink-muted">{t('platform:metrics.hint')}</p>
+    <>
+      <PageHeader title={t('platform:metrics.title')} subtitle={t('platform:metrics.hint')} />
       {error && <Alert>{error}</Alert>}
-      {!data && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
+      {!data && !error && <LoadingStatus shape="record" rows={8} />}
       {data && lastFull && (
         <>
-          <section aria-labelledby="metrics-kpi-title" className="space-y-2">
-            <h2 id="metrics-kpi-title" className="text-base font-semibold text-ink">
+          <section aria-labelledby="metrics-kpi-title" className="space-y-3">
+            <h2 id="metrics-kpi-title" className="text-lg font-semibold text-ink">
               {t('platform:metrics.kpiTitle')} <bdi className="tabular-nums">{lastFull.weekStart}</bdi>
             </h2>
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {/* One panel split by hairlines, as the dashboard's figures are. */}
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-slate-200 shadow-card md:grid-cols-3">
               {kpis.map((kpi) => (
-                <div key={kpi.key} className="rounded-card border border-slate-200 bg-card p-3">
-                  <dt className="text-xs font-semibold text-ink-muted">{t(`platform:metrics.col.${kpi.key}`)}</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums text-ink"><bdi>{kpi.value(lastFull)}</bdi></dd>
+                <div key={kpi.key} className="bg-card p-4 sm:p-6">
+                  <dt className="text-sm text-ink-muted">{t(`platform:metrics.col.${kpi.key}`)}</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums text-ink sm:text-2xl"><bdi>{kpi.value(lastFull)}</bdi></dd>
                 </div>
               ))}
             </dl>
           </section>
 
-          <section aria-labelledby="metrics-weeks-title" className="space-y-2">
-            <h2 id="metrics-weeks-title" className="text-base font-semibold text-ink">{t('platform:metrics.weeksTitle')}</h2>
-            <p className="text-sm text-ink-muted">{t('platform:metrics.weeksHint')}</p>
-            <TableWrap label={t('platform:metrics.weeksTitle')} className="rounded-card border border-slate-200 bg-card">
-              <table aria-labelledby="metrics-weeks-title" className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th scope="col" className={th}>{t('platform:metrics.col.weekStart')}</th>
-                    {columns.map((c) => (
-                      <th key={c.key} scope="col" className={thNum}>{t(`platform:metrics.col.${c.key}`)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...weeks].reverse().map((w) => (
-                    <tr key={w.weekStart} className="border-b border-slate-100 last:border-0">
-                      <th scope="row" className={`${td} text-start font-normal tabular-nums`}><bdi>{w.weekStart}</bdi></th>
-                      {columns.map((c) => (
-                        <td key={c.key} className={tdNum}><bdi>{c.cell(w)}</bdi></td>
+          <Card title={t('platform:metrics.weeksTitle')}>
+            <div className="space-y-4">
+              <p className="text-sm text-ink-muted">{t('platform:metrics.weeksHint')}</p>
+              <SegmentedControl
+                name="metrics-group"
+                variant="toggle"
+                label={t('platform:metrics.groupLabel')}
+                labelHidden
+                value={group}
+                onChange={(next) => setGroup(next as Group)}
+                options={GROUPS.map((value) => ({ value, label: t(`platform:metrics.group.${value}`) }))}
+              />
+              <TableWrap label={t('platform:metrics.weeksTitle')} className="-mx-5 sm:mx-0">
+                <table className={`${TABLE} ${TABLE_DENSE}`}>
+                  <caption className="sr-only">{t('platform:metrics.weeksTitle')}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" className={`${TH} ${TH_WRAPS} sticky start-0 bg-card`}>{t('platform:metrics.col.weekStart')}</th>
+                      {columns.filter((c) => c.group === group).map((c) => (
+                        <th key={c.key} scope="col" className={`${TH_END} ${TH_WRAPS} min-w-24`}>{t(`platform:metrics.col.${c.key}`)}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </section>
+                  </thead>
+                  <tbody>
+                    {[...weeks].reverse().map((w) => (
+                      <tr key={w.weekStart}>
+                        <th scope="row" className={`${TD} sticky start-0 whitespace-nowrap bg-card text-start font-normal tabular-nums`}><bdi>{w.weekStart}</bdi></th>
+                        {columns.filter((c) => c.group === group).map((c) => (
+                          <td key={c.key} className={`${TD_NUM} whitespace-nowrap`}><bdi>{c.cell(w)}</bdi></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </div>
+          </Card>
 
-          <section aria-labelledby="metrics-sources-title" className="space-y-2">
-            <h2 id="metrics-sources-title" className="text-base font-semibold text-ink">{t('platform:metrics.signupSources')}</h2>
-            <p className="text-sm text-ink-muted">{t('platform:metrics.signupSourcesHint')}</p>
-            <TableWrap label={t('platform:metrics.signupSources')} className="rounded-card border border-slate-200 bg-card">
-              <table aria-labelledby="metrics-sources-title" className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th scope="col" className={th}>{t('platform:metrics.col.source')}</th>
-                    <th scope="col" className={thNum}>{t('platform:metrics.col.signupCount')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sourceTotals.map((r) => (
-                    <tr key={r.source} className="border-b border-slate-100 last:border-0">
-                      <th scope="row" className={`${td} text-start font-normal`}>{t(`platform:metrics.source.${r.source}`)}</th>
-                      <td className={tdNum}><bdi>{int(r.count)}</bdi></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </section>
-
-          <section aria-labelledby="metrics-reasons-title" className="space-y-2">
-            <h2 id="metrics-reasons-title" className="text-base font-semibold text-ink">{t('platform:metrics.reasonsTitle')}</h2>
-            <p className="text-sm text-ink-muted">{t('platform:metrics.reasonsHint')}</p>
-            <TableWrap label={t('platform:metrics.reasonsTitle')} className="rounded-card border border-slate-200 bg-card">
-              <table aria-labelledby="metrics-reasons-title" className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th scope="col" className={th}>{t('platform:metrics.col.reason')}</th>
-                    <th scope="col" className={thNum}>{t('platform:metrics.col.companyWeeks')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reasonTotals.map((r) => (
-                    <tr key={r.reason} className="border-b border-slate-100 last:border-0">
-                      <th scope="row" className={`${td} text-start font-normal`}>{t(`platform:metrics.reasons.${r.reason}`)}</th>
-                      <td className={tdNum}><bdi>{int(r.count)}</bdi></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </section>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Tally
+              title={t('platform:metrics.signupSources')}
+              hint={t('platform:metrics.signupSourcesHint')}
+              rows={sourceTotals.map((r) => ({ key: r.source, label: t(`platform:metrics.source.${r.source}`), value: int(r.count) }))}
+            />
+            <Tally
+              title={t('platform:metrics.reasonsTitle')}
+              hint={t('platform:metrics.reasonsHint')}
+              rows={reasonTotals.map((r) => ({ key: r.reason, label: t(`platform:metrics.reasons.${r.reason}`), value: int(r.count) }))}
+            />
+          </div>
         </>
       )}
-    </section>
+    </>
+  );
+}
+
+/** A short list of names and counts. */
+function Tally({ title, hint, rows }: { title: string; hint: string; rows: { key: string; label: string; value: ReactNode }[] }) {
+  return (
+    <Card title={title}>
+      <p className="mb-2 text-sm text-ink-muted">{hint}</p>
+      <dl className="divide-y divide-slate-100 text-md">
+        {rows.map((r) => (
+          <div key={r.key} className="flex justify-between gap-4 py-2.5">
+            <dt>{r.label}</dt>
+            <dd className="font-semibold tabular-nums"><bdi>{r.value}</bdi></dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
   );
 }

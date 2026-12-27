@@ -121,49 +121,53 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(within(kpis).getByText('KES 45,500')).toBeInTheDocument();
     expect(within(kpis).getByText('24.3%')).toBeInTheDocument();
 
-    const weeks = screen.getByRole('table', { name: 'Week by week' });
-    const rows = within(weeks).getAllByRole('row').slice(1);
+    // Growth, use and money are three views of one table.
+    const weekRows = () => within(screen.getByRole('table', { name: 'Week by week' })).getAllByRole('row').slice(1);
+    let rows = weekRows();
     expect(rows).toHaveLength(12);
     // Newest first: the week in progress on top.
     expect(within(rows[0]!).getByRole('rowheader')).toHaveTextContent(MONDAYS[11]!);
-    expect(rows[0]).toHaveTextContent('KES 46,000');
-    expect(rows[1]).toHaveTextContent('1,234');
-    expect(rows[1]).toHaveTextContent('137.1');
     expect(rows[1]).toHaveTextContent('5.5');
     expect(rows[1]).toHaveTextContent('25%');
+    await userEvent.click(screen.getByRole('radio', { name: 'Money' }));
+    expect(weekRows()[0]).toHaveTextContent('KES 46,000');
+    expect(weekRows()[11]).not.toHaveTextContent('KES 0');
+    await userEvent.click(screen.getByRole('radio', { name: 'Use' }));
+    rows = weekRows();
+    expect(rows[1]).toHaveTextContent('1,234');
+    expect(rows[1]).toHaveTextContent('137.1');
     expect(rows[1]).toHaveTextContent('3.2%');
     // A week the rollup never reached: a dash, never 0, in every rollup column.
     const oldest = rows[11]!;
     expect(within(oldest).getByRole('rowheader')).toHaveTextContent(MONDAYS[0]!);
-    expect(within(oldest).getAllByText('—').length).toBeGreaterThanOrEqual(11);
+    expect(within(oldest).getAllByText('—').length).toBeGreaterThanOrEqual(5);
     // Each dash is hidden from screen readers and read as words instead.
     const dashCell = within(oldest).getAllByText('—')[0]!;
     expect(dashCell).toHaveAttribute('aria-hidden', 'true');
     expect(dashCell.nextElementSibling).toHaveTextContent('Not counted');
     expect(dashCell.nextElementSibling).toHaveClass('sr-only');
-    expect(oldest).not.toHaveTextContent('KES 0');
   });
 
   it('sums the cancel reasons over the weeks, every reason listed', async () => {
     stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
     renderAt('/platform/metrics');
-    const table = await screen.findByRole('table', { name: 'Why companies cancelled' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const table = await screen.findByRole('region', { name: 'Why companies cancelled' });
+    const rows = within(table).getAllByRole('term');
     expect(rows).toHaveLength(CANCEL_REASONS.length + 1);
-    const count = (label: string) => rows.find((r) => within(r).getByRole('rowheader').textContent === label)!.querySelector('td')!.textContent;
+    const count = (label: string) => rows.find((r) => r.textContent === label)!.nextElementSibling!.textContent;
     expect(count('Too expensive')).toBe('3');
     expect(count('Switched to another tool')).toBe('1');
     expect(count('No reason given')).toBe('1');
     expect(count('Other')).toBe('0');
   });
 
-  it('the signups-by-source table shows one row per source with its 12-week total', async () => {
+  it('the signups-by-source list shows one row per source with its 12-week total', async () => {
     stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
     renderAt('/platform/metrics');
-    const table = await screen.findByRole('table', { name: 'Signups by source' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const table = await screen.findByRole('region', { name: 'Signups by source' });
+    const rows = within(table).getAllByRole('term');
     expect(rows).toHaveLength(6);
-    const count = (label: string) => rows.find((r) => within(r).getByRole('rowheader').textContent === label)!.querySelector('td')!.textContent;
+    const count = (label: string) => rows.find((r) => r.textContent === label)!.nextElementSibling!.textContent;
     expect(count('Search engine')).toBe('3');
     expect(count('Friend or colleague')).toBe('1');
     expect(count('Not given')).toBe('1');
@@ -177,8 +181,9 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     });
     stubApi({ '/platform/metrics?weeks=12': reply(200, { ...body, weeks: old }) });
     renderAt('/platform/metrics');
-    const sources = await screen.findByRole('table', { name: 'Signups by source' });
-    expect(within(sources).getAllByRole('row').slice(1).map((r) => r.querySelector('td')!.textContent)).toEqual(['0', '0', '0', '0', '0', '0']);
+    const sources = await screen.findByRole('region', { name: 'Signups by source' });
+    expect(within(sources).getAllByRole('definition').map((d) => d.textContent)).toEqual(['0', '0', '0', '0', '0', '0']);
+    await userEvent.click(screen.getByRole('radio', { name: 'Use' }));
     const rows = within(screen.getByRole('table', { name: 'Week by week' })).getAllByRole('row').slice(1);
     expect(rows[1]).toHaveTextContent('1,234');
     expect(rows[1]).not.toHaveTextContent('3.2%');
@@ -188,7 +193,8 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     await setLocale('ar');
     stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
     renderAt('/platform/metrics');
-    const weeks = await screen.findByRole('table', { name: arPlatform.metrics.weeksTitle });
+    await userEvent.click(await screen.findByRole('radio', { name: arPlatform.metrics.group.use }));
+    const weeks = screen.getByRole('table', { name: arPlatform.metrics.weeksTitle });
     const text = weeks.textContent ?? '';
     expect(text).toContain('1,234');
     expect(text).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
@@ -203,8 +209,8 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
   it('shows a dash, not 0, for every reason when no week in the range was counted', async () => {
     stubApi({ '/platform/metrics?weeks=12': reply(200, { ...body, weeks: MONDAYS.map(empty) }) });
     renderAt('/platform/metrics');
-    const table = await screen.findByRole('table', { name: 'Why companies cancelled' });
-    const cells = within(table).getAllByRole('cell');
+    const table = await screen.findByRole('region', { name: 'Why companies cancelled' });
+    const cells = within(table).getAllByRole('definition');
     expect(cells).toHaveLength(CANCEL_REASONS.length + 1);
     for (const cell of cells) {
       expect(cell).toHaveTextContent('—');

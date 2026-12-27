@@ -13,9 +13,8 @@ import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { Money } from './ui/Figures';
 import { TableWrap } from './ui/TableWrap';
-import { cellLabel } from './ui/cellLabel';
 import {
-  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, STACK_TR_THREE, TABLE, TABLE_DENSE, TH, TH_END, TH_WRAPS,
+  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, STACK_TR_THREE, TABLE, TABLE_DENSE, TH, TH_END, TH_WRAPS, cellLabel,
 } from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 

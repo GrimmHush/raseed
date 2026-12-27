@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
@@ -14,14 +16,13 @@ import { instantFor, isValidReason, nearBackdateLimit } from '../components/move
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
-import { Button, BACK_LINK } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Dialog } from '../components/ui/Dialog';
-import { PageHeader } from '../components/ui/PageHeader';
+import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD, STACK_TR, TABLE, TH, TH_NUM,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD, STACK_TR, TABLE, TH, TH_NUM, cellLabel,
 } from '../components/ui/table';
-import { cellLabel } from '../components/ui/cellLabel';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Money } from '../components/ui/Figures';

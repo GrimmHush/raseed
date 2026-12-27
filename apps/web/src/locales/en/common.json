@@ -135,10 +135,9 @@
       "OPTION": "Choose one of the listed options."
     }
   },
-  "toast": { "saved": "Saved", "added": "Added", "removed": "Removed", "itemSaved": "Item saved", "copied": "Copied" },
+  "toast": { "saved": "Saved", "added": "Added", "removed": "Removed", "itemSaved": "Item saved" },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry", "reload": "Reload" },
   "currency": { "KES": "KES", "EGP": "EGP", "TRY": "TRY", "USD": "USD" },
-  "state": { "loading": "Loading…", "offline": "Offline" },
   "filters": {
     "label": "Active filters",
     "remove": "Remove filter {{label}}: {{value}}",

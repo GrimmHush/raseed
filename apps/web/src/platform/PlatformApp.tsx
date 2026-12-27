@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Locale, type LocaleValue } from '@raseed/shared';
 import { RouteFocus } from '../components/RouteFocus';
 import { LiveAnnouncer } from '../components/ui/LiveAnnouncer';
@@ -39,30 +39,46 @@ export function PlatformLanguageToggle() {
   );
 }
 
+const TABS = [
+  { to: '/platform', key: 'companies' },
+  { to: '/platform/metrics', key: 'metrics' },
+  { to: '/platform/audit', key: 'audit' },
+] as const;
+
 function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation(['platform', 'common']);
   const admin = usePlatformAdmin();
+  const { pathname } = useLocation();
+  // A company's own page belongs to the companies.
+  const here = TABS.find((tab) => tab.to === pathname)?.to ?? '/platform';
   return (
-    <div className="min-h-dvh bg-slate-50">
+    <div className="min-h-dvh bg-surface">
       <header className="border-b border-slate-200 bg-card">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
-          <div className="flex min-w-0 items-baseline gap-2">
+        <div className="mx-auto grid w-full max-w-6xl grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6 lg:grid-cols-[auto_1fr_auto]">
+          <div className="flex min-w-0 items-center gap-3">
             <span><BrandMark /><span className="sr-only">{t('common:app.name')}</span></span>
-            <span className="text-sm text-ink-subtle">{t('platform:nav.title')}</span>
+            <span className="border-s border-slate-200 ps-3 text-sm text-ink-muted">{t('platform:nav.title')}</span>
           </div>
-          <nav className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
-            <Link to="/platform" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
-            <Link to="/platform/audit" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.audit')}</Link>
-            <Link to="/platform/metrics" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.metrics')}</Link>
-          </nav>
-          <div className="flex items-center gap-2">
-            {admin && <span className="truncate text-sm text-ink-subtle"><bdi>{admin.name}</bdi></span>}
+          <div className="-me-3 flex items-center lg:order-last">
+            {admin && <span className="me-2 hidden truncate text-sm text-ink-muted sm:block"><bdi>{admin.name}</bdi></span>}
             <PlatformLanguageToggle />
-            <Button variant="ghost" onClick={signOutPlatform}>{t('platform:nav.signOut')}</Button>
+            <Button variant="ghost" size="sm" onClick={signOutPlatform}>{t('platform:nav.signOut')}</Button>
           </div>
+          <nav aria-label={t('platform:nav.title')} className="col-span-full -mx-1 flex gap-1 lg:col-auto lg:mx-0">
+            {TABS.map((tab) => (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                aria-current={here === tab.to ? 'page' : undefined}
+                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-4 text-sm font-semibold text-ink-muted transition duration-150 hover:bg-slate-100 aria-[current=page]:bg-brand-50 aria-[current=page]:text-brand-800 lg:flex-none"
+              >
+                {t(`platform:nav.${tab.key}`)}
+              </Link>
+            ))}
+          </nav>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">{children}</main>
     </div>
   );
 }

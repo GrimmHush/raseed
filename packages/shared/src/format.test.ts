@@ -31,7 +31,7 @@ describe('formatInt', () => {
 });
 
 describe('formatQtyUnit', () => {
-  // U+202F no-break space between the figure and the unit; the unit is isolated in FSI (U+2068) ... PDI (U+2069).
+  // U+00A0 no-break space between the figure and the unit; the unit is isolated in FSI (U+2068) ... PDI (U+2069).
   it('joins the formatted quantity and the isolated unit in English', () => {
     expect(formatQtyUnit('1234.5', 'bags', 'en')).toBe('1,234.5\u00A0\u2068bags\u2069');
   });

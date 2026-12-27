@@ -43,9 +43,6 @@ export function buttonLinkClass(variant: keyof typeof VARIANTS = 'secondary', si
   return `inline-flex w-fit items-center justify-center whitespace-nowrap active:scale-[0.97] ${buttonClass(variant, size)}`;
 }
 
-/** The link above a screen's title that goes back to its list: close to the title it belongs to, not a section of its own. */
-export const BACK_LINK = '-mb-5 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline';
-
 export function Button({
   variant = 'primary',
   size = 'md',
