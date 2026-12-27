@@ -18,7 +18,7 @@ export function StaleWriteAlert({ onReload }: { onReload: () => void }) {
   return (
     <Alert>
       <p>{forCode(ERROR_CODES.STALE_WRITE)}</p>
-      <Button variant="ghost" className="mt-1" onClick={onReload}>{t('common:actions.reload')}</Button>
+      <Button variant="secondary" className="mt-1" onClick={onReload}>{t('common:actions.reload')}</Button>
     </Alert>
   );
 }

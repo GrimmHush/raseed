@@ -55,14 +55,14 @@ export function BottomNav({ hidden }: { hidden: boolean }) {
               to={entry.to}
               end={entry.to === '/'}
               // The bar is 3.5rem tall (--bottom-nav): a 20px icon and two tight lines of text-xs fit in it, so a label
-              // that wraps ("Record movement" at 320px) does not make the bar taller than the space kept for it.
+              // that wraps does not make the bar taller than the space kept for it. "Record" is short for the same reason.
               className={({ isActive }) =>
                 `relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-0.5 text-center text-xs leading-tight transition duration-150 active:scale-95 ${
                   isActive ? 'font-semibold text-brand-700' : 'text-ink-muted'
                 }`}
             >
               <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
-              <span className="max-w-full break-words">{t(entry.labelKey)}</span>
+              <span className="max-w-full break-words">{t(entry.to === '/movements/new' ? 'nav.record' : entry.labelKey)}</span>
               {/* After the label, so the link's name reads "Alerts, 4 open alerts" as the sidebar's does; drawn at the
                   icon's top end corner. */}
               {entry.to === '/alerts' && alertCounts && badgeCount(alertCounts) > 0 && (

@@ -18,7 +18,10 @@ import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Dialog } from '../components/ui/Dialog';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD, STACK_TR, TABLE, TH, TH_NUM,
+} from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Money } from '../components/ui/Figures';
@@ -30,6 +33,7 @@ import { readReference } from '../offline/reference';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -118,6 +122,7 @@ export function TransferDetail() {
             {queuedBackdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
           </div>
         )}
+        {!view && !loadError && <LoadingStatus shape="record" />}
         {view && (
           <>
             <Header view={view} locale={locale} />
@@ -131,7 +136,7 @@ export function TransferDetail() {
               />
             )}
             {view.canCancel && !offline && (
-              <Button variant="ghost" writes className="min-h-11 text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
+              <Button variant="secondary" writes className="min-h-11 !text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
             )}
             {cancelling && (
               <CancelDialog
@@ -187,19 +192,20 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
   const { t } = useTranslation('transfers');
   return (
     <Card title={t('detail.lines')}>
-      <TableWrap label={t('detail.lines')}>
-        <table className={TABLE}>
+      <TableWrap label={t('detail.lines')} className="-mx-4 sm:mx-0">
+        {/* Explicit roles: display:grid on table parts drops their semantics in Safari (as on the item list, M21). */}
+        <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
           <caption className="sr-only">{t('detail.lines')}</caption>
-          <thead>
-            <tr>
-              <th scope="col" className={TH}>{t('detail.item')}</th>
-              <th scope="col" className={TH_NUM}>{t('detail.sent')}</th>
-              <th scope="col" className={TH_NUM}>{t('detail.received')}</th>
-              <th scope="col" className={TH_NUM}>{t('detail.short')}</th>
-              <th scope="col" className={TH_NUM}>{t('detail.shortValue')}</th>
+          <thead role="rowgroup" className={STACK_THEAD}>
+            <tr role="row">
+              <th role="columnheader" scope="col" className={TH}>{t('detail.item')}</th>
+              <th role="columnheader" scope="col" className={TH_NUM}>{t('detail.sent')}</th>
+              <th role="columnheader" scope="col" className={TH_NUM}>{t('detail.received')}</th>
+              <th role="columnheader" scope="col" className={TH_NUM}>{t('detail.short')}</th>
+              <th role="columnheader" scope="col" className={TH_NUM}>{t('detail.shortValue')}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className={STACK_TBODY}>
             {view.lines.map((line) => <LineRow key={line.id} line={line} locale={locale} />)}
           </tbody>
         </table>
@@ -212,16 +218,19 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
   const { t } = useTranslation('transfers');
   const short = line.shortQty !== null && dec(line.shortQty).greaterThan(0);
   const qty = (value: string | null) => (value === null ? '' : formatQtyUnit(value, line.item.unit, locale));
+  const figure = `${STACK_TD_NUM} ${STACK_LABEL}`;
+  // The card leaves out what there is nothing to say about: no shortage, no value of one.
+  const shortCell = `${short ? figure : `${STACK_TD_NUM} ${STACK_HIDE}`} ${short ? 'font-semibold text-danger-700' : ''}`;
   return (
-    <tr className={short ? 'bg-danger-50' : undefined}>
-      <td className={TD}>
+    <tr role="row" className={`${STACK_TR} ${short ? 'bg-danger-50' : ''}`}>
+      <td role="cell" className={`${STACK_TD} ${STACK_FULL}`}>
         <span className="block font-mono text-xs font-semibold text-ink"><bdi>{line.item.code}</bdi></span>
         <span className="block text-ink-muted"><bdi>{displayName(line.item, locale)}</bdi></span>
       </td>
-      <td className={TD_NUM}>{qty(line.sentQty)}</td>
-      <td className={TD_NUM}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>
-      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}>{line.shortQty === null ? '' : qty(line.shortQty)}</td>
-      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}><Money value={line.shortValue} empty="" /></td>
+      <td role="cell" className={figure} {...cellLabel(t('detail.sent'))}>{qty(line.sentQty)}</td>
+      <td role="cell" className={figure} {...cellLabel(t('detail.received'))}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>
+      <td role="cell" className={shortCell} {...cellLabel(t('detail.short'))}>{line.shortQty === null ? '' : qty(line.shortQty)}</td>
+      <td role="cell" className={shortCell} {...cellLabel(t('detail.shortValue'))}><Money value={line.shortValue} empty="" /></td>
     </tr>
   );
 }

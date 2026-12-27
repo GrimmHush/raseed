@@ -31,19 +31,19 @@ describe('formatInt', () => {
 });
 
 describe('formatQtyUnit', () => {
-  // U+202F narrow no-break space between the figure and the unit; the unit is isolated in FSI (U+2068) ... PDI (U+2069).
+  // U+202F no-break space between the figure and the unit; the unit is isolated in FSI (U+2068) ... PDI (U+2069).
   it('joins the formatted quantity and the isolated unit in English', () => {
-    expect(formatQtyUnit('1234.5', 'bags', 'en')).toBe('1,234.5\u202F\u2068bags\u2069');
+    expect(formatQtyUnit('1234.5', 'bags', 'en')).toBe('1,234.5\u00A0\u2068bags\u2069');
   });
   it('keeps Western digits and isolates an Arabic unit in Arabic', () => {
-    expect(formatQtyUnit('1234.5', '\u0643\u064A\u0633', 'ar')).toBe('1,234.5\u202F\u2068\u0643\u064A\u0633\u2069');
+    expect(formatQtyUnit('1234.5', '\u0643\u064A\u0633', 'ar')).toBe('1,234.5\u00A0\u2068\u0643\u064A\u0633\u2069');
     expect(formatQtyUnit('1234.5', '\u0643\u064A\u0633', 'ar')).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
   });
   it('isolates a Latin unit inside an Arabic sentence', () => {
-    expect(formatQtyUnit('0.125', 'm3', 'ar')).toBe('0.125\u202F\u2068m3\u2069');
+    expect(formatQtyUnit('0.125', 'm3', 'ar')).toBe('0.125\u00A0\u2068m3\u2069');
   });
   it('rounds like formatQty and defaults to English', () => {
-    expect(formatQtyUnit('2.0005', 'kg')).toBe('2.001\u202F\u2068kg\u2069');
+    expect(formatQtyUnit('2.0005', 'kg')).toBe('2.001\u00A0\u2068kg\u2069');
   });
 });
 

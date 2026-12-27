@@ -176,7 +176,7 @@ export function Catalog() {
           </Card>
         ) : (
           <div className={`${TABLE_WRAP} rounded-card bg-card shadow-card`}>
-            {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
+            {/* One table at every width: from sm up it is a grid, below sm each row is a card (code and name, the quantity beside them, actions under). */}
             <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} ${STACK_TABLE}`}>
               <thead role="rowgroup" className={STACK_THEAD}>
                 <tr role="row">
@@ -192,15 +192,15 @@ export function Catalog() {
                   const qty = stock && stock !== 'failed' ? (stock.qtyById.get(item.id) ?? '0') : null;
                   const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
                   return (
-                    <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
-                      <td role="cell" className={`${STACK_TD} basis-full sm:basis-auto`}>
+                    <tr role="row" key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 pb-1.5 pt-4 sm:table-row sm:p-0">
+                      <td role="cell" className={`${STACK_TD} col-start-1`}>
                         <span className="block font-mono text-sm font-semibold text-ink"><bdi>{item.code}</bdi></span>
                       </td>
-                      <td role="cell" className={`${STACK_TD} min-w-0 basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${STACK_TD} col-start-1`}>
                         <span className="block truncate text-ink-muted"><bdi>{displayName(item, locale)}</bdi></span>
                       </td>
                       <td role="cell" className={`${STACK_TD} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
-                      <td role="cell" className={`${STACK_TD} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
+                      <td role="cell" className={`${STACK_TD} col-start-2 row-span-2 row-start-1 text-end font-semibold tabular-nums sm:font-normal`}>
                         {qty === null ? (
                           <>
                             <span aria-hidden="true">{DASH}</span>
@@ -210,7 +210,7 @@ export function Catalog() {
                           <bdi>{formatQty(qty, locale)}<span className="sm:hidden">{'\u00A0'}{item.unit}</span></bdi>
                         )}
                         {lowIn > 0 && (
-                          <span className="ms-2">
+                          <span className="mt-1 block sm:ms-2 sm:mt-0 sm:inline">
                             <Badge tone="danger">
                               {t('catalog:low')}
                               {companyWide && <span className="sr-only">{`: ${t('catalog:lowIn', { count: lowIn })}`}</span>}
@@ -218,8 +218,8 @@ export function Catalog() {
                           </span>
                         )}
                       </td>
-                      <td role="cell" className={`${STACK_TD} basis-full sm:basis-auto`}>
-                        <div className="flex items-center gap-3 sm:justify-end">
+                      <td role="cell" className={`${STACK_TD} col-span-full`}>
+                        <div className="-ms-2 flex items-center gap-3 sm:ms-0 sm:justify-end">
                           {!item.active && (
                             <Badge tone="neutral">{t('catalog:inactive')}</Badge>
                           )}
@@ -250,7 +250,7 @@ export function Catalog() {
         ))}
 
         {page?.nextCursor && (
-          <Button variant="ghost" loading={loadingMore} onClick={() => void loadMore()}>{t('catalog:loadMore')}</Button>
+          <Button variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>{t('catalog:loadMore')}</Button>
         )}
 
         <CategoryPanel />

@@ -22,6 +22,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
 import { useToast } from '../components/ui/LiveAnnouncer';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
 const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
@@ -222,6 +223,7 @@ export function Projects() {
           </div>
         )}
 
+        {data === null && loadError === null && <LoadingStatus rows={3} />}
         {usage && (
           <p className="text-sm text-ink-muted">
             {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}

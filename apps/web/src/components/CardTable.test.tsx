@@ -479,15 +479,16 @@ describe('CardTable on a phone', () => {
     await setLocale('en');
   });
 
-  it('a ledger row keeps table roles and labels date, type, quantity and running quantity for the card view', () => {
+  it('a ledger row keeps table roles and labels date, quantity and running quantity for the card view', () => {
     render(<CardTable rows={[row('r1')]} locale="en" timeZone={ZONE} itemId={ITEM} />);
     expect(screen.getByRole('table')).toBeInTheDocument();
     const cells = within(screen.getAllByRole('row')[1]!).getAllByRole('cell');
-    expect(cells[0]).toHaveAttribute('data-label', 'Date:');
+    expect(cells[0]).toHaveAttribute('data-label', 'Date');
     expect(cells[0]).toHaveTextContent(/^2026-11-03$/);
-    expect(cells[1]).toHaveAttribute('data-label', 'Type:');
-    expect(cells.find((c) => c.getAttribute('data-cell') === 'qty')).toHaveAttribute('data-label', 'In:');
-    expect(screen.getByTestId('running-qty')).toHaveAttribute('data-label', 'Balance quantity:');
+    // The card's first line, which names itself.
+    expect(cells[1]).not.toHaveAttribute('data-label');
+    expect(cells.find((c) => c.getAttribute('data-cell') === 'qty')).toHaveAttribute('data-label', 'In');
+    expect(screen.getByTestId('running-qty')).toHaveAttribute('data-label', 'Balance quantity');
     // The label is generated content: the cell's text is still the value alone.
     expect(screen.getByTestId('running-qty')).toHaveTextContent(/^100$/);
   });
@@ -495,8 +496,8 @@ describe('CardTable on a phone', () => {
   it("an issue's card shows its quantity under Out, a receipt's under In", () => {
     render(<CardTable rows={[row('r1'), row('i1', { type: 'ISSUE', direction: 'OUT', qty: '5' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
     const [receipt, issue] = screen.getAllByRole('row').slice(1).map((r) => r.querySelector('[data-cell="qty"]')!);
-    expect(receipt).toHaveAttribute('data-label', 'In:');
-    expect(issue).toHaveAttribute('data-label', 'Out:');
+    expect(receipt).toHaveAttribute('data-label', 'In');
+    expect(issue).toHaveAttribute('data-label', 'Out');
     expect(issue).toHaveTextContent(/^5$/);
     // The empty other column carries no label and is hidden on a card.
     const empty = screen.getAllByRole('row')[2]!.querySelectorAll('td[role="cell"]:not([data-cell])');

@@ -68,6 +68,7 @@ import { markUsed } from '../pwa/installStore';
 import { movementTags } from './movementTags';
 import { displayName } from '../components/itemName';
 import { Page } from '../components/ui/Page';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
 export type EntryMode = 'create' | 'correct' | 'request';
@@ -260,7 +261,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
+            <Button variant="secondary" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
         {confirming && retry && (
@@ -273,7 +274,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
             onConfirm={() => setConfirmedId(retry.issueId)}
           />
         )}
-        {!projects && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
+        {!projects && !loadError && <LoadingStatus shape="form" rows={5} />}
         {session && projects && ready && !confirming && (projects.length === 0
           ? <Card><EmptyState title={t('movements:entry.noProjects')} /></Card>
           : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} readCurrency={readCurrency} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}

@@ -25,8 +25,8 @@ describe('table classes', () => {
     expect(TABLE_SCROLL_Y).toBe('table-scroll-y');
   });
 
-  it('stacked rows are flex below sm and table rows from sm', () => {
-    expect(STACK_TR).toMatch(/(^| )flex( |$)/);
+  it('stacked rows are a grid below sm and table rows from sm', () => {
+    expect(STACK_TR).toMatch(/(^| )grid grid-cols-2( |$)/);
     expect(STACK_TR).toContain('sm:table-row');
   });
 

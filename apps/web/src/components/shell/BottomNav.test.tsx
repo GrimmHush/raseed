@@ -40,10 +40,10 @@ describe('BottomNav', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  // D-192 ruling 1: four links per role, labels from NAV_ENTRIES.
+  // D-192 ruling 1: four links per role, labels from NAV_ENTRIES ("Record" is short here, so that it fits).
   it.each([
-    ['STOREKEEPER', ['Record movement', 'Transfers', 'Items', 'Alerts']],
-    ['STORES_MANAGER', ['Dashboard', 'Record movement', 'Items', 'Alerts']],
+    ['STOREKEEPER', ['Record', 'Transfers', 'Items', 'Alerts']],
+    ['STORES_MANAGER', ['Dashboard', 'Record', 'Items', 'Alerts']],
     ['MANAGEMENT', ['Dashboard', 'Reports', 'Items', 'Alerts']],
     ['ACCOUNTANT', ['Reports', 'Items', 'Transfers', 'Alerts']],
   ])('each role gets its four links (%s)', (role, expected) => {
@@ -129,7 +129,7 @@ describe('BottomNav', () => {
     renderBar('STOREKEEPER');
     expect(screen.getByRole('navigation', { name: 'روابط سريعة' })).toBeInTheDocument();
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map((a) => a.textContent)).toEqual(
-      ['تسجيل حركة', 'التحويلات', 'الأصناف', 'التنبيهات'],
+      ['تسجيل', 'التحويلات', 'الأصناف', 'التنبيهات'],
     );
   });
 

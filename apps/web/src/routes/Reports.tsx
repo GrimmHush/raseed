@@ -46,6 +46,7 @@ import {
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /** A windowed table's row height in px: every rendered row is pinned to at least this (M17-o). The hook measures
  *  the first rendered row once and uses that instead when it differs, e.g. under a larger root font (M18, D-176). */
@@ -265,25 +266,26 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
       {error && (
         <div className="space-y-2">
           <Alert>{error}</Alert>
-          <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+          <Button variant="secondary" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
         </div>
       )}
 
-      {loading && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
+      {loading && <LoadingStatus rows={8} />}
 
       {result && (
         <Card
           title={result.title}
           className="space-y-4"
           actions={result.provisional && (
-            <span data-testid="provisional-badge">
+            // A whole sentence: on a phone it may take two lines.
+            <span data-testid="provisional-badge" className="[&>span]:whitespace-normal">
               <Badge tone="warning">{t('reports:provisional')}</Badge>
             </span>
           )}
         >
           <div className="flex flex-wrap gap-3">
-            <Button variant="ghost" className="min-h-11" loading={download.busy && format === 'pdf'} disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
-            <Button variant="ghost" className="min-h-11" loading={download.busy && format === 'xlsx'} disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
+            <Button variant="secondary" className="min-h-11" loading={download.busy && format === 'pdf'} disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
+            <Button variant="secondary" className="min-h-11" loading={download.busy && format === 'xlsx'} disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
           </div>
           {download.busy && <p role="status" className="text-sm text-ink-muted">{t('reports:downloading')}</p>}
           {download.error && <Alert>{download.error}</Alert>}
@@ -385,7 +387,7 @@ function ReportTable({
   const cards = !windowed;
   const cell = (c: ReportColumn, text: string, label: string | null) => {
     if (!cards) return `${TD} ${align(c)} whitespace-nowrap`;
-    const place = text === '' ? STACK_HIDE : c.key === 'name' ? STACK_FULL : '';
+    const place = text === '' ? STACK_HIDE : c.key === 'name' ? STACK_FULL : c.key === 'code' ? `${STACK_FULL} -mb-3` : '';
     return `${STACK_TD} ${isNumeric(c.kind) ? 'tabular-nums sm:text-end' : 'text-start'} ${place}${label === null ? '' : ` ${STACK_LABEL}`}`;
   };
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
@@ -416,7 +418,7 @@ function ReportTable({
         </SelectField>
       </div>
     )}
-    <TableWrap label={label} sticky {...win.scroll}>
+    <TableWrap label={label} sticky className={cards ? '-mx-4 sm:mx-0' : ''} {...win.scroll}>
       {/* Windowed, the table says how many rows it has (header, data, totals) and each row its index (M18, D-176). */}
       <table role="table" className={cards ? `${TABLE} ${STACK_TABLE}` : TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
         <caption className="sr-only">{sortable ? `${label}. ${t('common:table.sortableHint')}` : label}</caption>
@@ -455,7 +457,7 @@ function ReportTable({
                   const text = cellText(c, row, result.locale);
                   const label = c.key === 'code' || c.key === 'name' ? null : c.label;
                   return (
-                    <td role="cell" key={c.key} className={cell(c, text, label)} {...(cards && label !== null ? cellLabel(label, t) : {})}>
+                    <td role="cell" key={c.key} className={cell(c, text, label)} {...(cards && label !== null ? cellLabel(label) : {})}>
                       {itemId && text !== '' && (c.key === 'code' || c.key === 'name') ? (
                         <Link to={`/items/${itemId}/card`} className="font-semibold underline"><bdi>{text}</bdi></Link>
                       ) : ltr(c) ? (
@@ -480,7 +482,7 @@ function ReportTable({
                   role="cell"
                   key={c.key}
                   className={cell(c, i === labelAt ? totalLabel : valueText(c.kind, totals[c.key], locale), i === labelAt ? null : c.label)}
-                  {...(cards && i !== labelAt ? cellLabel(c.label, t) : {})}
+                  {...(cards && i !== labelAt ? cellLabel(c.label) : {})}
                 >
                   {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
                 </td>

@@ -19,6 +19,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
@@ -157,6 +158,7 @@ export function CompanySettings() {
             <RetryButton onRetry={() => load()} />
           </div>
         )}
+        {values === null && loadError === null && <LoadingStatus shape="form" rows={6} />}
         {values && (
           <Card>
             <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="space-y-4">

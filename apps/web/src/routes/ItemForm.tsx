@@ -27,6 +27,7 @@ import { useToast } from '../components/ui/LiveAnnouncer';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 import { FieldError } from '../components/ui/FieldError';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 interface Values {
   code: string;
@@ -127,10 +128,10 @@ export function ItemForm() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
+            <Button variant="secondary" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {!ready && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
+        {!ready && !loadError && <LoadingStatus shape="form" rows={6} />}
         {ready && (
           <ItemEditor
             // A different item is a different form, not the same one with stale values; so is the same item read again

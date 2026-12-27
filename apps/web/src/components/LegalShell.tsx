@@ -28,9 +28,9 @@ export function LegalShell({ children }: { children: ReactNode }) {
       </header>
       <main id="main" className="mx-auto max-w-3xl px-4 py-8 text-ink sm:px-6">{children}</main>
       <footer className="border-t border-slate-200 bg-card">
-        <nav aria-label={t('legal:pages')} className="mx-auto flex max-w-3xl flex-wrap gap-x-6 px-4 py-3 sm:px-6">
+        <nav aria-label={t('legal:pages')} className="mx-auto flex max-w-3xl flex-col px-4 sm:flex-row sm:flex-wrap sm:gap-x-6 py-3 sm:px-6">
           {PAGES.map((page) => (
-            <Link key={page.to} to={page.to} className="inline-flex min-h-11 items-center text-sm font-medium text-brand-700 underline">
+            <Link key={page.to} to={page.to} className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-brand-700 underline">
               {t(page.label)}
             </Link>
           ))}

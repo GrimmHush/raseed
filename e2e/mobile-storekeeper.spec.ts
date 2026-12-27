@@ -93,7 +93,7 @@ for (const lang of ['en', 'ar'] as const) {
         await bottomNav.getByRole('link', { name: common.nav.items, exact: true }).click();
         await expect(page.getByRole('table', { name: catalog.listLabel })).toBeVisible();
         await expectNoSidewaysScroll(page, 'the item list');
-        await bottomNav.getByRole('link', { name: common.nav.movements, exact: true }).click();
+        await bottomNav.getByRole('link', { name: common.nav.record, exact: true }).click();
         await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
         await expectNoSidewaysScroll(page, 'the movement entry screen');
       });
@@ -110,7 +110,7 @@ for (const lang of ['en', 'ar'] as const) {
         // Below sm the ledger rows are cards and the header row is display:none, so the cell's own label names it.
         const newestBalance = page.getByTestId('running-qty').first();
         await expect(newestBalance).toBeVisible();
-        await expect(newestBalance).toHaveAttribute('data-label', interpolate(common.table.cellLabel, { label: movements.card.runningQty }));
+        await expect(newestBalance).toHaveAttribute('data-label', movements.card.runningQty);
         await expect(newestBalance).toHaveText('41');
         await expectNoSidewaysScroll(page, 'the item card');
       });

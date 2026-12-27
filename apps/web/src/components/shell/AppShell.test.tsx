@@ -365,9 +365,9 @@ describe('AppShell', () => {
   it("a storekeeper's bottom bar holds Record movement", () => {
     renderShell('STOREKEEPER');
     const bar = screen.getByRole('navigation', { name: 'Quick links' });
-    expect(within(bar).getByRole('link', { name: 'Record movement' })).toHaveAttribute('href', '/movements/new');
-    // The sidebar's link and the bar's, nothing else of that name.
-    expect(screen.getAllByRole('link', { name: 'Record movement' })).toHaveLength(2);
+    expect(within(bar).getByRole('link', { name: 'Record' })).toHaveAttribute('href', '/movements/new');
+    // The sidebar's link, nothing else of that name.
+    expect(screen.getAllByRole('link', { name: 'Record movement' })).toHaveLength(1);
   });
 
   it('the bottom bar comes after the content, so the sidebar\'s links come first', () => {

@@ -43,7 +43,7 @@ export function MfaNudgeBanner() {
   return (
     <Notice data-testid="mfa-nudge">
       <span>{t('mfa.nudge.message')}</span>
-      <span className="flex flex-wrap items-center gap-2">
+      <span className="-ms-3 flex flex-wrap items-center gap-2 sm:ms-0">
         <Link
           to={`${MFA_SETTINGS_PATH}#${MFA_SETTINGS_ANCHOR}`}
           className="flex min-h-11 items-center px-3 font-semibold text-brand-700 underline"

@@ -146,7 +146,7 @@ export function SyncIssues() {
             )}
             {offlineCtx && (
               <Button
-                variant="ghost"
+                variant="secondary"
                 className="min-h-11"
                 loading={offlineCtx.syncing}
                 disabled={!online || offlineCtx.stopped || pending.length === 0}

@@ -80,14 +80,15 @@ describe('Audit log', () => {
     expect(screen.getByText(/"name": "Zed"/)).toBeInTheDocument();
   });
 
-  it('each row keeps table roles and labels its time, actor, action and entity', async () => {
+  it('each row keeps table roles and labels its time, actor and entity', async () => {
     open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
     await screen.findByText('User created');
     const rows = screen.getAllByRole('row');
     const cells = within(rows[1]!).getAllByRole('cell');
-    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Time:', 'Actor:', 'Action:', 'About:', null]);
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Time', 'Actor', null, 'About', null]);
     expect(cells[1]).toHaveTextContent(/^Amina$/);
-    expect(cells[4]).toHaveClass('basis-full');
+    // The action is the card's first line, and names itself.
+    expect(cells[2]).toHaveClass('order-first', 'col-span-full');
     expect(screen.getAllByRole('rowgroup')[0]).toHaveClass('sm:sticky');
   });
 

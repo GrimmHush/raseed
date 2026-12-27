@@ -23,6 +23,7 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const DASH = '—';
 
@@ -332,7 +333,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (
-        <Button variant="ghost" writes className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
+        <Button variant="secondary" writes className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
           {t('movements:editRequests.cancel')}
         </Button>
       )}
@@ -424,6 +425,7 @@ export function EditRequests() {
             <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
+        {items === null && error === null && <LoadingStatus rows={3} />}
         {items && items.length === 0 && (
           <Card>
             {isManager ? (
@@ -459,7 +461,7 @@ export function EditRequests() {
             )}
           </ul>
         )}
-        {cursor && <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
+        {cursor && <Button variant="secondary" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
       </Page>
     </AppShell>
   );

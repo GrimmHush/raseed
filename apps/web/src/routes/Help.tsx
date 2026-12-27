@@ -11,6 +11,7 @@ import { Input } from '../components/ui/Input';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { usePageTitle } from '../components/usePageTitle';
 import { filterArticles, loadArticles, type HelpArticle } from '../help/articles';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-700 underline';
 
@@ -76,7 +77,7 @@ export function Help() {
       </header>
       <main id="main" className="mx-auto max-w-3xl px-4 py-8 text-ink sm:px-6">
         <Link to={session ? '/' : '/login'} className={LINK}>{session ? t('nav.backHome') : t('help.backToLogin')}</Link>
-        {articles === null && !failed && <p role="status" className="mt-4 text-ink-muted">{t('state.loading')}</p>}
+        {articles === null && !failed && <LoadingStatus shape="article" />}
         {failed && (
           <div className="mt-4 space-y-3">
             <p role="alert">{t('help.loadFailed')}</p>

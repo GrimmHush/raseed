@@ -19,6 +19,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
 import { useToast } from '../components/ui/LiveAnnouncer';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 const KINDS = [ProjectListKind.BLOCK, ProjectListKind.FLOOR, ProjectListKind.ELEMENT] as const;
 
@@ -72,6 +73,7 @@ export function ProjectLists() {
           </div>
         )}
 
+        {lists === null && loadError === null && <LoadingStatus rows={3} />}
         {lists && KINDS.map((kind) => (
           <KindSection key={kind} projectId={projectId} kind={kind} lists={lists} onChanged={load} />
         ))}

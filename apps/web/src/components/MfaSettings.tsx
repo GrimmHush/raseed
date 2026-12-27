@@ -164,7 +164,7 @@ function EnrolledActions({ onRegenerate, onDisable }: { onRegenerate: () => void
       <p className="text-sm text-ink-muted">{t('mfa.settings.onBody')}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" className="min-h-11" onClick={onRegenerate}>{t('mfa.settings.regenerate')}</Button>
-        <Button variant="ghost" className="min-h-11" onClick={onDisable}>{t('mfa.settings.disable')}</Button>
+        <Button variant="secondary" className="min-h-11" onClick={onDisable}>{t('mfa.settings.disable')}</Button>
       </div>
     </>
   );

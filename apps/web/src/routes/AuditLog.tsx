@@ -24,6 +24,7 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /** A date input's day, as the first instant (or last millisecond) of that day in the company's zone (D-024). */
 const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
@@ -181,13 +182,14 @@ export function AuditLog() {
             <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
+        {rows === null && error === null && <LoadingStatus rows={8} />}
         {rows && rows.length === 0 && !error && (
           <Card>
             <EmptyState
               title={t('settings:audit.empty')}
               body={t(filtered ? 'settings:audit.emptyFiltered' : 'settings:audit.emptyAll')}
               action={filtered && (
-                <Button variant="ghost" className="min-h-11" onClick={clearFilters}>
+                <Button variant="secondary" className="min-h-11" onClick={clearFilters}>
                   {t('settings:audit.clearFilters')}
                 </Button>
               )}
@@ -213,11 +215,12 @@ export function AuditLog() {
                   return (
                     <Fragment key={row.id}>
                       <tr role="row" className={STACK_TR}>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'), t)}><bdi className="whitespace-nowrap tabular-nums">{dayInZone(row.at, timeZone)} {timeInZone(row.at, timeZone)}</bdi></td>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.actor'), t)}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.action'), t)}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'), t)}>{entityLabel(row.entity)}</td>
-                        <td role="cell" className={`${td} ${STACK_FULL}`}>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'))}><bdi className="whitespace-nowrap tabular-nums">{dayInZone(row.at, timeZone)} {timeInZone(row.at, timeZone)}</bdi></td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.actor'))}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
+                        {/* The card's first line on a phone: what happened. */}
+                        <td role="cell" className={`${td} order-first font-semibold sm:order-none sm:font-normal ${STACK_FULL}`}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'))}>{entityLabel(row.entity)}</td>
+                        <td role="cell" className={`${td} -my-2 self-end sm:my-0`}>
                           <button
                             type="button"
                             aria-expanded={expanded}
@@ -257,7 +260,7 @@ export function AuditLog() {
         )}
         {cursor && (
           <Button
-            variant="ghost"
+            variant="secondary"
             className="min-h-11"
             loading={more}
             onClick={() => { setMore(true); void load(cursor).finally(() => setMore(false)); }}

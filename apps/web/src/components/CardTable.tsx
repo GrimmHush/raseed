@@ -15,7 +15,7 @@ import { Money } from './ui/Figures';
 import { TableWrap } from './ui/TableWrap';
 import { cellLabel } from './ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_DENSE, TH, TH_END, TH_WRAPS,
+  ACTIONS_START, STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, STACK_TR_THREE, TABLE, TABLE_DENSE, TH, TH_END, TH_WRAPS,
 } from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
@@ -110,7 +110,7 @@ const actionsOffered = (row: CardRow): boolean => row.actions.void || row.action
 const td = `${STACK_TD} text-start align-top tabular-nums`;
 const tdNum = `${STACK_TD_NUM} align-top`;
 const tdDate = `${td} whitespace-nowrap`;
-const tdRun = `${tdNum} bg-brand-50 font-semibold`;
+const tdRun = `${tdNum} font-semibold sm:bg-brand-50`;
 
 interface LedgerRowProps extends Pick<CardTableProps, 'locale' | 'timeZone' | 'itemId'> {
   row: CardRow;
@@ -147,12 +147,13 @@ const LedgerRow = memo(function LedgerRow({
         // Focusable only programmatically, for the notice's own control: it is a row, not a
         // stop on the way to the save button.
         tabIndex={anchored ? -1 : undefined}
-        className={`${STACK_TR} ${row.voided ? 'text-ink-subtle line-through' : 'text-ink'}`}
+        className={`${project === undefined ? STACK_TR_THREE : STACK_TR} ${row.voided ? 'text-ink-subtle line-through' : 'text-ink'}`}
       >
-        <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'), t)}>{dayInZone(row.occurredAt, timeZone)}</td>
+        <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'))}>{dayInZone(row.occurredAt, timeZone)}</td>
         {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
-        {project !== undefined && <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.project'), t)}><bdi>{project}</bdi></td>}
-        <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.type'), t)}>
+        {project !== undefined && <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.project'))}><bdi>{project}</bdi></td>}
+        {/* The card's first line, and it names itself: what happened, then when, how much and what was left. */}
+        <td role="cell" className={`${td} order-first sm:order-none ${STACK_FULL}`}>
           <div className="space-y-1">
             <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
             {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
@@ -184,7 +185,7 @@ const LedgerRow = memo(function LedgerRow({
               </span>
             )}
             {row.transferId && (
-              <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-8 items-center text-xs font-semibold text-brand-700 underline coarse:min-h-11">
+              <Link to={`/transfers/${row.transferId}`} className="flex min-h-8 w-fit items-center text-xs font-semibold text-brand-700 underline coarse:min-h-11">
                 {t('card.viewTransfer')}
               </Link>
             )}
@@ -197,21 +198,21 @@ const LedgerRow = memo(function LedgerRow({
           role="cell"
           className={row.direction === 'IN' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
           data-cell={row.direction === 'IN' ? 'qty' : undefined}
-          {...(row.direction === 'IN' ? cellLabel(t('card.in'), t) : {})}
+          {...(row.direction === 'IN' ? cellLabel(t('card.in')) : {})}
         >{row.direction === 'IN' ? qty : ''}</td>
         <td
           role="cell"
           className={row.direction === 'OUT' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
           data-cell={row.direction === 'OUT' ? 'qty' : undefined}
-          {...(row.direction === 'OUT' ? cellLabel(t('card.out'), t) : {})}
+          {...(row.direction === 'OUT' ? cellLabel(t('card.out')) : {})}
         >{row.direction === 'OUT' ? qty : ''}</td>
         <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.pricePending ? null : row.unitCost} /></td>
         <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.pricePending ? null : row.totalValue} /></td>
-        <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'), t)} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+        <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'))} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
         <td role="cell" className={`${tdNum} ${STACK_HIDE}`} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
         {actions && (
           <td role="cell" className={`${td} ${STACK_FULL}`}>
-            <div className="flex flex-wrap gap-1" data-testid="row-actions">
+            <div className={ACTIONS_START} data-testid="row-actions">
             {offer && !onPriceSettled && (
               <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setPricing(row.id)}>
                 {t('card.price.action')}

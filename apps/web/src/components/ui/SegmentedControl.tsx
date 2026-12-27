@@ -25,7 +25,8 @@ interface SegmentedControlProps {
  * checked option is in the tab order). Left and Right follow the visual order, so under dir=rtl Right moves to the
  * previous option; Up and Down move by document order in both directions; Home and End jump to the ends. As with
  * native radios, moving the focus also chooses. A white thumb slides to the choice; its teal edge is what marks it (3:1),
- * and the words keep their contrast on it and off it, so nothing is unreadable on the way. The options wrap onto more rows on a narrow screen.
+ * and the words keep their contrast on it and off it, so nothing is unreadable on the way. The options wrap onto more rows on a narrow screen;
+ * four of them make two rows of two there, not three and one.
  */
 export function SegmentedControl({ name, value, onChange, options, label, labelHidden = false, variant = 'choice' }: SegmentedControlProps) {
   const toggle = variant === 'toggle';
@@ -79,7 +80,7 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
         ref={group}
         role="radiogroup"
         aria-labelledby={labelId}
-        className={`relative isolate ${toggle ? 'flex w-fit rounded-full bg-slate-200 p-0.5' : 'flex flex-wrap gap-1 rounded-2xl bg-slate-200 p-1'}`}
+        className={`relative isolate ${toggle ? 'flex w-fit rounded-full bg-slate-200 p-0.5' : `gap-1 rounded-2xl bg-slate-200 p-1 ${options.length === 4 ? 'grid grid-cols-2 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}`}
       >
         {thumb && (
           <span
@@ -101,7 +102,7 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
               className={`${thumb ? 'slide-option ' : ''}relative z-10 min-h-11 font-semibold transition duration-150 active:scale-[0.97] ${
-                toggle ? 'rounded-full px-5 py-1.5 text-sm' : 'flex-auto rounded-control px-4 py-2 text-md'} ${
+                toggle ? 'rounded-full px-5 py-1.5 text-sm' : 'flex-auto rounded-control px-2 py-2 text-md sm:px-4'} ${
                 checked ? `text-brand-800 ${thumb ? '' : 'bg-card ring-1 ring-brand-700'}` : 'text-ink hover:bg-card/60'}`}
             >
               {option.label}

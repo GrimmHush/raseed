@@ -11,6 +11,7 @@ import { KesBilling } from './billing/KesBilling';
 import { PaddleBilling } from './billing/PaddleBilling';
 import { useBillingData } from './billing/useBillingData';
 import { RetryButton } from '../components/ui/RetryButton';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 /**
  * Management's billing page (D-054). It shows and starts; every rule is the server's. The summary says who takes the
@@ -33,7 +34,7 @@ export function Billing() {
             <RetryButton onRetry={() => load()} />
           </>
         ) : (
-          <p className="text-ink-muted">{t('billing:page.loading')}</p>
+          <LoadingStatus shape="record" />
         )}
       </Shell>
     );
