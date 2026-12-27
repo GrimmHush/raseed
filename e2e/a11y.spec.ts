@@ -866,7 +866,7 @@ for (const lang of ['en', 'ar'] as const) {
         expect(await computed(assetsHead, 'position'), 'the Assets header at 640 px').toBe('sticky');
         expect(await computed(row, 'display'), 'an asset row at 640 px').toBe('table-row');
         await page.setViewportSize({ width: 360, height: 740 });
-        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('flex');
+        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('grid');
         expect(await computed(assetsHead, 'display'), 'the Assets header at 360 px is not displayed').toBe('none');
         expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is not stuck').not.toBe('sticky');
       } finally {

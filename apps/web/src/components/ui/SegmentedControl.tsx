@@ -74,13 +74,13 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
   }
 
   return (
-    <div className={toggle ? undefined : 'space-y-1.5'}>
+    <div className={toggle ? undefined : `space-y-1.5 ${options.length === 4 ? 'w-full sm:w-auto' : ''}`}>
       <p id={labelId} className={labelHidden ? 'sr-only' : 'block text-sm font-semibold text-ink'}>{label}</p>
       <div
         ref={group}
         role="radiogroup"
         aria-labelledby={labelId}
-        className={`relative isolate ${toggle ? 'flex w-fit rounded-full bg-slate-200 p-0.5' : `gap-1 rounded-2xl bg-slate-200 p-1 ${options.length === 4 ? 'grid grid-cols-2 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}`}
+        className={`relative isolate ${toggle ? 'flex w-fit rounded-full bg-slate-200 p-0.5' : `gap-1 rounded-2xl bg-slate-200 p-1 ${options.length === 4 ? 'grid w-full grid-cols-2 sm:flex sm:w-auto sm:flex-wrap' : 'flex flex-wrap'}`}`}
       >
         {thumb && (
           <span
