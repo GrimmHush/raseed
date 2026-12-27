@@ -43,7 +43,8 @@ export function useAlertWords(): { labelOf: (a: AlertRow) => string; labelNode: 
   const labelNode = (a: AlertRow): ReactNode => {
     const label = labelOf(a);
     if (!a.itemCode || label === a.itemCode) return <bdi>{label}</bdi>;
-    return <><bdi>{a.itemCode}</bdi> <bdi>{label.slice(a.itemCode.length + 1)}</bdi></>;
+    // One element, so that the space survives a flex parent.
+    return <span><bdi>{a.itemCode}</bdi> <bdi>{label.slice(a.itemCode.length + 1)}</bdi></span>;
   };
   const factsOf = (a: AlertRow): ReactNode[] => {
     const out: ReactNode[] = [];
