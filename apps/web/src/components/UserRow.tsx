@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Ellipsis } from 'lucide-react';
 import { ProjectStatus, type LocaleValue, type RoleValue, Role, updateUserSchema } from '@raseed/shared';
@@ -55,6 +55,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
   const [draft, setDraft] = useState<Draft | null>(null);
   /** On a phone the actions wait behind one button; from `sm` up they are always in the row. */
   const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const { t: tc } = useTranslation('common');
   // A blank contact field is not sent: a correction replaces a contact, it never removes one (the API refuses null).
@@ -128,6 +129,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
         {canManage && !draft && (
           <>
             <button
+              ref={menuButton}
               type="button"
               aria-expanded={menu}
               aria-controls={`actions-${user.id}`}
@@ -137,8 +139,14 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             >
               <Ellipsis aria-hidden className="h-5 w-5" />
             </button>
+            {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- it only hears Escape from the buttons inside it */}
             <div
               id={`actions-${user.id}`}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || !menu) return;
+                setMenu(false);
+                menuButton.current?.focus();
+              }}
               className={`${menu ? 'flex animate-settle' : 'hidden'} basis-full flex-col divide-y divide-slate-200 rounded-control border border-slate-200 sm:flex sm:basis-auto sm:flex-row sm:flex-wrap sm:gap-1 sm:divide-y-0 sm:border-0`}
             >
               <Button
@@ -147,7 +155,10 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 className={ACTION}
                 disabled={busy}
                 aria-label={t('settings:users.editFor', { name: user.name })}
-                onClick={() => setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId, email: user.email ?? '', phone: user.phone ?? '' })}
+                onClick={() => {
+                  setMenu(false);
+                  setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId, email: user.email ?? '', phone: user.phone ?? '' });
+                }}
               >
                 {t('settings:users.edit')}
               </Button>

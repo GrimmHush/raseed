@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -49,6 +49,10 @@ export function CompanyDetail() {
   const [action, setAction] = useState<Action | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'warning' } | null>(null);
 
+  // The button that opened the dialog may be gone (the last open invoice was paid), so the focus goes to the outcome.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
+
   const open = (next: Action) => { setNotice(null); setAction(next); };
   const close = () => setAction(null);
   const done = (message: string, tone: 'success' | 'warning') => {
@@ -79,7 +83,7 @@ export function CompanyDetail() {
             }
           />
           {notice && (
-            <p role="status" className={`animate-settle rounded-control px-4 py-3 text-md ${notice.tone === 'success' ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>{notice.message}</p>
+            <p ref={noticeRef} tabIndex={-1} role="status" className={`animate-settle rounded-control px-4 py-3 text-md ${notice.tone === 'success' ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>{notice.message}</p>
           )}
           <Facts data={data} onCountry={() => open('country')} />
           <CompanyExport company={data.company} onDone={reload} />

@@ -102,7 +102,7 @@ export function PlatformAudit() {
                     )}
                     {row.companyId !== null && row.companyName === null && <bdi className="break-words text-ink-muted">{row.companyId}</bdi>}
                   </td>
-                  <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-ink-muted">{t('platform:audit.unknownAdmin')}</span>}</td>
+                  <td role="cell" className={STACK_TD}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-ink-muted">{t('platform:audit.unknownAdmin')}</span>}</td>
                   <td role="cell" className={`${STACK_TD} tabular-nums text-ink-muted ${row.ip ? '' : STACK_HIDE}`}><bdi>{row.ip}</bdi></td>
                 </tr>
               ))}

@@ -381,6 +381,22 @@ describe('Users', () => {
       expect(screen.getByRole('button', { name: 'Deactivate Amina Wanjiru' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Reactivate Otieno Odhiambo' })).toBeInTheDocument();
     });
+
+    it('M36: the phone menu of a user closes on Escape, back to its button, and when Edit is chosen', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 });
+      renderScreen();
+      const menu = await screen.findByRole('button', { name: /Amina Wanjiru$/, expanded: false });
+      await userEvent.click(menu);
+      expect(menu).toHaveAttribute('aria-expanded', 'true');
+      screen.getByRole('button', { name: 'Edit Amina Wanjiru' }).focus();
+      await userEvent.keyboard('{Escape}');
+      expect(menu).toHaveAttribute('aria-expanded', 'false');
+      expect(menu).toHaveFocus();
+      await userEvent.click(menu);
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Amina Wanjiru' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('button', { name: /Amina Wanjiru$/, expanded: false })).toBeInTheDocument();
+    });
   });
 
   describe('inactive users', () => {

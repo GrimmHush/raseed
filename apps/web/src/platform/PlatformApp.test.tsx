@@ -458,7 +458,7 @@ describe('PlatformApp', () => {
       await userEvent.click(within(section).getByRole('button', { name: 'Record setup fee' }));
       await waitFor(() => expect(callsTo(api, '/setup-fee')).toHaveLength(1));
       expect(bodyOf(callsTo(api, '/setup-fee')[0])).toMatchObject({ withMigration: true, amountKes: 30000, reference: 'SF-1' });
-      expect(await screen.findByText('Setup fee recorded.')).toBeInTheDocument();
+      expect(await screen.findByText('Setup fee recorded.')).toHaveFocus();
     });
 
     it('offers the export only when it was requested and is unused, and downloads it', async () => {
