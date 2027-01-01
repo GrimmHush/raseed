@@ -297,6 +297,8 @@ export const movementListRowSchema = z
     returnReason: z.nativeEnum(ReturnReason).nullable(),
     returnNote: z.string().nullable(),
     transferId: uuid.nullable(),
+    /** The receipt or issue of several items the row is a line of (D-240); its note's reference is then this id's (D-244). */
+    documentId: uuid.nullable(),
   })
   .strict();
 export type MovementListRow = z.infer<typeof movementListRowSchema>;
@@ -310,7 +312,9 @@ export type MovementListResponse = z.infer<typeof movementListSchema>;
 /**
  * `GET /search?q=`: up to five of each group, items by code then name, transfers and receipts and other movements
  * newest first. The item names are nullable as `itemSchema` types them (either may be null, not both). `day` is the
- * company's calendar day of `occurredAt` (D-024), not a UTC date.
+ * company's calendar day of `occurredAt` (D-024), not a UTC date. A term of eight hexadecimal characters is also a note's
+ * reference (D-244): up to five transfers and five lines found by it come first, with the `reference`, and with no `docNo`
+ * where none was entered. `voided` is true only there, for an entry that no longer counts but whose paper is around.
  */
 export const globalSearchResponseSchema = z
   .object({
@@ -319,7 +323,8 @@ export const globalSearchResponseSchema = z
       z
         .object({
           id: uuid,
-          docNo: z.string(),
+          docNo: z.string().nullable(),
+          reference: z.string().nullable(),
           status: z.nativeEnum(TransferStatus),
           fromProjectName: z.string(),
           toProjectName: z.string(),
@@ -331,7 +336,9 @@ export const globalSearchResponseSchema = z
       z
         .object({
           id: uuid,
-          docNo: z.string(),
+          docNo: z.string().nullable(),
+          reference: z.string().nullable(),
+          voided: z.boolean(),
           type: z.string(),
           itemId: uuid,
           itemCode: z.string(),

@@ -25,6 +25,14 @@ Find the change by its symbol, file or commit subject instead.
 - **A transfer on its way has an empty Received column,** filled in by hand. After the receipt it shows what has arrived so far.
 - **The reference is the first eight characters of the entry's id.** There is no running number: that needs a counter per company. Cost if wrong: a
   company that must number its papers writes its own number in the delivery note field, which the note shows.
+- **The reference leads back to the entry.** All movements and the transfer page show it, and the search takes it: exactly eight hexadecimal characters
+  are also read as a range of ids, which the existing indexes serve under RLS. A single entry that is corrected gets a new reference; the first one still
+  finds the entry, marked as voided, on the item's card.
+- **A signed sheet can be tied to its goods.** Every page names the note in its corner (a CSS page margin box, because Chromium's own footer cannot use the
+  document's Arabic font), and the signatures stay with the last two lines.
+- **A note printed after a correction says so,** and a corrected line keeps its place. Otherwise two papers with one reference would differ without a word.
+- **A word of 30 characters or more may break anywhere,** in every PDF, so a long code never pushes the quantity off the paper. Only such words are
+  marked: a rule on every cell would change how ordinary reports look.
 - **Whoever may read the entry may print it,** in their own language. It is a file like the others: refused in read-only mode, rate-limited, and one audit
   row (`NOTE_EXPORTED`), which is not counted as a report.
 - **Only receipts, issues and transfers.** Returns have no note yet.

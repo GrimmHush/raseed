@@ -17,6 +17,7 @@ export * from './email-identity';
 export * from './schemas/catalog';
 export * from './schemas/decimal';
 export * from './schemas/movement';
+export * from './note-reference';
 export * from './schemas/edit-request';
 export * from './schemas/transfer';
 export * from './schemas/stock-count';

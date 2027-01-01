@@ -8,7 +8,7 @@ import { dayInZone, MovementType, type FieldDefinitionDto, type LocaleValue, typ
 import type { MovementListRow } from '../api/queries';
 import { customFieldPairs } from './CustomFieldInputs';
 import { displayName } from './itemName';
-import { PrintNote } from './PrintNote';
+import { NoteReference, PrintNote } from './PrintNote';
 import { Badge } from './ui/Badge';
 import { Money, Quantity } from './ui/Figures';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
@@ -97,7 +97,12 @@ const ListRow = memo(function ListRow({ row, t, locale, timeZone, definitions, p
               {t('card.viewTransfer')}
             </Link>
           )}
-          {(row.type === MovementType.RECEIPT || row.type === MovementType.ISSUE) && <PrintNote of="movements" id={row.id} item={displayName(row.item, locale)} />}
+          {(row.type === MovementType.RECEIPT || row.type === MovementType.ISSUE) && (
+            <>
+              <span className="block"><span className={NOTE}><NoteReference id={row.documentId ?? row.id} /></span></span>
+              <PrintNote of="movements" id={row.id} item={displayName(row.item, locale)} />
+            </>
+          )}
         </div>
       </td>
       <td role="cell" className={`${td} order-first sm:order-none ${STACK_FULL}`}>

@@ -40,6 +40,16 @@ export interface PrintedNote {
   timezone: string;
 }
 
+/**
+ * An entry's rows in the order they were first recorded: a correction is a new row, and takes the place of the line it
+ * corrects, so the lines of a reprint can be checked against those of the first paper. `rows` come oldest first.
+ */
+export function inFirstOrder<T extends { id: string; replacesMovementId: string | null }>(rows: readonly T[]): T[] {
+  const place = new Map<string, number>();
+  rows.forEach((r, i) => place.set(r.id, (r.replacesMovementId === null ? undefined : place.get(r.replacesMovementId)) ?? i));
+  return [...rows].sort((a, b) => place.get(a.id)! - place.get(b.id)!);
+}
+
 /** Reads what a printed note shows (M38, D-244), for whoever may read the entry itself. */
 @Injectable()
 export class NotesService {
@@ -72,13 +82,15 @@ export class NotesService {
     const replaced = new Set(all.map((l) => l.replacesMovementId));
     const live = all.filter((l) => !l.voided);
     const voided = live.length === 0;
+    const lines = inFirstOrder(all).filter((l) => (voided ? !replaced.has(l.id) : !l.voided));
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
     const report = movementNote({
       id: one.documentId ?? one.id,
       type,
       project: one.project.name,
-      lines: (voided ? all.filter((l) => !replaced.has(l.id)) : live).map((l) => ({ ...l, qty: l.qty.toString(), occurredAt: l.occurredAt.toISOString() })),
+      lines: lines.map((l) => ({ ...l, qty: l.qty.toString(), occurredAt: l.occurredAt.toISOString() })),
       voided,
+      changed: one.replacesMovementId !== null || live.length < all.length,
       customFields: await this.fields.listActive(CustomFieldEntity.MOVEMENT),
       locale: await callerLocale(this.prisma),
       timezone,

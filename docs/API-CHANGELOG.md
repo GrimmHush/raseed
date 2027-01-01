@@ -51,6 +51,10 @@ Routes are written without the `/api` prefix the web origin adds.
 - New routes `GET /movements/:id/note.pdf` (a receipt or an issue, with every line of its entry; 404 for any other type) and `GET /transfers/:id/note.pdf`.
   Every role that may read the entry; refused in read-only mode, and under the export rate limit.
 - New audit action `NOTE_EXPORTED`.
+- `GET /movements`: a row gains `documentId` (the entry of several items it is a line of, or null).
+- `GET /search`: a `q` of exactly eight hexadecimal characters also finds receipts, issues and transfers by the reference on their note, before the ordinary
+  results, so `transfers` and `movements` can then hold up to ten rows each. Their rows gain `reference` (null unless found by it), a movement also gains
+  `voided`, and `docNo` may be null. An installed older client shows such a row without its number.
 
 ### Stock counts (D-243)
 

@@ -1,5 +1,5 @@
 import { Controller, Get, Param } from '@nestjs/common';
-import { dayInZone } from '@raseed/shared';
+import { dayInZone, noteReference } from '@raseed/shared';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
@@ -9,7 +9,6 @@ import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-thr
 import type { DeferredFile } from '../reports/pdf/after-commit';
 import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import type { AuditActionCode } from '../reports/report-labels';
-import { noteReference } from './note.view';
 import { NotesService, type PrintedNote } from './notes.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());

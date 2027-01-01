@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { config } from 'dotenv';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { likePrefix } from '../src/search/like';
-import { movementsQuery, transfersQuery } from '../src/search/search.service';
+import { movementReferenceQuery, movementsQuery, transferReferenceQuery, transfersQuery } from '../src/search/search.service';
 
 /**
  * M16 Task 1 (migration 20261215180000_m16_carryover): the indexes deferred from M15. Each is asserted on its
@@ -250,7 +250,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
   // recipe above: seed as admin in a transaction that is rolled back (a near-empty table plans differently), ANALYZE,
   // enable_seqscan = off, SET LOCAL ROLE raseed_app, set the tenant, PREPARE, EXPLAIN EXECUTE.
   // Parameter types: Prisma binds a JS string as text and a JS integer as bigint, and the SQL casts the company with
-  // `$1::uuid`, so the statement is prepared as (text, text, bigint), not (uuid, ...), and executed with the builder's
+  // `$1::uuid`, so the statement is prepared as (text, ..., bigint), not (uuid, ...), and executed with the builder's
   // own `.values`. Only a minority of rows carry a docNo (every 12th; production: 168 of 1,983).
   // "With the M23-b indexes": the two CREATE INDEX statements are read from the M23-b migration file at test time, so
   // they are its text exactly; DDL is transactional, so creating them here works after the drop too. As the app role
@@ -271,9 +271,12 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       .split(';')
       .map((statement) => statement.trim())
       .filter(Boolean);
+    const range = { from: '1a2b3c4d-0000-0000-0000-000000000000', to: '1a2b3c4d-ffff-ffff-ffff-ffffffffffff' };
     const statements = {
-      movements: { table: 'movements', build: movementsQuery },
-      transfers: { table: 'transfers', build: transfersQuery },
+      movements: { table: 'movements', query: () => movementsQuery(company, likePrefix('dn-')) },
+      transfers: { table: 'transfers', query: () => transfersQuery(company, likePrefix('dn-')) },
+      movementReference: { table: 'movements', query: () => movementReferenceQuery(company, range) },
+      transferReference: { table: 'transfers', query: () => transferReferenceQuery(company, range) },
     } as const;
 
     const literal = (v: unknown): string => (typeof v === 'string' ? `'${v.replace(/'/g, "''")}'` : String(v));
@@ -282,7 +285,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       which: keyof typeof statements,
       mode: 'force_custom_plan' | 'force_generic_plan',
     ): Promise<string> => {
-      const query: Prisma.Sql = statements[which].build(company, likePrefix('dn-'));
+      const query: Prisma.Sql = statements[which].query();
       try {
         await admin.$transaction(
           async (tx) => {
@@ -321,7 +324,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
             await tx.$executeRaw`SELECT set_config('app.current_company_id', ${company}, true)`;
             // Unique per run: PREPARE is session state, not transactional, so a leftover would break the next case.
             const stmt = `m25_t2_${which}_${mode}_${Date.now()}`;
-            await tx.$executeRawUnsafe(`PREPARE ${stmt}(text, text, bigint) AS ${query.text}`);
+            await tx.$executeRawUnsafe(`PREPARE ${stmt}(${query.values.map((v) => (typeof v === 'string' ? 'text' : 'bigint')).join(', ')}) AS ${query.text}`);
             try {
               const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
                 `EXPLAIN EXECUTE ${stmt}(${query.values.map(literal).join(', ')})`,
@@ -355,6 +358,16 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       const indexConds = plan.split('\n').filter((line) => line.includes('Index Cond:'));
       expect(indexConds.length).toBeGreaterThan(0);
       for (const line of indexConds) expect(line).not.toMatch(/docNo|lower\(/);
+    });
+
+    // D-244: the search by a note's reference is a range of ids, and uuid comparisons are leakproof, so here the index
+    // does serve the match under RLS: no row outside the range is read.
+    it.each(['force_custom_plan', 'force_generic_plan'] as const)('a note reference, %s: the range of ids is an Index Cond', async (mode) => {
+      const transfers = await explain('transferReference', mode);
+      expect(transfers).toMatch(/Index Cond: .*\bid >= /);
+      const movements = await explain('movementReference', mode);
+      expect(movements).toMatch(/Index Cond: .*\bid >= /);
+      expect(movements).toMatch(/Index Cond: .*"documentId" >= /);
     });
 
     // The state after migration 20261221100000_m25_drop_docno_search_indexes. The cases above create the indexes inside

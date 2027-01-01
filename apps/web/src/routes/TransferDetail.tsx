@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, noteReference, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -168,7 +168,7 @@ export function TransferDetail() {
 }
 
 function Header({ view, locale, offline }: { view: TransferView; locale: LocaleValue; offline: boolean }) {
-  const { t } = useTranslation('transfers');
+  const { t } = useTranslation(['transfers', 'movements']);
   const timeZone = useCompanyTimeZone();
   const row = (label: string, value: string | null) =>
     value ? (
@@ -188,6 +188,7 @@ function Header({ view, locale, offline }: { view: TransferView; locale: LocaleV
           {row(t('detail.from'), view.from.name)}
           {row(t('detail.to'), view.to.name)}
           {row(t('detail.date'), dayInZone(view.occurredAt, timeZone))}
+          {row(t('movements:note.reference'), noteReference(view.id))}
           {row(t('detail.docNo'), view.docNo)}
           {row(t('detail.note'), view.note)}
           {row(t('detail.dispatchedBy'), view.dispatchedBy.name)}

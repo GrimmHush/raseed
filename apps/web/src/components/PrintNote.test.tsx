@@ -42,6 +42,11 @@ describe('PrintNote (D-244)', () => {
     expect(screen.getByRole('button', { name: 'Print note: \u2068Cement & sand\u2069' })).toHaveTextContent('Print note');
   });
 
+  it('in a list, it stands clear of a voided row\'s line-through', () => {
+    show({ of: 'movements', id: 'm1', item: 'Cement' });
+    expect(screen.getByRole('button')).toHaveClass('inline-flex');
+  });
+
   it('says why it failed', async () => {
     downloadNote.mockRejectedValue(new ApiError('EXPORT_FAILED', 503));
     show({ of: 'movements', id: 'm1' });

@@ -1,6 +1,6 @@
 import { CustomFieldEntity, type FieldDefinitionDto } from '@raseed/shared';
 import { isLandscape, renderReportHtml } from '../reports/pdf/report.template';
-import { movementNote, noteReference, transferNote, type MovementNoteInput, type MovementNoteLine, type TransferNoteInput } from './note.view';
+import { movementNote, transferNote, type MovementNoteInput, type MovementNoteLine, type TransferNoteInput } from './note.view';
 
 const ID = '1a2b3c4d-0000-4000-8000-000000000001';
 const ctx = { companyName: 'Site & Sons', timezone: 'Africa/Nairobi', currency: 'KES' as const, generatedBy: 'Asha' };
@@ -13,7 +13,7 @@ const line = (over: Partial<MovementNoteLine> = {}): MovementNoteLine => ({
   block: null, floor: null, apartment: null, element: null, supervisor: null, customFields: null, ...over,
 });
 const receipt = (over: Partial<MovementNoteInput> = {}) =>
-  movementNote({ ...common, type: 'RECEIPT', project: 'Tower <A>', lines: [line()], voided: false, customFields: [], locale: 'en', ...over });
+  movementNote({ ...common, type: 'RECEIPT', project: 'Tower <A>', lines: [line()], voided: false, changed: false, customFields: [], locale: 'en', ...over });
 const transfer = (over: Partial<TransferNoteInput> = {}) =>
   transferNote({
     ...common, from: 'Tower A', to: 'Tower B', status: 'DISPATCHED', occurredAt: '2027-01-01T08:00:00.000Z', receivedAt: null, docNo: null, note: null,
@@ -43,9 +43,41 @@ describe('printed notes (D-244)', () => {
     expect(report.signed!.signatures).toEqual(['Issued by', 'Received by']);
   });
 
-  it('says so when the entry was voided', () => {
-    expect(receipt({ voided: true }).notes).toEqual(['Voided: this entry no longer counts.']);
+  it('a field whose key is a word every object answers to prints only what was typed in it', () => {
+    const field = { id: 'f', entity: CustomFieldEntity.MOVEMENT, key: 'constructor', labelEn: 'Constructor', labelAr: 'المنفّذ', active: true } as unknown as FieldDefinitionDto;
+    expect(facts(receipt({ customFields: [field], lines: [line({ customFields: {} }), line({ customFields: null })] }))).not.toHaveProperty('Constructor');
+    expect(facts(receipt({ customFields: [field], lines: [line({ customFields: JSON.parse('{"constructor":"Otieno"}') })] })).Constructor).toBe('Otieno');
+  });
+
+  it('says so when the entry was voided, or changed after it was first recorded', () => {
+    expect(receipt({ voided: true, changed: true }).notes).toEqual(['Voided: this entry no longer counts.']);
+    expect(receipt({ changed: true }).notes).toEqual(['Corrected after it was first recorded: an earlier copy may differ.']);
+    expect(receipt({ changed: true, locale: 'ar' }).notes).toEqual(['صُحّح هذا القيد بعد تسجيله أول مرة، وقد تختلف عنه نسخة مطبوعة قبل ذلك.']);
     expect(receipt().notes).toEqual([]);
+  });
+
+  it('names itself at the foot of every page, in the document\'s own font', () => {
+    expect(receipt().signed!.footer).toBe('Receipt note · Reference: \u20661A2B3C4D\u2069');
+    const html = renderReportHtml(transfer({ locale: 'ar' }), ctx);
+    expect(html).toContain('@page { @bottom-right { content: "إذن تحويل · المرجع: \u20661A2B3C4D\u2069"; font-family: \'IBM Plex Sans Arabic\'');
+    expect(renderReportHtml(receipt(), ctx)).toContain('@page { @bottom-left {');
+  });
+
+  it('keeps the last two lines, what was added and the signatures together', () => {
+    const html = renderReportHtml(receipt({ changed: true, lines: [line(), line({ item: sand }), line({ item: { ...cement, code: 'CEM-9' } })] }), ctx);
+    expect(html).toMatch(/tbody\.end \{ break-inside: avoid; \}/);
+    const [start, end] = html.slice(html.indexOf('<table>')).split('<tbody class="end">') as [string, string];
+    expect(start).toContain('CEM-1');
+    expect(start).not.toContain('SND-1');
+    for (const part of ['SND-1', 'CEM-9', 'Corrected after', 'Delivered by']) expect(end.split('</tbody>')[0]).toContain(part);
+    // One line alone has nothing before it, and nothing is printed twice.
+    expect(renderReportHtml(receipt(), ctx).match(/CEM-1</g)).toHaveLength(1);
+  });
+
+  it('a long label wraps, so its value has room beside it', () => {
+    const html = renderReportHtml(receipt(), ctx);
+    expect(html).toMatch(/\.facts dt \{[^}]*max-inline-size: 60%; overflow-wrap: anywhere; \}/);
+    expect(html).not.toMatch(/\.facts dt \{[^}]*nowrap/);
   });
 
   it('a transfer on its way leaves the received column to be filled in by hand', () => {
@@ -85,6 +117,4 @@ describe('printed notes (D-244)', () => {
     expect(html).not.toContain('Tower <A>');
     expect(html.match(/class="line"/g)).toHaveLength(6);
   });
-
-  it('the reference is the first eight characters of the id', () => expect(noteReference(ID)).toBe('1A2B3C4D'));
 });

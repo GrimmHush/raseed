@@ -7,7 +7,7 @@ import { forgeAccess, makeTenant } from './helpers/tenants';
 const PASSWORD = 'correct horse battery';
 const HOUR = 3_600_000;
 
-/** GET /search (M23-b): items by code or name, transfers and movements by the start of a document number. */
+/** GET /search (M23-b): items by code or name, transfers and movements by the start of a document number or by a note's reference (D-244). */
 describe('global search', () => {
   let app: INestApplication;
   let ctx: TestApp;
@@ -150,7 +150,7 @@ describe('global search', () => {
       for (const q of ['tr-00', 'TR-00', ' tr-00 ', 'TR-0042']) {
         const body = await search(q);
         expect(body.transfers).toEqual([
-          { id: transfer.id, docNo: 'TR-0042', status: 'DISPATCHED', fromProjectName: 'Site A', toProjectName: 'Site B', day: '2026-03-11' },
+          { id: transfer.id, docNo: 'TR-0042', reference: null, status: 'DISPATCHED', fromProjectName: 'Site A', toProjectName: 'Site B', day: '2026-03-11' },
         ]);
       }
     });
@@ -174,6 +174,8 @@ describe('global search', () => {
         {
           id: rec.id,
           docNo: 'GRN-7',
+          reference: null,
+          voided: false,
           type: 'RECEIPT',
           itemId: item,
           itemCode: 'CEM-01',
@@ -223,6 +225,107 @@ describe('global search', () => {
       for (const n of [4, 7, 1, 6, 2, 5, 3]) made[n] = (await receipt(item, `MX-${n}`, ago(n * HOUR), projectA, sm.token, '1')).id;
       // occurredAt is n hours ago, so MX-1 is the newest.
       expect(ids((await search('mx-')).movements)).toEqual([made[1], made[2], made[3], made[4], made[5]]);
+    });
+  });
+
+  describe('the reference of a printed note (D-244)', () => {
+    const several = async (itemIds: string[], qty = '10'): Promise<{ id: string; movements: { id: string }[] }> =>
+      (await post('/movements/receipts', { projectId: projectA, occurredAt: ago(HOUR), lines: itemIds.map((itemId) => ({ itemId, qty, unitPrice: '5' })) }, sm.token).expect(201)).body;
+    const ref = (id: string) => id.slice(0, 8).toUpperCase();
+
+    it('finds a receipt, an issue and a transfer that carry no document number, in either case', async () => {
+      const item = await newItem('CEM-01', 'Cement', null);
+      const rec = await receipt(item, undefined);
+      const issue = (await post('/movements/issue', { projectId: projectA, itemId: item, qty: '1', occurredAt: ago(HOUR) }, sm.token).expect(201)).body as { id: string };
+      const sent = await dispatch(item, undefined);
+      for (const [id, type] of [[rec.id, 'RECEIPT'], [issue.id, 'ISSUE']] as const) {
+        for (const q of [ref(id), ref(id).toLowerCase(), ` ${ref(id)} `]) {
+          const { movements } = await search(q);
+          expect(movements).toHaveLength(1);
+          expect(movements[0]).toMatchObject({ id, type, docNo: null, reference: ref(id), voided: false, itemId: item, projectId: projectA });
+        }
+      }
+      const found = (await search(ref(sent.id))).transfers;
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ id: sent.id, docNo: null, reference: ref(sent.id), fromProjectName: 'Site A', toProjectName: 'Site B' });
+      // Exactly eight characters: seven, or the id itself, are an ordinary term.
+      expect((await search(ref(rec.id).slice(0, 7))).movements).toEqual([]);
+      expect((await search(rec.id)).movements).toEqual([]);
+    });
+
+    it('finds the lines of an entry of several items by the one reference of its note, five at most, a corrected line once', async () => {
+      const list: string[] = [];
+      for (const n of [1, 2, 3]) list.push(await newItem(`MAT-${n}`, `Material ${n}`, null));
+      const doc = await several(list);
+      expect((await search(ref(doc.id))).movements.map((m) => [m.id, m.reference])).toEqual(doc.movements.map((m) => [m.id, ref(doc.id)]));
+
+      const first = doc.movements[0]!.id;
+      await post(`/movements/${first}/correct`, { reason: 'Counted again', replacement: { projectId: projectA, itemId: list[0], qty: '9', unitPrice: '5', occurredAt: ago(HOUR) } }, sm.token).expect(201);
+      const replacement = await ctx.owner.movement.findFirstOrThrow({ where: { companyId, replacesMovementId: first } });
+      const after = (await search(ref(doc.id))).movements;
+      expect(new Set(ids(after))).toEqual(new Set([replacement.id, doc.movements[1]!.id, doc.movements[2]!.id]));
+      expect(after.every((m) => !m.voided)).toBe(true);
+
+      for (const n of [4, 5, 6]) list.push(await newItem(`MAT-${n}`, `Material ${n}`, null));
+      const long = await several(list, '1');
+      expect(ids((await search(ref(long.id))).movements)).toEqual(long.movements.slice(0, 5).map((m) => m.id));
+    });
+
+    it('still finds a receipt by the reference on its first paper after it was corrected, marked as voided', async () => {
+      const item = await newItem('CEM-01', 'Cement', null);
+      const rec = await receipt(item, undefined);
+      await post(`/movements/${rec.id}/correct`, { reason: 'Counted again', replacement: { projectId: projectA, itemId: item, qty: '9', unitPrice: '5', occurredAt: rec.occurredAt } }, sm.token).expect(201);
+      expect((await search(ref(rec.id))).movements).toMatchObject([{ id: rec.id, voided: true, reference: ref(rec.id) }]);
+      const replacement = await ctx.owner.movement.findFirstOrThrow({ where: { companyId, replacesMovementId: rec.id } });
+      expect((await search(ref(replacement.id))).movements).toMatchObject([{ id: replacement.id, voided: false }]);
+      // The VOID row has no note, so its id is no reference.
+      const reversal = await ctx.owner.movement.findFirstOrThrow({ where: { companyId, voidsMovementId: rec.id } });
+      expect((await search(ref(reversal.id))).movements).toEqual([]);
+    });
+
+    it('a term of eight such characters still finds the ordinary results too, and the same row once', async () => {
+      const stocked = await newItem('CEM-01', 'Cement', null);
+      const byReference = await receipt(stocked, undefined, ago(3 * HOUR));
+      const term = ref(byReference.id);
+      const item = await newItem(`${term}-A`, 'Item of that code', null);
+      const byNumber = await receipt(item, `${term}/1`);
+      const sentByNumber = await dispatch(stocked, `${term}-T`);
+      const body = await search(term);
+      expect(ids(body.items)).toEqual([item]);
+      expect(body.transfers.map((t) => [t.id, t.reference])).toEqual([[sentByNumber.id, null]]);
+      expect(body.movements.map((m) => [m.id, m.reference])).toEqual([[byReference.id, term], [byNumber.id, null]]);
+      // Its own document number begins with its own reference: both ways find it, and it is listed once.
+      await ctx.owner.movement.update({ where: { id: byReference.id }, data: { docNo: `${term}/2` } });
+      expect((await search(term)).movements.map((m) => [m.id, m.docNo])).toEqual([[byReference.id, `${term}/2`], [byNumber.id, `${term}/1`]]);
+    });
+
+    it("keeps to the caller's company, and to the roles that may search", async () => {
+      const other = await makeTenant(app, ctx, 'other');
+      const bSm = await userIn(other.companyId, other.projectId, other.token, 'STORES_MANAGER');
+      const bProject2 = (await ctx.owner.project.create({ data: { companyId: other.companyId, name: 'Site B2' } })).id;
+      const bCat = (await post('/catalog/categories', { nameEn: 'General' }, bSm.token).expect(201)).body.id as string;
+      const bItem = await newItem('ZQ-B1', 'Zephyr B', null, bSm.token, bCat);
+      const bReceipt = await receipt(bItem, undefined, ago(2 * HOUR), other.projectId, bSm.token);
+      const bTransfer = await dispatch(bItem, undefined, ago(HOUR), other.projectId, bProject2, bSm.token);
+      const bItem2 = await newItem('ZQ-B2', 'Zephyr B2', null, bSm.token, bCat);
+      const bDoc = (
+        await post('/movements/receipts', { projectId: other.projectId, occurredAt: ago(HOUR), lines: [bItem, bItem2].map((itemId) => ({ itemId, qty: '1' })) }, bSm.token).expect(201)
+      ).body as { id: string };
+      for (const id of [bReceipt.id, bTransfer.id, bDoc.id]) {
+        expect(await search(ref(id))).toEqual({ items: [], transfers: [], movements: [] });
+        const theirs = await search(ref(id), bSm.token);
+        expect(theirs.movements.length + theirs.transfers.length).toBeGreaterThan(0);
+      }
+      // Two references that read the same in two companies: each finds its own.
+      const aItem = await newItem('ZQ-A1', 'Zephyr A', null);
+      const aDoc = await several([aItem, await newItem('ZQ-A2', 'Zephyr A2', null)]);
+      await ctx.owner.movement.updateMany({ where: { documentId: aDoc.id }, data: { documentId: `${bDoc.id.slice(0, 8)}-0000-4000-8000-000000000001` } });
+      expect(new Set((await search(ref(bDoc.id))).movements.map((m) => m.itemCode))).toEqual(new Set(['ZQ-A1', 'ZQ-A2']));
+      expect(new Set((await search(ref(bDoc.id), bSm.token)).movements.map((m) => m.itemCode))).toEqual(new Set(['ZQ-B1', 'ZQ-B2']));
+
+      // A storekeeper, of this project or of another, and an accountant have no search, by reference either.
+      const skB = await userIn(companyId, projectB, founder.token, 'STOREKEEPER');
+      for (const who of [sk, skB, acc]) await get(`/search?q=${ref(bDoc.id)}`, who.token).expect(403);
     });
   });
 

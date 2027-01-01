@@ -38,6 +38,7 @@ const ROW_SELECT = {
   // The live VOID reversing this row, and its reason (section 7.4).
   voidedBy: { where: { voided: false }, select: { reason: true } },
   transferLine: { select: { transferId: true } },
+  documentId: true,
 } satisfies Prisma.MovementSelect;
 
 /**
@@ -135,6 +136,7 @@ export class MovementListService {
         returnReason: m.returnReason,
         returnNote: m.returnNote,
         transferId: m.transferLine?.transferId ?? null,
+        documentId: m.documentId,
       })),
       nextCursor: found.length > page.length ? encodeCursor(page[page.length - 1]!) : null,
     };

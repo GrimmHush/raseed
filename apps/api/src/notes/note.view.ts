@@ -1,5 +1,5 @@
-import { dayInZone, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
-import { isolated, type PrintableReport } from '../reports/pdf/report.template';
+import { dayInZone, noteReference, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
+import { isolated, isolatedLtr, type PrintableReport } from '../reports/pdf/report.template';
 import { localName, reportLabels } from '../reports/report-labels';
 import type { ReportColumn } from '../reports/report.types';
 
@@ -35,6 +35,8 @@ export interface MovementNoteInput extends NoteBase {
   /** What is left of the entry after corrections; or, of an entry voided whole, what it was. */
   lines: readonly MovementNoteLine[];
   voided: boolean;
+  /** A line was corrected or taken away, so an earlier copy with this reference may say something else. */
+  changed: boolean;
   /** The company's active movement fields, in their order. */
   customFields: readonly FieldDefinitionDto[];
 }
@@ -51,9 +53,6 @@ export interface TransferNoteInput extends NoteBase {
   lines: readonly (NoteLine & { receivedQty: string | null })[];
 }
 
-/** What a paper and the screen share, to find one from the other: short enough to read out. */
-export const noteReference = (id: string): string => id.slice(0, 8).toUpperCase();
-
 const LINE_COLUMNS = ['line', 'code', 'name', 'unit'] as const;
 
 function note(
@@ -68,6 +67,7 @@ function note(
   },
 ): PrintableReport {
   const labels = reportLabels(input.locale);
+  const reference = noteReference(input.id);
   const columns: ReportColumn[] = [
     ...LINE_COLUMNS.map((key) => ({ key, label: key === 'line' ? labels.note.line : labels.columns[key], kind: key === 'line' ? ('int' as const) : ('text' as const) })),
     ...parts.quantities.map((q) => ({ ...q, kind: 'qty' as const })),
@@ -88,10 +88,11 @@ function note(
     provisional: false,
     notes: parts.notes,
     signed: {
-      facts: [[labels.note.reference, noteReference(input.id)] as [string, string], ...parts.facts]
+      facts: [[labels.note.reference, reference] as [string, string], ...parts.facts]
         .filter((f): f is [string, string, 'date'?] => f[1] !== null && f[1] !== '')
         .map(([label, value, kind]) => ({ label, value, kind: kind ?? 'text' })),
       signatures: parts.signatures,
+      footer: `${parts.title} · ${labels.note.reference}: ${isolatedLtr(reference)}`,
     },
   };
 }
@@ -123,7 +124,9 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
       ...input.customFields.map((def): [string, string | null] => [
         (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key,
         every((l) => {
-          const value = ((l.customFields ?? {}) as Record<string, unknown>)[def.key];
+          const values = (l.customFields ?? {}) as Record<string, unknown>;
+          // Its own properties only: a field's key may be a word every object answers to, such as "constructor".
+          const value = Object.hasOwn(values, def.key) ? values[def.key] : null;
           return value === null || value === undefined ? null : String(value);
         }),
       ]),
@@ -131,7 +134,7 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
     quantities: [{ key: 'qty', label: labels.columns.qty }],
     lines: input.lines.map((l) => ({ ...l })),
     signatures: receipt ? [labels.note.deliveredBy, labels.note.receivedBy] : [labels.note.issuedBy, labels.note.receivedBy],
-    notes: input.voided ? [labels.note.voided] : [],
+    notes: input.voided ? [labels.note.voided] : input.changed ? [labels.note.changed] : [],
   });
 }
 
