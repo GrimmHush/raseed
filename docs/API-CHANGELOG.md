@@ -30,7 +30,7 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
-### M37: item codes and same names (D-235, unreleased)
+### M37: item codes and same names (D-235, `release-2027-01-01`)
 
 `CLIENT_LEVEL` stays 2.
 
