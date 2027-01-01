@@ -29,7 +29,7 @@ The [Audit log](/settings/audit) keeps every sign-in, movement and setting that 
 # 4. Set the rules and pay
 
 - [Projects](/settings/projects): add a project, archive one that is finished, and decide whether storekeepers may enter prices and whether issues beyond the plan need approval.
-- [Company settings](/settings/company): the currency, the time zone, and how far back a storekeeper may date a movement.
+- [Company settings](/settings/company): the currency, the time zone, how far back a storekeeper may date a movement, and automatic item codes.
 - [Billing](/settings/billing): the plan, the card and the invoices.
 
 # Read more

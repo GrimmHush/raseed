@@ -16,7 +16,7 @@
     "projects": { "title": "Start with your projects", "body": "A project is any place that holds stock, such as a building site or a warehouse. Each has its own stock and its own people." },
     "people": { "title": "Then add your people", "body": "Everyone gets a project and a role. Storekeepers record what moves, stores managers run the items and transfers, and accountants enter prices." },
     "items": { "title": "Everything you stock", "body": "See how much is left, and open an item's Card for its whole history. Your stores manager adds items one by one or from Excel." },
-    "catalog": { "title": "Your items", "body": "Add items here one by one. An item's Card shows its whole history, and is where you correct or void a movement." },
+    "catalog": { "title": "Your items", "body": "Add items here one by one. Type each code yourself, or turn on automatic codes under Add item. An item's Card shows its whole history, and is where you correct or void a movement." },
     "import": { "title": "Bring your lists from Excel", "body": "Items, opening balances, past movements and more. Download the template, fill it in and upload it. You check a preview before anything is saved." },
     "record": { "title": "Record what moves", "body": "Every receipt, issue, return and adjustment starts here. Choose what is happening, then the item and the quantity." },
     "entry": { "title": "Record every movement here", "body": "Choose what is happening, such as a receipt or an issue. Then choose the item and the quantity." },

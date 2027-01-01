@@ -16,7 +16,7 @@ Management adds each person on the [Users](/settings/users) screen. Create a pro
 
 # 4. Add the items you stock
 
-The stores manager adds items one at a time with [Add an item](/items/new), or brings a whole list from Excel with the [import guide](/imports/guide).
+The stores manager adds items one at a time with [Add an item](/items/new), or brings a whole list from Excel with the [import guide](/imports/guide). If your items have no codes yet, tick **Automatic codes for new items** on the Add item screen first, and each new item gets a code from its category. If you already have codes, leave it off and use your own.
 
 # 5. Record the first receipt
 
