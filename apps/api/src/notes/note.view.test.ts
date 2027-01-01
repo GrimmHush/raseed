@@ -38,17 +38,25 @@ describe('printed notes (D-244)', () => {
   it('an issue: the place, the supervisor and the company\'s own active fields', () => {
     const field = { id: 'f', entity: CustomFieldEntity.MOVEMENT, key: 'truck', labelEn: 'Truck', labelAr: 'الشاحنة', active: true } as unknown as FieldDefinitionDto;
     const report = receipt({ type: 'ISSUE', customFields: [field], lines: [line({ block: 'B', floor: '2', supervisor: 'Otieno', customFields: { truck: 'KBX 1', gone: 'x' } })] });
-    expect(facts(report)).toMatchObject({ Location: '\u2068B\u2069 / \u20682\u2069', Supervisor: 'Otieno', Truck: 'KBX 1' });
+    expect(facts(report)).toMatchObject({ Location: '\u2066\u2068B\u2069 / \u20682\u2069\u2069', Supervisor: 'Otieno', Truck: 'KBX 1' });
     expect(JSON.stringify(report)).not.toContain('gone');
     expect(report.signed!.signatures).toEqual(['Issued by', 'Received by']);
   });
 
   it('each part of a place keeps its own direction, so an Arabic floor stays between a Latin block and the apartment', () => {
     const at = { block: 'A', floor: 'الأول', apartment: '333', element: 'Slab' };
-    const place = '\u2068A\u2069 / \u2068الأول\u2069 / \u2068333\u2069 / \u2068Slab\u2069';
+    const place = '\u2066\u2068A\u2069 / \u2068الأول\u2069 / \u2068333\u2069 / \u2068Slab\u2069\u2069';
     expect(facts(receipt({ type: 'ISSUE', lines: [line(at)] })).Location).toBe(place);
     // Two places side by side are also kept apart from each other.
-    expect(facts(receipt({ type: 'ISSUE', lines: [line(at), line({ block: 'B' })] })).Location).toBe(`\u2068${place}\u2069, \u2068\u2068B\u2069\u2069`);
+    expect(facts(receipt({ type: 'ISSUE', lines: [line(at), line({ block: 'B' })] })).Location).toBe(`\u2068${place}\u2069, \u2068\u2066\u2068B\u2069\u2069\u2069`);
+  });
+
+  it('the parts of a place run in the direction of the note, not of the first letter in them', () => {
+    const place = (at: Partial<MovementNoteLine>) => Object.values(facts(receipt({ type: 'ISSUE', locale: 'ar', lines: [line(at)] }))).find((v) => v.includes(' / '));
+    expect(place({ block: '2', floor: '3', apartment: '7' })).toBe('\u2067\u20682\u2069 / \u20683\u2069 / \u20687\u2069\u2069');
+    expect(place({ block: 'A', floor: '3' })).toBe('\u2067\u2068A\u2069 / \u20683\u2069\u2069');
+    expect(facts(receipt({ type: 'ISSUE', lines: [line({ block: 'أ', floor: '3' })] })).Location).toBe('\u2066\u2068أ\u2069 / \u20683\u2069\u2069');
+    expect(facts(receipt({ type: 'ISSUE' }))).not.toHaveProperty('Location');
   });
 
   it('a field whose key is a word every object answers to prints only what was typed in it', () => {

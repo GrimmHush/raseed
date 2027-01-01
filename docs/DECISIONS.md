@@ -60,7 +60,7 @@ and sent the same entries again for ever. Nothing was lost or doubled (the ids a
   do the same, a word of 13 characters or more may break once the longest words of its columns pass 36 together. Words joined by no-break spaces
   (pasted text) count as one word, as the browser takes them.
 - **Each part of a place keeps its own direction,** as on the item card's PDF (D-237), so an Arabic floor stays between a Latin block and the apartment
-  number.
+  number. Together they run in the note's direction, as on screen: an Arabic note starts from the block on the right, even when it is a number.
 - **Whoever may read the entry may print it,** in their own language. It is a file like the others: refused in read-only mode, rate-limited, and one audit
   row (`NOTE_EXPORTED`), which is not counted as a report.
 - **Only receipts, issues and transfers.** Returns have no note yet.

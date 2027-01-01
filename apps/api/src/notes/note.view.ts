@@ -1,5 +1,5 @@
 import { dayInZone, noteReference, ownField, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
-import { isolated, isolatedLtr, type PrintableReport } from '../reports/pdf/report.template';
+import { isolated, isolatedLtr, isolatedRtl, type PrintableReport } from '../reports/pdf/report.template';
 import { localName, reportLabels } from '../reports/report-labels';
 import type { ReportColumn } from '../reports/report.types';
 
@@ -98,6 +98,17 @@ function note(
 }
 
 /**
+ * Block, floor, apartment and element, those filled in. Each part keeps its own direction, or an Arabic floor changes places
+ * with the apartment number after it; together they run in the note's direction, as on screen: left to the first letter in
+ * them, "2 / 3 / 7" on an Arabic note would start from the apartment.
+ */
+function placeOf(l: MovementNoteLine, locale: LocaleValue): string | null {
+  const parts = [l.block, l.floor, l.apartment, l.element].filter((p): p is string => !!p).map(isolated);
+  if (parts.length === 0) return null;
+  return locale === 'ar' ? isolatedRtl(parts.join(' / ')) : isolatedLtr(parts.join(' / '));
+}
+
+/**
  * The note of a receipt or an issue (M38, D-244): the whole entry when it has several lines. No price and no value: the
  * paper goes with the driver. A line corrected since may have its own supplier, day or place, so each fact names every
  * different value its lines hold.
@@ -119,8 +130,7 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
       [labels.columns.project, input.project],
       [details.supplier, every((l) => l.supplier)],
       [details.docNo, every((l) => l.docNo)],
-      // Each part keeps its own direction, or an Arabic floor changes places with the apartment number after it.
-      [details.place, every((l) => [l.block, l.floor, l.apartment, l.element].filter((p): p is string => !!p).map(isolated).join(' / '))],
+      [details.place, every((l) => placeOf(l, input.locale))],
       [details.supervisor, every((l) => l.supervisor)],
       ...input.customFields.map((def): [string, string | null] => [
         (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key,
