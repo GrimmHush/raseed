@@ -276,6 +276,45 @@ describe('outbox and sync engine (D-046)', () => {
     expect((await listIssues(U.id))[0]).toMatchObject({ code: 'VALIDATION_FAILED', fields });
   });
 
+  it('files a refused custom field as an issue with its reason, and the entries around it leave (D-245)', async () => {
+    const [a, b, c] = await queue(3);
+    const details = { fields: [{ key: 'gate', reason: 'REQUIRED' }] };
+    stubApi({ '/sync/commands': reply(200, { results: [
+      { id: a!.id, status: 'APPLIED', resultId: 'm1' },
+      { id: b!.id, status: 'REJECTED', code: 'CUSTOM_FIELD_INVALID', details },
+      { id: c!.id, status: 'APPLIED', resultId: 'm2' },
+    ] }) });
+    await expect(engine().syncNow()).resolves.toBe('synced');
+    expect(await listMine(U.id)).toEqual([]);
+    expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: b!.id, code: 'CUSTOM_FIELD_INVALID', details })]);
+  });
+
+  it('one answer it cannot read never holds the queue: a refusal loses only its explanation, and a later batch still goes (D-245)', async () => {
+    const rows = await queue(60);
+    const fetch = stubApi({ '/sync/commands': (init) => {
+      const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+      return reply(200, { results: commands.map((command) => (command.id === rows[1]!.id
+        ? { id: command.id, status: 'REJECTED', code: 'CUSTOM_FIELD_INVALID', fields: [{ key: 'gate', reason: 'REQUIRED' }] }
+        : { id: command.id, status: 'APPLIED', resultId: 'm' })) });
+    } });
+    await expect(engine().syncNow()).resolves.toBe('synced');
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(2);
+    expect(await listMine(U.id)).toEqual([]);
+    expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: rows[1]!.id, code: 'CUSTOM_FIELD_INVALID' })]);
+  });
+
+  it('an answer with no status leaves only its own entry queued, and the third run in a row sets it aside (D-245)', async () => {
+    const [a, b] = await queue(2);
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: a!.id }, { id: b!.id, status: 'APPLIED', resultId: 'm' }] }) });
+    const e = engine();
+    await expect(e.syncNow()).resolves.toBe('retry');
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual([a!.id]);
+    await e.syncNow();
+    await expect(e.syncNow()).resolves.toBe('synced');
+    expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: a!.id, code: 'SYNC_STUCK' })]);
+    e.dispose();
+  });
+
   it('gives up a sync request after 60 s as a network failure, keeping everything', async () => {
     await queue(2);
     const fetch = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {

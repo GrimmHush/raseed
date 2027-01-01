@@ -11,6 +11,30 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-245 — One entry the server refuses never holds back the others on a phone (2027-01-01)
+
+**Date:** 2027-01-01
+**Status:** Decided (a fault found while testing M38; the rulings are the agent's). Keeps D-044 and D-046. D-237 to D-244 belong to M38,
+which is not merged yet.
+
+**Context.** A company adds a required custom field for movements. A storekeeper records a receipt offline without it, then more entries. When the
+phone connects, the server refuses that one entry (`CUSTOM_FIELD_INVALID`) and records the rest. But `POST /sync/commands` put the refusal's
+`{ key, reason }` list in `fields`, which a web app reads strictly as `{ path, code }`. So the app could not read the answer, threw all of it away,
+and sent the same entries again for ever. Nothing was lost or doubled (the ids are idempotent), but no entry ever left the phone, and past
+50 entries the later ones were never sent.
+
+**Decision.**
+
+1. The API puts a list in `fields` only when it holds `{ path, code }`. Any other list stays in `details.fields`, where the online endpoints answer
+   it too. Apps already installed can read that, so a phone that is stuck frees itself once the API is released.
+2. The web app reads each result on its own. A `details` or `fields` it cannot read is left out of that result; a result with no readable id or
+   status counts as unanswered, for its own entry only, and the third run in a row sets it aside as before (D-046).
+3. The Sync page names each refused custom field and says why. "Edit and retry" opens with the reason on the field.
+4. An entry that will wait on the phone is checked for its required custom fields first. An entry sent straight to the server is not: the
+   server's word is newer than the form's.
+
+**Consequences.** A field made required after the phone last read the company's fields is still refused when the entry syncs, and then shown.
+
 ## D-244 — A receipt, an issue and a transfer print as a note to sign (M38)
 
 **Date:** 2027-01-01
