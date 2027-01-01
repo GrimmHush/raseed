@@ -57,7 +57,10 @@ and sent the same entries again for ever. Nothing was lost or doubled (the ids a
 - **A note printed after a correction says so,** and a corrected line keeps its place. Otherwise two papers with one reference would differ without a word.
 - **A word of 30 characters or more may break anywhere,** in every PDF, so a long code never pushes the quantity off the paper. Only such words are
   marked: a rule on every cell would change how ordinary reports look. On a note, where several shorter ones side by side would
-  do the same, a word of 13 characters or more may break once the longest words of its columns pass 36 together.
+  do the same, a word of 13 characters or more may break once the longest words of its columns pass 36 together. Words joined by no-break spaces
+  (pasted text) count as one word, as the browser takes them.
+- **Each part of a place keeps its own direction,** as on the item card's PDF (D-237), so an Arabic floor stays between a Latin block and the apartment
+  number.
 - **Whoever may read the entry may print it,** in their own language. It is a file like the others: refused in read-only mode, rate-limited, and one audit
   row (`NOTE_EXPORTED`), which is not counted as a report.
 - **Only receipts, issues and transfers.** Returns have no note yet.

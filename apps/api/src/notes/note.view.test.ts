@@ -38,9 +38,17 @@ describe('printed notes (D-244)', () => {
   it('an issue: the place, the supervisor and the company\'s own active fields', () => {
     const field = { id: 'f', entity: CustomFieldEntity.MOVEMENT, key: 'truck', labelEn: 'Truck', labelAr: 'الشاحنة', active: true } as unknown as FieldDefinitionDto;
     const report = receipt({ type: 'ISSUE', customFields: [field], lines: [line({ block: 'B', floor: '2', supervisor: 'Otieno', customFields: { truck: 'KBX 1', gone: 'x' } })] });
-    expect(facts(report)).toMatchObject({ Location: 'B / 2', Supervisor: 'Otieno', Truck: 'KBX 1' });
+    expect(facts(report)).toMatchObject({ Location: '\u2068B\u2069 / \u20682\u2069', Supervisor: 'Otieno', Truck: 'KBX 1' });
     expect(JSON.stringify(report)).not.toContain('gone');
     expect(report.signed!.signatures).toEqual(['Issued by', 'Received by']);
+  });
+
+  it('each part of a place keeps its own direction, so an Arabic floor stays between a Latin block and the apartment', () => {
+    const at = { block: 'A', floor: 'الأول', apartment: '333', element: 'Slab' };
+    const place = '\u2068A\u2069 / \u2068الأول\u2069 / \u2068333\u2069 / \u2068Slab\u2069';
+    expect(facts(receipt({ type: 'ISSUE', lines: [line(at)] })).Location).toBe(place);
+    // Two places side by side are also kept apart from each other.
+    expect(facts(receipt({ type: 'ISSUE', lines: [line(at), line({ block: 'B' })] })).Location).toBe(`\u2068${place}\u2069, \u2068\u2068B\u2069\u2069`);
   });
 
   it('a field whose key is a word every object answers to prints only what was typed in it', () => {
@@ -86,6 +94,14 @@ describe('printed notes (D-244)', () => {
     expect(broken('W'.repeat(25), `Cable ${'W'.repeat(28)}`, 'M'.repeat(20))).toEqual(['W'.repeat(25), 'W'.repeat(28), 'M'.repeat(20)]);
     // One such word beside ordinary ones fits, and is left whole.
     expect(broken('CABLE_XLPE_4X240MM2', 'Cable of a long ordinary name with polyethylene', 'metre')).toEqual([]);
+  });
+
+  it('words joined by no-break spaces count as the one word the browser takes them for', () => {
+    const broken = (name: string) =>
+      [...renderReportHtml(receipt({ locale: 'ar', lines: [line({ item: { code: 'GS-1', nameEn: name, nameAr: null, unit: 'pcs' } })] }), ctx).matchAll(/<span class="long">(.*?)<\/span>/g)].map((m) => m[1]);
+    const name = 'Galvanised steel hollow section rectangular';
+    for (const space of ['\u00a0', '\u202f', '\u2007', '\ufeff']) expect(broken(name.replaceAll(' ', space))).toEqual([name.replaceAll(' ', space)]);
+    expect(broken(name)).toEqual([]);
   });
 
   it('a transfer on its way leaves the received column to be filled in by hand', () => {

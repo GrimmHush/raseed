@@ -53,22 +53,25 @@ export function escapeHtml(value: string): string {
 /**
  * A word this long may break anywhere, so it can never push the columns after it off the paper. Only such a word is marked:
  * a rule on every cell would let the table squeeze ordinary words too, and change reports that fit as they are. A space is
- * already a place to break, and so is a hyphen, except before a digit.
+ * already a place to break, and so is a hyphen, except before a digit. A no-break space is part of the word: `\s` takes it
+ * for a space, but the browser does not break there.
  */
-const LONG_WORD = /(?:[^\s-]|-(?=\d)){30,}/gu;
+const IN_WORD = String.raw`(?:[^\s-]|[\u00a0\u2007\u202f\ufeff]|-(?=\d))`;
+const LONG_WORD = new RegExp(`${IN_WORD}{30,}`, 'gu');
 
 /**
  * A note is read for its quantities, and several words just under that length push them off a portrait page together. When
  * the longest words of its text columns add up to more than `WORDS_SIDE_BY_SIDE`, those over a third of that may break too.
  */
 const WORDS_SIDE_BY_SIDE = 36;
-const LONG_WORD_SIDE_BY_SIDE = /(?:[^\s-]|-(?=\d)){13,}/gu;
+const LONG_WORD_SIDE_BY_SIDE = new RegExp(`${IN_WORD}{13,}`, 'gu');
+const WHOLE_WORD = new RegExp(`${IN_WORD}+`, 'gu');
 
 function longWordOf(report: PrintableReport, rows: PrintableReport['rows']): RegExp {
   if (!report.signed) return LONG_WORD;
   const longest = report.columns
     .filter((c) => c.kind === 'text')
-    .map((c) => Math.max(0, ...rows.flatMap((r) => [...(r[c.key] ?? '').matchAll(/(?:[^\s-]|-(?=\d))+/gu)].map((m) => m[0].length))));
+    .map((c) => Math.max(0, ...rows.flatMap((r) => [...(r[c.key] ?? '').matchAll(WHOLE_WORD)].map((m) => m[0].length))));
   return longest.reduce((sum, n) => sum + n, 0) > WORDS_SIDE_BY_SIDE ? LONG_WORD_SIDE_BY_SIDE : LONG_WORD;
 }
 

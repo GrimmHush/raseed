@@ -119,7 +119,8 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
       [labels.columns.project, input.project],
       [details.supplier, every((l) => l.supplier)],
       [details.docNo, every((l) => l.docNo)],
-      [details.place, every((l) => [l.block, l.floor, l.apartment, l.element].filter(Boolean).join(' / '))],
+      // Each part keeps its own direction, or an Arabic floor changes places with the apartment number after it.
+      [details.place, every((l) => [l.block, l.floor, l.apartment, l.element].filter((p): p is string => !!p).map(isolated).join(' / '))],
       [details.supervisor, every((l) => l.supervisor)],
       ...input.customFields.map((def): [string, string | null] => [
         (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key,
