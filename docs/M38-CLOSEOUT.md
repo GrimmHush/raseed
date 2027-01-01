@@ -48,11 +48,18 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
   it is made, not when it is sent, and half a typed number is never saved (D-243); a form that receives stock must survive a lost signal with what was
   typed (D-239); a custom field may be called "Constructor", so a value is read through `ownField` (D-237); ids are compared in lower case (D-240).
 - **A request that waits too long for a lock answers `SERVER_BUSY`, on every route** (D-243, amending D-101).
+- **Its second round found a fault that is live too:** one offline entry refused for a required custom field held back every other entry on that phone. It has
+  its own pull request on `master`, #116 (D-245), so that it can be released alone. Merge it first; every part here already holds it. The round's other
+  findings are fixed here. The ones to remember: going into a count box selects its number, or typing it again makes 5 into 55; a count
+  is dated in the server's time even when its save is long on its way; a clash waits for an answer (all D-243).
 
 ## Left open
 
 - No note to sign for returns. No list of counts by project. No note per counted line.
 - Counts other people save appear on the sheet only after a reload, or when two saves clash.
+- While ten entries wait for one locked item they hold every database connection, and other requests answer `SERVER_BUSY` for some seconds. It needs a large
+  count or import on a busy item. To think about: a limit on how many requests of one company may wait at once.
+- To try on a real iPhone: the first tap in a count box selects its number, and the keyboard stays up when a picked item leads to its quantity.
 - The news card still names M37: change `LATEST_NEWS` and `news.message` with the release.
 - After the release: move the upgrade fixture to it, and bring the manuals up to date.
 - Not built, as the owner has not asked: delivery-note photos, barcodes, stock alerts by email or WhatsApp, a storekeeper on several projects, bulk item
