@@ -40,13 +40,11 @@ import { assertWithinLimit } from '../reports/reports.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService } from '../valuation/valuation.service';
-import { adjustmentFor, differenceOf, reviewKeyOf } from './stock-count-figures';
+import { adjustmentFor, countedMoment, differenceOf, reviewKeyOf } from './stock-count-figures';
 import { stockCountSheet } from './stock-count-sheet.view';
 
 /** The posting writes and revalues one ledger per difference: an import commit's budget (D-039), not the default 15 s. */
 export const POST_TX_TIMEOUT_MS = 120_000;
-/** The longest a save may have been on its way: the screen gives one up after a minute. A longer one is a clock that was set. */
-const MAX_ON_ITS_WAY_MS = 120_000;
 /** Lines per `createMany` when a count starts. */
 const START_CHUNK = 1_000;
 
@@ -247,14 +245,13 @@ export class StockCountsService {
   /**
    * Saves counts, all or none. `countedAt` decides which movements the count is compared with. It is this server's time
    * less how long the save was on its way (`sentAt`) and the span the client says had passed by then (`countedAgoMs`), never
-   * a client's own time of day, and never before the count was started. A line someone else saved since it was read refuses the batch (STALE_WRITE, naming those lines as
-   * they are now); every writer of a line holds the count's row lock, so the versions compared here cannot move.
+   * a client's own time of day, and never before the count was started (`countedMoment`). A line someone else saved since it
+   * was read refuses the batch (STALE_WRITE, naming those lines as they are now); every writer of a line holds the count's
+   * row lock, so the versions compared here cannot move.
    */
   async saveLines(id: string, input: SaveStockCountLinesInput): Promise<StockCountLinesSaved> {
     // Before the lock: a save that waits its turn does not date its counts later.
     const now = Date.now();
-    const onItsWay = input.sentAt === undefined ? 0 : now - Date.parse(input.sentAt);
-    const sent = onItsWay > 0 && onItsWay <= MAX_ON_ITS_WAY_MS ? now - onItsWay : now;
     const count = await this.lockOpen(id);
     await this.projects.assertWritable(count.projectId);
     const lineIds = input.lines.map((l) => l.lineId);
@@ -266,7 +263,9 @@ export class StockCountsService {
 
     const { companyId } = currentTenant();
     const qtys = input.lines.map((l) => l.countedQty ?? '');
-    const moments = input.lines.map((l) => new Date(Math.max(sent - (l.countedAgoMs ?? 0), count.createdAt.getTime())).toISOString());
+    const sentAt = input.sentAt === undefined ? undefined : Date.parse(input.sentAt);
+    const startedAt = count.createdAt.getTime();
+    const moments = input.lines.map((l) => countedMoment({ now, sentAt, agoMs: l.countedAgoMs ?? 0, startedAt }).toISOString());
     await this.prisma.db.$executeRaw`
       UPDATE "stock_count_lines" AS l
       SET "countedQty" = NULLIF(v.qty, '')::numeric,

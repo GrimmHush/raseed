@@ -136,6 +136,26 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
   });
 
+  it('a question asked after a save has failed is taken back, and the link followed, once all is saved', async () => {
+    openForm('/saving');
+    fireEvent.click(screen.getByRole('button', { name: 'It failed' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    expect(await screen.findByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('It is saved'));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
+  });
+
+  it('any other form asks until it is answered, even when nothing is left unsaved meanwhile', async () => {
+    openForm();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    expect(await screen.findByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: '' } });
+    expect(screen.getByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Leave without saving'));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
+  });
+
   it('asks before leaving a dirty form for another route', async () => {
     openForm();
     const u = userEvent.setup();

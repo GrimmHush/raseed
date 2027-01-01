@@ -20,5 +20,3 @@ export async function timed<T extends { serverTime: string }>(ask: () => Promise
 
 /** A moment of this device's clock in the server's time. */
 export const toServer = (at: number): number => (apart ? Math.round(at + (apart.from + apart.to) / 2) : at);
-/** A true moment (the time on a paper sheet) as this device's clock had it. */
-export const toDevice = (at: number): number => at - (toServer(0));

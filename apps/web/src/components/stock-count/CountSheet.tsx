@@ -18,7 +18,7 @@ import { FieldError } from '../ui/FieldError';
 import { Quantity } from '../ui/Figures';
 import { Input } from '../ui/Input';
 import { westernDigits } from '../westernDigits';
-import { toDevice, toServer } from './serverClock';
+import { toServer } from './serverClock';
 import { useCountDrafts } from './useCountDrafts';
 
 /** Rows drawn at once: a phone with a thousand boxes on it types slowly. The search finds the rest. */
@@ -190,11 +190,11 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
               locale={locale}
               editable={editable}
               zone={zone}
-              draft={drafts[line.id]?.text}
+              draft={view.canCount ? drafts[line.id]?.text : undefined}
               mark={view.canCount ? marks[line.id] : undefined}
               unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
               disabled={!paperOk}
-              onType={(text) => { setDraft(line.id, text, paperAt === null ? Date.now() : toDevice(paperAt)); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
+              onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
               onEnter={() => setTyping(line.id)}
               onLeave={() => { setTyping(null); if (line.id in drafts) void save(); }}
               onKeyDown={next}
@@ -258,6 +258,8 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   // Going into a box selects its number, so that what is typed replaces it. A press puts the caret down after the focus
   // came, so the first one selects again; the next one places the caret as usual.
   const entered = useRef(false);
+  // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left.
+  const away = useRef(false);
   const name = (
     <>
       <span className="block font-mono text-xs font-semibold text-ink"><bdi>{item.code}</bdi></span>
@@ -283,13 +285,17 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               // onInput too: the same digit typed over the selected one is a recount, and React has no change to report.
               onInput={(event) => { entered.current = false; onType(westernDigits(event.currentTarget.value)); }}
               onChange={(event) => onType(westernDigits(event.target.value))}
-              onFocus={(event) => { entered.current = true; event.currentTarget.select(); onEnter(); }}
+              onFocus={(event) => {
+                if (!away.current) { entered.current = true; event.currentTarget.select(); }
+                away.current = false;
+                onEnter();
+              }}
               onClick={(event) => {
                 const { selectionStart, selectionEnd } = event.currentTarget;
                 if (entered.current && selectionStart === selectionEnd) event.currentTarget.select();
                 entered.current = false;
               }}
-              onBlur={onLeave}
+              onBlur={(event) => { away.current = document.activeElement === event.currentTarget; onLeave(); }}
               onKeyDown={onKeyDown}
             />
           </div>

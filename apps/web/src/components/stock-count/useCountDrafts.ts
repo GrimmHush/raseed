@@ -8,11 +8,13 @@ import { timed, toServer } from './serverClock';
 
 /** Why a typed count is still unsaved: it is not a number, or someone else saved the line meanwhile. */
 export type DraftMark = 'invalid' | 'stale';
+/** When a count was made: by this device's clock as it was typed, or the true time written on the paper it is typed from. */
+export interface CountedWhen { at: number; onPaper: boolean }
 /**
- * `at` is this device's time when it was typed, or when the paper it is typed from was counted. `version` is the line as
- * the person saw it when they began to type: what arrives under a draft later does not change what it may replace.
+ * `version` is the line as the person saw it when they began to type: what arrives under a draft later does not change what
+ * it may replace.
  */
-interface Draft { text: string; at: number; version: number }
+interface Draft extends CountedWhen { text: string; version: number }
 interface Entry { lineId: string; version: number; countedQty: string | null; typed: Draft }
 
 /** A save without an answer for this long leaves its lines marked as not saved. */
@@ -64,9 +66,9 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   const writeDrafts = useCallback((next: Record<string, Draft>) => { typedNow.current = next; setDraftState(next); }, []);
   const writeMarks = useCallback((next: Record<string, DraftMark>) => { marksNow.current = next; setMarks(next); }, []);
 
-  const setDraft = useCallback((id: string, text: string, at: number) => {
+  const setDraft = useCallback((id: string, text: string, when: CountedWhen) => {
     const version = typedNow.current[id]?.version ?? known.current.get(id)?.version ?? 0;
-    writeDrafts({ ...typedNow.current, [id]: { text, at, version } });
+    writeDrafts({ ...typedNow.current, [id]: { text, ...when, version } });
     if (typing.current?.id === id) typing.current.typed = true;
     // A clash stays until it is answered.
     if (marksNow.current[id] === 'invalid') writeMarks(without(marksNow.current, [id]));
@@ -82,9 +84,12 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     const settled = (entries: Entry[]) =>
       writeDrafts(without(typedNow.current, entries.filter((e) => typedNow.current[e.lineId] === e.typed).map((e) => e.lineId)));
     try {
+      const now = Date.now();
+      const sentAt = toServer(now);
       const saved = await timed(() => api.saveStockCountLines(countId, {
-        sentAt: new Date(toServer(Date.now())).toISOString(),
-        lines: batch.map(({ lineId, version, countedQty, typed }) => ({ lineId, version, countedQty, countedAgoMs: Math.max(0, Date.now() - typed.at) })),
+        sentAt: new Date(sentAt).toISOString(),
+        // A paper's time is a true one: taken from the time of sending that goes with it, it arrives to the minute.
+        lines: batch.map(({ lineId, version, countedQty, typed }) => ({ lineId, version, countedQty, countedAgoMs: Math.max(0, (typed.onPaper ? sentAt : now) - typed.at) })),
       }));
       remember(saved.lines);
       onLines(saved.lines);
@@ -119,7 +124,7 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
       const again = clash.filter((e) => {
         if (landed(e)) return landed(e)!.typed !== e.typed;
         const { version, countedAt } = theirs.get(e.lineId)!;
-        return agreed.includes(e) && version > e.version && countedAt !== null && Date.parse(countedAt) < toServer(e.typed.at);
+        return agreed.includes(e) && version > e.version && countedAt !== null && Date.parse(countedAt) < (e.typed.onPaper ? e.typed.at : toServer(e.typed.at));
       });
       settled(agreed.filter((e) => !again.includes(e)));
       const open = clash.filter((e) => !agreed.includes(e) && !again.includes(e) && typedNow.current[e.lineId] !== undefined);
@@ -135,22 +140,28 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   /**
    * Saves everything typed and not saved yet, so that a count that failed goes with the next one. The box being typed in
    * when the save's turn comes is left out, unless `all`. `over` names a line to save over what someone else left
-   * there.
+   * there. That answer holds for what they left, however often it has to be sent.
    */
   const save = useCallback(({ over, all = false }: { over?: string; all?: boolean } = {}): Promise<void> => {
+    const mine = over === undefined ? undefined : typedNow.current[over];
+    if (over !== undefined && mine) {
+      writeDrafts({ ...typedNow.current, [over]: { ...mine, version: known.current.get(over)?.version ?? mine.version } });
+      writeMarks(without(marksNow.current, [over]));
+    }
     const job = async () => {
       const batch: Entry[] = [];
       for (const [lineId, typed] of Object.entries(typedNow.current)) {
         const line = known.current.get(lineId);
-        if ((!all && typing.current?.typed && lineId === typing.current.id && lineId !== over) || line === undefined || (marksNow.current[lineId] === 'stale' && lineId !== over)) continue;
+        if ((!all && typing.current?.typed && lineId === typing.current.id && lineId !== over) || line === undefined || marksNow.current[lineId] === 'stale') continue;
         const value = typed.text.trim();
         if (value !== '' && !countedQtySchema.safeParse(value).success) {
           writeMarks({ ...marksNow.current, [lineId]: 'invalid' });
-        } else if (value === '' && line.countedQty === null) {
+        } else if (value === '' && line.countedQty === null && !unanswered.current.some((u) => u.lineId === lineId)) {
+          // Nothing to take back. A count whose answer was lost may be there, so that one is cleared as any other.
           discard(lineId);
         } else {
           writeMarks(without(marksNow.current, [lineId]));
-          batch.push({ lineId, version: lineId === over ? line.version : typed.version, countedQty: value === '' ? null : value, typed });
+          batch.push({ lineId, version: typed.version, countedQty: value === '' ? null : value, typed });
         }
       }
       let failed: unknown = null;
@@ -173,7 +184,7 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
       }
     });
     return queue.current;
-  }, [discard, send, writeMarks]);
+  }, [discard, send, writeDrafts, writeMarks]);
 
   return {
     drafts,

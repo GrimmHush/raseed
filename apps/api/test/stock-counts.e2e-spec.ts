@@ -332,17 +332,19 @@ describe('stock counts', () => {
       const { lines, serverTime } = await read(id);
       expect(Math.abs(Date.now() - Date.parse(serverTime))).toBeLessThan(MINUTE);
       const { id: lineId } = lines.find((l) => l.item.id === cement)!;
-      const save = async (version: number, sentAgo: number) => {
+      const save = async (version: number, sentAgo: number, countedAgoMs = 1_000) => {
         const sentAt = Date.now() - sentAgo;
         const res = await patch(`/stock-counts/${id}/lines`, {
-          sentAt: new Date(sentAt).toISOString(), lines: [{ lineId, version, countedQty: '100', countedAgoMs: 1_000 }],
+          sentAt: new Date(sentAt).toISOString(), lines: [{ lineId, version, countedQty: '100', countedAgoMs }],
         }).expect(200);
-        return Date.parse(res.body.lines[0].countedAt) - (sentAt - 1_000);
+        return Date.parse(res.body.lines[0].countedAt) - (sentAt - countedAgoMs);
       };
       expect(await save(0, 30_000)).toBe(0);
-      // Further back than a save can be, or in the future: a clock that is wrong. It was sent just now.
+      // Further back than a save can be: a clock that is wrong. It was sent just now.
       expect(await save(1, 10 * MINUTE)).toBeGreaterThanOrEqual(10 * MINUTE);
-      expect(await save(2, -MINUTE)).toBeLessThan(0);
+      // A little ahead of this clock: the span still counts from it, and nothing is counted after it arrived.
+      expect(await save(2, -MINUTE, 10 * MINUTE)).toBe(0);
+      expect(await save(3, -MINUTE)).toBeLessThan(0);
     });
 
     it('a count sent late is compared with the books when it was made, and the line is marked', async () => {
