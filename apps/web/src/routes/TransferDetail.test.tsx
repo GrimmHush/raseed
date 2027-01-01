@@ -175,7 +175,7 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     await send();
     expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
     const body = bodyOf(callsTo(mock, REST)[0]);
-    expect(body.lines).toEqual([{ lineId: L1, qty: '4' }]);
+    expect(body.lines).toEqual([{ lineId: L1, qty: '4', missingQty: '4' }]);
     expect(body.clientCommandId).toEqual(expect.any(String));
     expect(screen.queryByRole('button', { name: 'Receive the rest' })).not.toBeInTheDocument();
   });
@@ -212,7 +212,7 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     await qty();
     const before = callsTo(mock, '/transfers/t1').length;
     await send();
-    expect(await screen.findByText(/Someone else has just received part of this transfer/)).toBeInTheDocument();
+    expect(await screen.findByText(/Part of this transfer has just been received/)).toBeInTheDocument();
     await waitFor(() => expect(callsTo(mock, '/transfers/t1').length).toBeGreaterThan(before));
   });
 
@@ -231,6 +231,8 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     const ids = callsTo(mock, REST).map((c) => bodyOf(c).clientCommandId);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+    // The edited one says what it thought was missing, so the server refuses it if the first did land.
+    expect(bodyOf(callsTo(mock, REST)[2]).lines).toEqual([{ lineId: L1, qty: '2', missingQty: '4' }]);
   });
 
   it('is not offered when the server says the reader may not, or says nothing (a copy from before)', async () => {

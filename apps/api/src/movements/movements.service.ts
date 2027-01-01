@@ -174,8 +174,7 @@ async function onLine<T>(line: number, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (error instanceof DomainException) throw new DomainException(error.code, error.getStatus(), { ...error.details, line });
-    throw error;
+    throw error instanceof DomainException ? error.withDetails({ line }) : error;
   }
 }
 
@@ -566,7 +565,13 @@ export class MovementsService {
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
 
-    const available = await this.valuation.lockLedgers(inputs.map(({ itemId }) => ({ projectId, itemId })));
+    const available = await this.valuation.lockLedgers(inputs.map(({ itemId }) => ({ projectId, itemId }))).catch(async (error: unknown) => {
+      // The lock refuses an unknown item without saying which. Only a refusal: a failed statement leaves nothing to read.
+      if (opts.documentId !== undefined && error instanceof DomainException) {
+        for (const [i, { itemId }] of inputs.entries()) await onLine(i, () => this.items.get(itemId));
+      }
+      throw error;
+    });
     // Reads the rows the lock protects (issues, returned quantities), so it runs after it.
     await opts.afterLock?.();
 

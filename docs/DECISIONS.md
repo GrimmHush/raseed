@@ -116,7 +116,8 @@ shortfall stayed on the report.
   part. The propagation bound stays "transfer lines plus one": a hop is a TRANSFER_OUT, and all its receipts are re-sourced in one step.
 - **Not dated before the first receipt,** to the instant. Cost if wrong: two phones whose clocks differ by minutes may see a refusal just after the
   first receipt.
-- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`).
+- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
+  the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
 - **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 

@@ -472,7 +472,7 @@ describe('transfers', () => {
   });
 
   describe('the rest of a short transfer (D-239)', () => {
-    const rest = (id: string, lines: { lineId: string; qty: string }[], t = skB.token, body: Record<string, unknown> = {}) =>
+    const rest = (id: string, lines: { lineId: string; qty: string; missingQty?: string }[], t = skB.token, body: Record<string, unknown> = {}) =>
       post(`/transfers/${id}/receive-rest`, { occurredAt: ago(2 * HOUR), lines, ...body }, t);
     const statusOf = async (id: string) => (await ctx.owner.transfer.findUniqueOrThrow({ where: { id } })).status;
 
@@ -533,6 +533,15 @@ describe('transfers', () => {
       expect(one).toMatchObject({ status: 'PARTIALLY_RECEIVED', discrepancyValue: '800' });
       expect(await qtyOf(projectB, item2Id)).toBe('20');
       expect((await rest(sent.id, [{ lineId: lineOf(itemId), qty: '1' }]).expect(201)).body.status).toBe('RECEIVED');
+    });
+
+    it('a quantity edited after a lost answer is not added to the one that landed', async () => {
+      const { id, lineId } = await short();
+      await rest(id, [{ lineId, qty: '4', missingQty: '10' }]).expect(201);
+      const again = await rest(id, [{ lineId, qty: '5', missingQty: '10' }]).expect(422);
+      expect(again.body.details.fields).toEqual([{ path: 'lines.0.qty', code: 'custom' }]);
+      expect(await transferIns(id)).toHaveLength(2);
+      await rest(id, [{ lineId, qty: '5', missingQty: '6.000' }]).expect(201);
     });
 
     it('more than is missing is refused and writes nothing; so is a line of another transfer', async () => {

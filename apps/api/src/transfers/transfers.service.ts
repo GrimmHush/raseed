@@ -349,7 +349,10 @@ export class TransfersService {
     }
     input.lines.forEach((l, index) => {
       const line = byId.get(l.lineId)!;
-      if (roundQty(l.qty).greaterThan(line.sent.minus(line.received))) throw fieldInvalid(`lines.${index}.qty`);
+      const missing = line.sent.minus(line.received);
+      // Sent from a form that showed another figure: part arrived since, perhaps by this same form, whose answer was lost.
+      if (l.missingQty !== undefined && !roundQty(l.missingQty).equals(missing)) throw fieldInvalid(`lines.${index}.qty`);
+      if (roundQty(l.qty).greaterThan(missing)) throw fieldInvalid(`lines.${index}.qty`);
     });
     // The first receipt is never before the dispatch, so this keeps cost flowing forward in time as well (D-018).
     if (input.occurredAt < (transfer.receivedAt ?? transfer.occurredAt)) throw fieldInvalid('occurredAt');
