@@ -156,10 +156,13 @@ const en = {
     notCounted: 'Not counted in the balance',
     negative: 'Below zero here',
     pricePending: 'Price pending',
+    /** What the Details column names its parts (D-237), as the entry screen does. */
+    details: { supplier: 'Supplier', docNo: 'Delivery note', place: 'Location', supervisor: 'Supervisor' },
     columns: {
       date: 'Date',
       project: 'Project',
       type: 'Type',
+      details: 'Details',
       in: 'In',
       out: 'Out',
       unitCost: 'Unit cost',
@@ -435,10 +438,12 @@ const ar: ReportLabels = {
     notCounted: 'غير محسوبة في الرصيد',
     negative: 'تحت الصفر هنا',
     pricePending: 'السعر معلق',
+    details: { supplier: 'المورّد', docNo: 'إذن التسليم', place: 'الموقع', supervisor: 'المشرف' },
     columns: {
       date: 'التاريخ',
       project: 'المشروع',
       type: 'النوع',
+      details: 'التفاصيل',
       in: 'وارد',
       out: 'صادر',
       unitCost: 'تكلفة الوحدة',

@@ -183,6 +183,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /movements/return-to-supplier': tenant([SM, SK]),
   'GET /movements/returnable-issues': tenant([SM, SK]),
   'GET /movements/suppliers': tenant([SM, SK]),
+  'GET /movements': tenant('ANY'), // M38 (D-241): the scope is the service's, as the item card's is
 
   'GET /plans': tenant('ANY'),
   'POST /plans': tenant([SM]),

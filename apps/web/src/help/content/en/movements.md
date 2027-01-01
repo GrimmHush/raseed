@@ -6,7 +6,7 @@ A movement is one line in an item's record: stock coming in, going out, or being
 
 Choose the **Movement type** at the top of the screen.
 
-- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card. Supplier names already used in the project are suggested as you type: choosing one keeps the [Purchases by supplier](/reports?report=PURCHASES) report tidy.
+- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card, with anything you enter in your company's own fields. Supplier names already used in the project are suggested as you type: choosing one keeps the [Purchases by supplier](/reports?report=PURCHASES) report tidy.
 - **Issue**: goods leaving the store for use on site. The screen shows the quantity available.
 - **Return from site**: unused goods coming back. You can name the issue they came from. A project can't return more of an item than it issued. If the material was issued before you used Raseed Stock, a stores manager adds it with an adjustment.
 - **Return to supplier**: goods sent back to the supplier, with the supplier and the delivery note number if you have them. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.
@@ -21,6 +21,10 @@ The date is today unless you change it. It cannot be in the future. A date befor
 # Not enough stock
 
 When an issue is larger than the quantity available, the screen warns you, but you can still try. The server decides: it refuses any movement that would take an item below zero in that project, with the message "There isn't enough stock for this quantity. Enter a smaller one, or check the item card." This includes a back-dated issue that would leave a later movement short. If a project has a plan and requires approval for issues beyond it, a storekeeper's issue that goes over the plan is sent to a stores manager for approval instead.
+
+# Finding a movement
+
+[All movements](/movements) lists what came in and went out, newest first, for every item. Filter it by type, item and period; stores managers and management also choose a project, while storekeepers and accountants see their own. Voided movements stay on the list, struck through. Press an item's name to open its card on that day, where the buttons are. The screen needs a connection.
 
 # Fixing a mistake
 

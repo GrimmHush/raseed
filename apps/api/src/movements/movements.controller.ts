@@ -25,10 +25,12 @@ import {
   type SetReceiptPriceInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { CorrectionsService } from './corrections.service';
+import { movementListQuerySchema, type MovementListQuery } from './movement-list.query';
+import { MovementListService } from './movement-list.service';
 import { MovementsService } from './movements.service';
 
 const returnableQuery = new ZodValidationPipe(
@@ -50,6 +52,7 @@ export class MovementsController {
     private readonly movements: MovementsService,
     private readonly corrections: CorrectionsService,
     private readonly ledger: SyncCommandLedger,
+    private readonly movementList: MovementListService,
   ) {}
 
   /**
@@ -115,6 +118,16 @@ export class MovementsController {
   @Roles(Role.STORES_MANAGER)
   adjustment(@Body(new ZodValidationPipe(createAdjustmentSchema)) body: CreateAdjustmentInput, @Res({ passthrough: true }) res: Response) {
     return this.entered(SyncCommandType.ADJUSTMENT, body, res, (input) => this.movements.createAdjustment(input));
+  }
+
+  /**
+   * Every movement in the caller's scope, newest first (M38, D-241). Open to every role: the scope is decided in the
+   * service, as the item card's is.
+   */
+  @Get()
+  @AnyTenantRole()
+  list(@Query(new ZodValidationPipe(movementListQuerySchema)) query: MovementListQuery) {
+    return this.movementList.list(query);
   }
 
   @Get('returnable-issues')

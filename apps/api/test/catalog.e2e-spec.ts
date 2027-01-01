@@ -348,6 +348,54 @@ describe('/catalog', () => {
       expect(audit.after).toEqual({ minQty: null });
     });
 
+    it('takes the optional details, clears each with null, and refuses a picture link that is not http or https (D-237)', async () => {
+      const details = { dimensions: '60 x 60', pcsPerBox: 4, m2PerBox: '1.44', imageUrl: 'https://example.com/a.png', notes: 'Matt' };
+      const item = await createItem(details);
+      expect((await get(`/catalog/items/${item.id}`).expect(200)).body).toMatchObject(details);
+      const cleared = { dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null };
+      expect((await patch(`/catalog/items/${item.id}`, cleared).expect(200)).body).toMatchObject(cleared);
+      // A blank text is nothing written, never an empty string.
+      await patch(`/catalog/items/${item.id}`, { notes: 'x' }).expect(200);
+      expect((await patch(`/catalog/items/${item.id}`, { notes: '  ' }).expect(200)).body.notes).toBeNull();
+      for (const imageUrl of ['javascript:alert(1)', 'data:text/html,x', 'example.com/a.png']) {
+        await patch(`/catalog/items/${item.id}`, { imageUrl }).expect(422);
+      }
+    });
+
+    it('belowMin lists what the low-stock alert names, for the projects the caller reaches (D-237)', async () => {
+      const mine = await ctx.owner.project.create({ data: { companyId, name: 'Low A' } });
+      const theirs = await ctx.owner.project.create({ data: { companyId, name: 'Low B' } });
+      const gone = await ctx.owner.project.create({ data: { companyId, name: 'Low C', status: 'ARCHIVED' } });
+      const balance = (projectId: string, itemId: string, qty: string) =>
+        ctx.owner.itemBalance.create({ data: { companyId, projectId, itemId, qty, avgCost: '1', value: qty } });
+      const low = await createItem({ code: 'L-1', minQty: '10' });
+      const elsewhere = await createItem({ code: 'L-2', minQty: '10' });
+      const fine = await createItem({ code: 'L-3', minQty: '10' });
+      const noMin = await createItem({ code: 'L-4' });
+      const inactive = await createItem({ code: 'L-5', minQty: '10' });
+      const archived = await createItem({ code: 'L-6', minQty: '10' });
+      await balance(mine.id, low.id, '10');
+      await balance(theirs.id, elsewhere.id, '3');
+      await balance(mine.id, elsewhere.id, '30');
+      await balance(mine.id, fine.id, '11');
+      await balance(mine.id, noMin.id, '0');
+      await balance(mine.id, inactive.id, '0');
+      await balance(gone.id, archived.id, '0');
+      await patch(`/catalog/items/${inactive.id}`, { active: false }).expect(200);
+      const codes = async (query: string, t?: string) =>
+        (await get(`/catalog/items?${query}`, t).expect(200)).body.items.map((i: { code: string }) => i.code);
+      expect(await codes('belowMin=true')).toEqual(['L-1', 'L-2']);
+      expect(await codes('belowMin=true&q=L-2')).toEqual(['L-2']);
+      expect(await codes('belowMin=true&active=false')).toEqual([]);
+      const named = (await get('/alerts').expect(200)).body.alerts.filter((a: { type: string }) => a.type === 'MIN_QTY');
+      expect(named.map((a: { itemCode: string }) => a.itemCode).sort()).toEqual(['L-1', 'L-2']);
+      // A storekeeper's own project only.
+      expect(await codes('belowMin=true', await userToken('STOREKEEPER', mine.id))).toEqual(['L-1']);
+      const other = await makeTenant(app, ctx, 'other');
+      expect(await codes('belowMin=true', other.token)).toEqual([]);
+      await get('/catalog/items?belowMin=1').expect(422);
+    });
+
     it('reports on the item read whether it has movements, to every role that may read it', async () => {
       const item = await createItem();
       const keeper = await userToken('STOREKEEPER');

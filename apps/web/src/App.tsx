@@ -43,6 +43,7 @@ const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
 const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
 const ItemForm = lazyRoute(() => import('./routes/ItemForm'), 'ItemForm');
 const MovementEntry = lazyRoute(() => import('./routes/MovementEntry'), 'MovementEntry');
+const Movements = lazyRoute(() => import('./routes/Movements'), 'Movements');
 const NotFound = lazyRoute(() => import('./routes/NotFound'), 'NotFound');
 const Plan = lazyRoute(() => import('./routes/Plan'), 'Plan');
 const ProjectLists = lazyRoute(() => import('./routes/ProjectLists'), 'ProjectLists');
@@ -132,6 +133,8 @@ export const appRoutes: RouteObject[] = [
   },
   // Every role may open a card; the scope it may ask for is decided by the role (the API refuses the rest).
   { path: '/items/:id/card', element: <RequireAuth><ItemCard /></RequireAuth> },
+  // Every role reads the movements (M38, D-241; the API scopes the list); a row's actions stay on its item's card.
+  { path: '/movements', element: <RequireAuth><Movements /></RequireAuth> },
   // Writing a movement is the storekeeper's and the stores manager's (section 4), the same pair the nav offers it to.
   {
     path: '/movements/new',

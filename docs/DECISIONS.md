@@ -11,6 +11,70 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-242 — Purchases by supplier joins the spellings of one name, and the supplier field suggests names (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-031 and D-032.
+
+**Context.** A receipt could name its supplier, but nothing added up what was bought from whom. The name is free text, so one firm is written in
+several ways.
+
+**Decision.**
+- **`PURCHASES` is a period report** for the accountant, the stores manager and management: live receipts by supplier, then item. Returns to suppliers
+  are not taken off, and a note says so.
+- **Spellings are joined by a key** (`supplierKey`): the search fold, without spaces, punctuation and invisible marks. The most used spelling in the
+  report is shown, then the latest, and a note names what was joined. Nothing stored changes. Different words stay apart ("Bamburi" and "Bamburi Ltd").
+  Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
+- **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
+  elsewhere does.
+- **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
+- **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
+  says so.
+
+**Consequences.** The shown spelling can differ between two periods or projects. There is no supplier list to maintain.
+
+## D-241 — All movements in one list (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-024 and D-031.
+
+**Context.** A movement could be read only on its item's card, so "what came in this week" meant opening every card.
+
+**Decision.**
+- **`GET /movements` lists every movement in scope,** newest first by business date, then entry time, then id. Filters: project, type, item, and a
+  period in company days (D-024).
+- **Scope is the item card's (D-031).** A storekeeper or accountant who names no project gets the home project: each row names its project and nothing is
+  summed, so no total can be mislabelled.
+- **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
+  and marked as on the card. As on the card, the list does not say who entered a row.
+- **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
+- **Two indexes,** one for the company and one per project; the type is a plain filter over them. They are built with a plain `CREATE INDEX`, as the
+  table is at pilot size. Cost if wrong: writes wait while they build, and an operator can build them first with `CONCURRENTLY` (`docs/OPERATIONS.md` §4).
+
+**Consequences.** Each saved movement writes two more index entries. Asking for a rare type in a very large company reads many rows per page. Cost if
+the whole screen is wrong: low, as it only reads and can be removed.
+
+## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-035 and D-222.
+
+**Context.** The API and the import took an item's dimensions, pieces and m² per box, picture link and notes, and a receipt's or issue's custom fields,
+but no screen showed them. Items had a search and no filters.
+
+**Decision.**
+- **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
+  with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
+  wants them as separate Excel columns has to split the text.
+- **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
+- **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
+  checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.
+- **Filters:** category, and below minimum, active only or inactive only, in the address and remembered. "Below minimum" is the server's
+  (`belowMin=true`), from the alert's own condition (`belowMinSql`), so the filter, the alert and the **Low** mark cannot disagree. Cost if wrong: an item
+  never received in a project is not listed, as it raises no alert.
+
+**Consequences.** `PATCH /catalog/items/:id` reads a blank `dimensions` or `notes` as "clear it"; it was stored as an empty text.
+
 ## D-236 — Late entries close their day, and six slips are caught (bug hunt, 2027-01-01)
 
 **Date:** 2027-01-01
