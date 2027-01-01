@@ -9,10 +9,10 @@ import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type IssueLinesBody, type ItemSummary, type Project, type ReceiptLinesBody } from '../api/queries';
 import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
-import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
+import { customFieldIssues, customFieldIssuesIn, serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
+import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, missingCustomFields, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { useEntrySettings, useProjectLists } from '../components/entryReads';
 import { displayName, isolatedItemName } from '../components/itemName';
 import { recentItems } from '../components/recentItems';
@@ -53,6 +53,8 @@ interface Retry {
   code: string;
   /** The line the server refused, by index. */
   refusedLine: number | null;
+  /** The custom fields the server refused, with why (D-245). */
+  customErrors: CustomFieldIssue[];
   type: SeveralType;
   /** What the lines share, as the payload has it. */
   payload: Record<string, unknown>;
@@ -86,6 +88,7 @@ async function loadRetry(issue: SyncIssue, userId: string, getItem: (id: string)
     issueId: issue.id,
     code: issue.code,
     refusedLine: refusedLineOf(issue.code, issue.details),
+    customErrors: customFieldIssuesIn(issue.code, issue.details),
     type: command.type === SyncCommandType.ISSUE_LINES ? MovementType.ISSUE : MovementType.RECEIPT,
     payload,
     lines,
@@ -221,7 +224,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const [defsRead, setDefsRead] = useState(0);
   const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT, defsRead);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(payload?.customFields as Record<string, unknown> | undefined));
-  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
+  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>(() => retry?.customErrors ?? []);
   const [lines, setLines] = useState<SeveralLineValue[]>(() => (retry && retry.lines.length > 0 ? retry.lines.map((line) => ({ ...emptyLine(), ...line })) : [emptyLine()]));
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   // What the server (or this phone's early check) said of a line, by its key; gone with the next change of that line.
@@ -418,6 +421,15 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     } else setFormError(forError(failure));
   }
 
+  /** D-245, as on Record movement: an entry that waits on this phone is judged only when it syncs, so a required custom field left blank is said now. */
+  function missesCustomField(): boolean {
+    const missing = missingCustomFields(customDefs ?? [], customValues);
+    if (missing.length === 0) return false;
+    setCustomErrors(missing);
+    failed();
+    return true;
+  }
+
   /**
    * Queues the entry under `id` (D-046): one command, so it is sent, and refused, as a whole. Each line of an issue is
    * first held against this phone's figure less what is queued, as a single issue is (B8).
@@ -494,6 +506,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     commandId.current ??= newId();
     const id = commandId.current;
     if (retry) {
+      if (missesCustomField()) return;
       // B3: always queued, under a new id, in the place of the issue; then back to /sync.
       if (!(await queue(body, id, true))) return;
       remember(body.projectId);
@@ -511,6 +524,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
       setSaving(false);
     }
     if (mustQueue) {
+      if (missesCustomField()) return;
       if (!(await queue(body, id, true))) return;
     } else {
       const outcome = await post(body, id);

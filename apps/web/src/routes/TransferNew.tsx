@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { dayInZone, dispatchTransferSchema, formatQtyUnit, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
@@ -210,6 +210,23 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
   // One empty line at a time: its picker is the only search box on the page.
   const canAdd = lines.every((l) => l.item !== null);
 
+  /** A line added by hand is the one filled in next. */
+  const [added, setAdded] = useState<number | null>(null);
+  useEffect(() => { if (added !== null) document.getElementById(pickerId(added))?.focus(); }, [added]);
+  function addLine() {
+    const line = emptyLine();
+    setLines((all) => [...all, line]);
+    setAdded(line.key);
+  }
+
+  /** Enter in a quantity goes on to the next line, or to Add item: a transfer usually has more, and only its button sends it. */
+  function nextFrom(event: KeyboardEvent<HTMLInputElement>, next: Line | undefined) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    document.getElementById(!next ? ADD_LINE_ID : next.item ? qtyId(next.key) : pickerId(next.key))?.focus();
+  }
+
   // One id per submit (D-126, C11): a retry of the same form reuses it, so a dispatch whose answer was lost is not made twice;
   // any edit makes it a different transfer and drops the id.
   const commandId = useRef<string | null>(null);
@@ -380,10 +397,11 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
             canRemove={lines.length > 1}
             onItem={(item) => patch(line.key, { item })}
             onQty={(qty) => patch(line.key, { qty })}
+            onEnter={(event) => nextFrom(event, lines[index + 1])}
             onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
           />
         ))}
-        <Button id={ADD_LINE_ID} variant="secondary" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
+        <Button id={ADD_LINE_ID} variant="secondary" className="min-h-11" disabled={!canAdd} onClick={addLine}>
           {t('transfers:new.addLine')}
         </Button>
       </fieldset>
@@ -397,7 +415,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
   );
 }
 
-function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }: {
+function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onEnter, onRemove }: {
   n: number;
   line: Line;
   fromId: string;
@@ -405,6 +423,7 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
   canRemove: boolean;
   onItem: (item: ItemSummary | null) => void;
   onQty: (qty: string) => void;
+  onEnter: (event: KeyboardEvent<HTMLInputElement>) => void;
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation('transfers');
@@ -438,14 +457,19 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
           </Button>
         )}
       </div>
-      <ItemPicker inputId={pickerId(line.key)} required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
-      {line.item && available !== null && (
-        <p className="text-sm font-semibold text-ink">
-          {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
-        </p>
-      )}
+      <div>
+        <ItemPicker inputId={pickerId(line.key)} nextId={qtyId(line.key)} required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
+        {/* Said when it arrives: the focus is in the quantity by then, past it. */}
+        <div aria-live="polite">
+          {line.item && available !== null && (
+            <p className="mt-3 text-sm font-semibold text-ink">
+              {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
+            </p>
+          )}
+        </div>
+      </div>
       <Field id={qtyId(line.key)} label={t('transfers:new.qty')} required error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
-        <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onChange={(event) => onQty(westernDigits(event.target.value))} />
+        <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} enterKeyHint="next" onKeyDown={onEnter} onChange={(event) => onQty(westernDigits(event.target.value))} />
       </Field>
     </div>
   );

@@ -117,6 +117,8 @@ several ways.
   summed, so no total can be mislabelled.
 - **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
   and marked as on the card. As on the card, the list does not say who entered a row.
+- **Each part of a place keeps its own direction,** here and on the item card's screen, so an Arabic floor stays between a Latin block and the apartment
+  number. The text holds no invisible marks, so a copy of it is clean.
 - **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
 - **No index of its own, on measurement.** An index in the list's order (for the company, or for a project) made the item card of 10,000 movements take
   9 seconds instead of 0.1 in CI, whenever `movements` had no statistics yet: a new or a just-restored database. The planner then reads the card's ledger
@@ -142,11 +144,13 @@ again.
   wrong: one item at two prices needs two entries.
 - **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
 - **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+  One that will wait on the phone is asked for its required custom fields first, as a single entry is (D-245).
 - **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
   command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
   wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
 - **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
-  entry is saved the form cannot be changed.
+  entry is saved the form cannot be changed. Picking an item leads to its quantity, here, on Record movement and on a new transfer; elsewhere the
+  picked item's Change button keeps the focus. On a new transfer too, Enter in a quantity goes on and does not send.
 - **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
   still does not ask (D-191).
 
