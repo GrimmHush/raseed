@@ -73,7 +73,9 @@ shortfall stayed on the report.
   first receipt.
 - **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
   the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
-- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+  Without a signal the form stays, with its button off. What was typed outlives a lost signal and a re-read of the transfer; only a part received here
+  starts the form afresh.
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored, and the page says so.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 
 **Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.

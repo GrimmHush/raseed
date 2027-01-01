@@ -552,6 +552,7 @@ export class TransfersService {
         RECEIVERS.includes(role) &&
         this.reaches(t.toProject.id) &&
         t.toProject.status === ProjectStatus.ACTIVE,
+      toArchived: t.toProject.status === ProjectStatus.ARCHIVED,
       // No unit cost: no screen shows it, and it is the sending project's average, which the receiver may not read before receiving (D-211).
       lines: t.lines.map((l) => {
         const short = shortfall(l);

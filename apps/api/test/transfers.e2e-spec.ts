@@ -589,10 +589,10 @@ describe('transfers', () => {
       const { id, lineId } = await short();
       await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'PROFESSIONAL' } });
       await post(`/projects/${projectB}/archive`, {}, mgmt.token).expect(201);
-      expect((await get(`/transfers/${id}`, skB.token).expect(200)).body.canReceiveRest).toBe(false);
+      expect((await get(`/transfers/${id}`, skB.token).expect(200)).body).toMatchObject({ canReceiveRest: false, toArchived: true });
       expect((await rest(id, [{ lineId, qty: '10' }]).expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
       await post(`/projects/${projectB}/restore`, {}, mgmt.token).expect(201);
-      expect((await rest(id, [{ lineId, qty: '10' }]).expect(201)).body.status).toBe('RECEIVED');
+      expect((await rest(id, [{ lineId, qty: '10' }]).expect(201)).body).toMatchObject({ status: 'RECEIVED', toArchived: false });
     });
 
     it('a read-only company is refused', async () => {
