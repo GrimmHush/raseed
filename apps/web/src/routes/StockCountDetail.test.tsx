@@ -39,7 +39,7 @@ const saves = (init: RequestInit) => {
     }),
   });
 };
-const box = (name: string | RegExp) => screen.findByRole('textbox', { name });
+const box = <T extends HTMLElement = HTMLElement>(name: string | RegExp) => screen.findByRole<T>('textbox', { name });
 type SentLine = { lineId: string; version: number; countedQty: string | null; countedAgoMs: number };
 const sentWhole = (mock: ReturnType<typeof stubApi>) => callsTo(mock, LINES).map((call) => bodyOf(call).lines as SentLine[]);
 /** Each save's lines, without how long ago they were counted. */
@@ -104,6 +104,50 @@ describe('StockCountDetail', () => {
       await userEvent.click(cement);
       await userEvent.keyboard('0');
       expect(cement).toHaveValue('50');
+    });
+
+    it('the first digit typed in a box begins a new number where the browser drops the selection (Safari); a key that moves the caret changes it', async () => {
+      const mock = open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '5'), countedLine(SAND, '12')] })), [LINES]: saves });
+      const cement = await box<HTMLInputElement>(/CEM-01/);
+      await userEvent.click(cement);
+      cement.setSelectionRange(1, 1);
+      await userEvent.keyboard('5');
+      expect(cement).toHaveValue('5');
+      await userEvent.keyboard('0{Enter}');
+      await waitFor(() => expect(sent(mock).flat().map((l) => l.countedQty)).toEqual(['50']));
+      // Enter moved on to the next box, which is then pressed: the number is still replaced.
+      const sand = await box<HTMLInputElement>(/SND-01/);
+      await userEvent.click(sand);
+      sand.setSelectionRange(2, 2);
+      await userEvent.keyboard('12{Enter}');
+      await waitFor(() => expect(sent(mock).flat().map((l) => l.countedQty)).toEqual(['50', '12']));
+      await userEvent.click(sand);
+      await userEvent.keyboard('{ArrowRight}7');
+      expect(sand).toHaveValue('127');
+    });
+
+    it('a saved number written shorter under the person who came back to its box is still replaced', async () => {
+      const slow = deferred<Reply>();
+      open({ [LINES]: () => slow.promise });
+      const cement = await box<HTMLInputElement>(/CEM-01/);
+      await userEvent.type(cement, '8.0{Enter}');
+      await userEvent.click(cement);
+      slow.resolve(reply(200, { serverTime: new Date().toISOString(), lines: [own('8')] }));
+      await waitFor(() => expect(cement).toHaveValue('8'));
+      expect([cement.selectionStart, cement.selectionEnd]).toEqual([0, 1]);
+      await userEvent.keyboard('8');
+      expect(cement).toHaveValue('8');
+    });
+
+    it('passing through a box whose count could not be saved does not send it again', async () => {
+      const mock = open({ [LINES]: reply(503, { code: 'SERVER_BUSY' }) });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '97');
+      await userEvent.tab();
+      await screen.findByText('Not saved yet');
+      for (let i = 0; i < 5; i += 1) { fireEvent.focus(cement); fireEvent.blur(cement); }
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(sent(mock)).toHaveLength(1);
     });
 
     it('a save says when it was sent in the server\'s time, whatever this device\'s clock says', async () => {
@@ -176,7 +220,7 @@ describe('StockCountDetail', () => {
       await userEvent.click(await screen.findByRole('option', { name: /CEM-01/ }));
       await waitFor(async () => expect(await box(/CEM-01/)).toHaveFocus());
       down = false;
-      await userEvent.keyboard('{Enter}');
+      fireEvent(window, new Event('online'));
       expect(await screen.findByText(/counted .*40.* here meanwhile/)).toHaveTextContent('Otieno');
       expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 0, countedQty: '77' }]);
     });

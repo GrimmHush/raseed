@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayInZone, formatInt, formatQtyUnit, searchFold, timeInZone, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
 import { ApiError } from '../../api/client';
@@ -25,6 +25,8 @@ import { useCountDrafts } from './useCountDrafts';
 const PAGE = 100;
 /** How often counts that failed to save are sent again, beside the moment the connection returns. */
 const RESEND_MS = 15_000;
+/** Keys that move the caret: the number in the box is being changed, not typed anew. */
+const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 /** A press on a button must not take the focus from the box first: leaving it saves, and what that moves swallows the press. */
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
@@ -59,7 +61,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
   const zone = useCompanyTimeZone();
-  const { drafts, marks, failure, saving, slow, setDraft, discard, save, setTyping, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, leave, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
   const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0, saving && !slow);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -195,8 +197,8 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
               unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
               disabled={!paperOk}
               onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
-              onEnter={() => setTyping(line.id)}
-              onLeave={() => { setTyping(null); if (line.id in drafts) void save(); }}
+              onEnter={() => enter(line.id)}
+              onLeave={leave}
               onKeyDown={next}
               onMine={() => void save({ over: line.id })}
               onTheirs={() => discard(line.id)}
@@ -255,11 +257,36 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   const { item, countedQty, countedAt, countedBy } = line;
   const box = `count-${line.id}`;
   const note = `${box}-note`;
-  // Going into a box selects its number, so that what is typed replaces it. A press puts the caret down after the focus
-  // came, so the first one selects again; the next one places the caret as usual.
-  const entered = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  // Going into a box selects its number, and the first digit typed there begins a new one. The selection only shows it:
+  // Safari puts the caret down after the click is over, and the other browsers drop a selection that is pressed on. The
+  // press that brought the person here leaves the box 'entered'; the next one places the caret, to change the number in it.
+  const entered = useRef<'entered' | 'pressed' | null>(null);
   // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left.
   const away = useRef(false);
+  const shown = draft ?? countedQty ?? '';
+  // The answer to a save may write the number in a shorter form under the person who came back to it.
+  useLayoutEffect(() => {
+    if (entered.current !== null && document.activeElement === input.current) input.current?.select();
+  }, [shown]);
+  function typed(event: FormEvent<HTMLInputElement>) {
+    const box = event.currentTarget;
+    const { data } = event.nativeEvent as InputEvent;
+    if (entered.current !== null && data) box.value = data;
+    entered.current = null;
+    onType(westernDigits(box.value));
+  }
+  function pressed() {
+    entered.current = entered.current === 'entered' ? 'pressed' : null;
+    setTimeout(() => {
+      const box = input.current;
+      if (entered.current === null || !box || document.activeElement !== box) return;
+      // Part of the number was selected by hand: that part is what will be replaced.
+      const { selectionStart: from, selectionEnd: to, value } = box;
+      if (from !== to && !(from === 0 && to === value.length)) entered.current = null;
+      else box.select();
+    });
+  }
   const name = (
     <>
       <span className="block font-mono text-xs font-semibold text-ink"><bdi>{item.code}</bdi></span>
@@ -280,23 +307,23 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               enterKeyHint="next"
               invalid={mark !== undefined}
               aria-describedby={note}
-              value={draft ?? countedQty ?? ''}
+              ref={input}
+              value={shown}
               disabled={disabled}
               // onInput too: the same digit typed over the selected one is a recount, and React has no change to report.
-              onInput={(event) => { entered.current = false; onType(westernDigits(event.currentTarget.value)); }}
+              onInput={typed}
               onChange={(event) => onType(westernDigits(event.target.value))}
               onFocus={(event) => {
-                if (!away.current) { entered.current = true; event.currentTarget.select(); }
+                if (!away.current) { entered.current = 'entered'; event.currentTarget.select(); }
                 away.current = false;
                 onEnter();
               }}
-              onClick={(event) => {
-                const { selectionStart, selectionEnd } = event.currentTarget;
-                if (entered.current && selectionStart === selectionEnd) event.currentTarget.select();
-                entered.current = false;
-              }}
+              onClick={pressed}
               onBlur={(event) => { away.current = document.activeElement === event.currentTarget; onLeave(); }}
-              onKeyDown={onKeyDown}
+              onKeyDown={(event) => {
+                if (CARET_KEYS.has(event.key)) entered.current = null;
+                onKeyDown(event);
+              }}
             />
           </div>
         ) : (
