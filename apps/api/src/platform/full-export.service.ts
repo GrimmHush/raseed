@@ -2,7 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { PassThrough } from 'node:stream';
-import { ERROR_CODES } from '@raseed/shared';
+import { ERROR_CODES, ownField } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import type { TenantDb } from '../tenancy/tenant.extension';
@@ -190,7 +190,7 @@ export class FullExportService {
             header: `Custom: ${f.labelEn ?? f.key}`,
             type: 'String',
             isList: false,
-            value: (row) => (row.customFields as Record<string, unknown> | null)?.[f.key] ?? null,
+            value: (row) => ownField(row.customFields as Record<string, unknown> | null, f.key) ?? null,
           });
         }
       }

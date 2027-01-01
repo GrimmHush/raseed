@@ -15,6 +15,7 @@ import {
 } from '@raseed/shared';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { ItemsService } from '../catalog/items.service';
+import { cursorInstant } from '../common/cursor-instant';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -138,8 +139,8 @@ export function decodeCursor(cursor: string): MovementOrderKey {
   try {
     const [occurredAt, createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
     if (typeof occurredAt === 'string' && typeof createdAt === 'string' && typeof id === 'string' && UUID.test(id)) {
-      const key = { id, occurredAt: new Date(occurredAt), createdAt: new Date(createdAt) };
-      if (!Number.isNaN(key.occurredAt.getTime()) && !Number.isNaN(key.createdAt.getTime())) return key;
+      const [occurred, created] = [cursorInstant(occurredAt), cursorInstant(createdAt)];
+      if (occurred && created) return { id, occurredAt: occurred, createdAt: created };
     }
   } catch {
     // falls through to the refusal below

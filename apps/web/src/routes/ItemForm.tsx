@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 're
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type ItemSummaryResponse, type LocaleValue } from '@raseed/shared';
+import { createItemSchema, CustomFieldEntity, ERROR_CODES, ownField, Role, updateItemSchema, type ItemSummaryResponse, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
 import { useItemChecks } from '../api/itemChecks';
@@ -59,7 +59,7 @@ const FIELD_OF_ID_BY_KEY: Partial<Record<keyof Values, ShownField>> = {
 
 /** Whether two sets of custom values say the same; a key one side lacks reads as blank, as the inputs show it. */
 function sameCustomValues(a: Record<string, string>, b: Record<string, string>): boolean {
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (a[key] ?? '') === (b[key] ?? ''));
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (ownField(a, key) ?? '') === (ownField(b, key) ?? ''));
 }
 
 const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true, dimensions: '', pcsPerBox: '', m2PerBox: '', imageUrl: '', notes: '' };

@@ -13,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
+import { cleanText } from '../common/pipes/clean-text';
 import { belowMinSql } from '../item-settings/item-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -89,6 +90,8 @@ function sameValue(a: unknown, b: unknown): boolean {
   return stable(plain(a)) === stable(plain(b));
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function encodeCursor(row: { code: string; id: string }): string {
   return Buffer.from(JSON.stringify([row.code, row.id])).toString('base64url');
 }
@@ -96,7 +99,8 @@ function encodeCursor(row: { code: string; id: string }): string {
 function decodeCursor(cursor: string): { code: string; id: string } {
   try {
     const [code, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
-    if (typeof code === 'string' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) return { code, id };
+    // A code holding a character Postgres text refuses is no item's.
+    if (typeof code === 'string' && cleanText(code) === code && typeof id === 'string' && UUID.test(id)) return { code, id };
   } catch {
     // fall through to the 422 below
   }

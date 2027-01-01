@@ -112,6 +112,12 @@ describe('zodIssues', () => {
     ]);
   });
 
+  it('gives no value for a column the row does not hold, "constructor" included', () => {
+    const parsed = createAssetSchema.safeParse({ name: '', unitPrice: '1', totalQty: 1 });
+    if (parsed.success) throw new Error('expected a refusal');
+    expect(zodIssues(2, parsed.error, { columnOf: () => 'constructor', values: {} })[0]!.value).toBeUndefined();
+  });
+
   it('renames columns through columnOf', () => {
     const parsed = createAssetSchema.safeParse({ name: 'x', unitPrice: '1', totalQty: 1, serialNumbers: ['ok', ''] });
     if (parsed.success) throw new Error('expected a refusal');
@@ -148,6 +154,12 @@ describe('readCustomFields', () => {
   it('a required field whose column is absent is CUSTOM_FIELD_INVALID REQUIRED', () => {
     expect(readCustomFields(row({}), defs, opts).issues).toEqual([
       { row: 7, column: 'brand', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR', detail: { reason: 'REQUIRED' } },
+    ]);
+  });
+
+  it('a required field whose key is "constructor" is refused as missing too', () => {
+    expect(readCustomFields(row({}), [def('constructor', CustomFieldType.TEXT, { required: true })], opts).issues).toEqual([
+      { row: 7, column: 'constructor', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR', detail: { reason: 'REQUIRED' } },
     ]);
   });
 

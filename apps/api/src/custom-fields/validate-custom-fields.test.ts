@@ -38,6 +38,12 @@ describe('validateCustomFields', () => {
     expect(kept).toEqual({ values: { other: 'a' }, errors: [] });
   });
 
+  it('requires a field whose key is "constructor" like any other', () => {
+    const defs = [def('constructor', CustomFieldType.TEXT, { required: true })];
+    expect(validateCustomFields(defs, {}, create).errors).toEqual([{ key: 'constructor', reason: 'REQUIRED' }]);
+    expect(validateCustomFields(defs, { constructor: 'Ali' } as Record<string, string>, create)).toEqual({ values: { constructor: 'Ali' }, errors: [] });
+  });
+
   it('judges NUMBER as a plain decimal string', () => {
     const defs = [def('w', CustomFieldType.NUMBER)];
     expect(validateCustomFields(defs, { w: '1,200.5' }, create).errors).toEqual([{ key: 'w', reason: 'TYPE' }]);

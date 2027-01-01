@@ -118,6 +118,15 @@ describe('writeIssuesWorkbook (Task 5)', () => {
     expect(out.rows).toEqual(itemRows);
   });
 
+  it('leaves the cell of a "constructor" field blank on a row stored without it', async () => {
+    const field = { key: 'constructor', labelEn: 'Constructor', labelAr: '' };
+    const cells = Object.fromEntries(ITEMS.columns.map((c) => [c.key, null]));
+    const itemRows: ParsedRow[] = [{ row: 3, cells, custom: { constructor: s('Ali') } as ParsedRow['custom'] }, { row: 4, cells, custom: {} }];
+    const ws = (await open(await writeIssuesWorkbook({ kind: 'ITEMS', rows: itemRows, issues: [], customDefs: [field] }, ITEMS, 'en'))).worksheets[0]!;
+    const col = ITEMS.columns.length + 1;
+    expect([ws.getRow(3).getCell(col).value, ws.getRow(4).getCell(col).value]).toEqual(['Ali', null]);
+  });
+
   it('keeps the 1904 date system: a numeric date serial re-reads as the same serial and day', async () => {
     const serial = 44000; // a 1904-system serial; the same number means a different day in the 1900 system
     const job = { kind: 'OPENING_BALANCES' as const, date1904: true, rows: [obRow(3, { itemCode: s('A'), qty: n(1), unitCost: n(1), date: n(serial) })], issues: [] };

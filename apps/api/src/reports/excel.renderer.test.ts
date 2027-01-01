@@ -169,6 +169,12 @@ describe('renderExcel', () => {
     expect(ws.getRow(2).getCell(1).value).toBe('=1+1');
   });
 
+  it('leaves the invisible isolates of a printed line out of the cells', async () => {
+    const isolates = { ...base, rows: [{ ...base.rows[0]!, name: 'Location: \u2068عمارة ب\u2069 / \u20682\u2069' }] };
+    const ws = (await load(isolates)).worksheets[0]!;
+    expect(ws.getRow(2).getCell(1).value).toBe('Location: عمارة ب / 2');
+  });
+
   it('writes a datetime as a real date-time cell without a zone shift, and notes below the data', async () => {
     const ws = (
       await load({
