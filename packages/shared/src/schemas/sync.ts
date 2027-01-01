@@ -87,7 +87,8 @@ const qty = z.string();
 
 /**
  * One transfer as `GET /transfers/:id` answers it (`TransfersService` view), with `canReceive` and
- * `canCancel` decided by the server for the caller.
+ * `canCancel` decided by the server for the caller. `canReceiveRest` (D-239) is absent from a snapshot cached before it,
+ * and never true here: the snapshot holds transfers in transit only.
  */
 export const syncTransferViewSchema = z
   .object({
@@ -109,6 +110,7 @@ export const syncTransferViewSchema = z
     discrepancyValue: z.string(),
     canReceive: z.boolean(),
     canCancel: z.boolean(),
+    canReceiveRest: z.boolean().optional(),
     lines: z.array(
       z
         .object({

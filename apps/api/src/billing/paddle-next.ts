@@ -78,7 +78,8 @@ export function applyStep(now: Holding, next: Holding, change: TimedChange): { n
     case 'EXTRA_PROJECTS':
       return { now: today ? projects(now, change.qty) : now, next: projects(next, change.qty) };
     case 'FEWER_SEATS':
-      return { now, next: seats(next, change.projectId, -change.qty) };
+      // Never below none: the project may have been archived and restored without its extra seats meanwhile (D-238).
+      return { now, next: seats(next, change.projectId, -Math.min(change.qty, next.seats[change.projectId] ?? 0)) };
     case 'FEWER_PROJECTS':
       return { now, next: projects(next, -change.qty) };
     case 'KEEP':

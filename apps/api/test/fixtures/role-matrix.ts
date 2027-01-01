@@ -206,12 +206,13 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /platform/payment-events/unmatched': PLATFORM,
   'GET /platform/metrics': PLATFORM, // M18 Task 8 (D-172): aggregate counts, @PlatformAuth on the class
 
-  // Projects: every role lists them (scoped in the service); MANAGEMENT creates and archives.
+  // Projects: every role lists them (scoped in the service); MANAGEMENT creates, archives and restores.
   'GET /projects': tenant('ANY'),
   'POST /projects': tenant([M]),
   'GET /projects/:id': tenant('ANY'),
   'PATCH /projects/:id': tenant([M, SM]),
   'POST /projects/:id/archive': tenant([M]),
+  'POST /projects/:id/restore': tenant([M]),
   'GET /projects/:projectId/lists': tenant('ANY'),
   'POST /projects/:projectId/lists': tenant([SM]),
   'DELETE /projects/:projectId/lists/:id': tenant([SM]),
@@ -243,6 +244,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /transfers/:id': tenant('ANY'),
   'POST /transfers/:id/cancel': tenant([M, SM, SK]),
   'POST /transfers/:id/receive': tenant([SM, SK]),
+  'POST /transfers/:id/receive-rest': tenant([SM, SK]),
   'GET /transfers/destinations': tenant([SM, SK]),
 
   'GET /users': tenant([M, SM]),

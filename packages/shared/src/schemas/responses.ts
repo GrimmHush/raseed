@@ -234,7 +234,7 @@ export const transferLineViewSchema = z
   })
   .strict();
 
-/** `GET /transfers/:id`, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+/** `GET /transfers/:id`, and what dispatch, receive, receive-rest and cancel answer. `canReceive`, `canReceiveRest` and `canCancel` are the server's verdicts. */
 export const transferViewSchema = z
   .object({
     id: uuid,
@@ -256,6 +256,8 @@ export const transferViewSchema = z
     discrepancyValue: decimal,
     canReceive: z.boolean(),
     canCancel: z.boolean(),
+    /** D-239: short, and this reader may receive what has arrived since. */
+    canReceiveRest: z.boolean(),
     lines: z.array(transferLineViewSchema),
   })
   .strict();

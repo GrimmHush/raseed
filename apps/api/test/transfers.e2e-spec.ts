@@ -471,6 +471,209 @@ describe('transfers', () => {
     });
   });
 
+  describe('the rest of a short transfer (D-239)', () => {
+    const rest = (id: string, lines: { lineId: string; qty: string }[], t = skB.token, body: Record<string, unknown> = {}) =>
+      post(`/transfers/${id}/receive-rest`, { occurredAt: ago(2 * HOUR), lines, ...body }, t);
+    const statusOf = async (id: string) => (await ctx.owner.transfer.findUniqueOrThrow({ where: { id } })).status;
+
+    /** 30 sent from A at 800 and `received` of them taken in at B. */
+    async function short(received = '20') {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      const lineId = sent.lines[0].id as string;
+      const view = (await receive(sent.id, [{ lineId, receivedQty: received }]).expect(201)).body;
+      return { id: sent.id as string, lineId, view };
+    }
+
+    it('two parts complete it: the missing quantity and value shrink, then it is RECEIVED, and the first receipt stays the record', async () => {
+      const { id, lineId, view } = await short();
+      expect(view).toMatchObject({ status: 'PARTIALLY_RECEIVED', canReceive: false, canReceiveRest: true, discrepancyValue: '8000' });
+
+      const first = transferViewSchema.parse((await rest(id, [{ lineId, qty: '4' }]).expect(201)).body);
+      expect(first).toMatchObject({ status: 'PARTIALLY_RECEIVED', canReceiveRest: true, hasDiscrepancy: true, discrepancyValue: '4800' });
+      expect(first.lines[0]).toMatchObject({ sentQty: '30', receivedQty: '24', shortQty: '6', shortValue: '4800' });
+      expect(await qtyOf(projectB)).toBe('24');
+
+      const second = transferViewSchema.parse((await rest(id, [{ lineId, qty: '6' }], sm.token, { occurredAt: ago(HOUR) }).expect(201)).body);
+      expect(second).toMatchObject({ status: 'RECEIVED', canReceiveRest: false, hasDiscrepancy: false, discrepancyValue: '0' });
+      expect(second.lines[0]).toMatchObject({ receivedQty: '30', shortQty: '0', shortValue: '0' });
+      expect([second.receivedAt, second.receivedBy]).toEqual([view.receivedAt, view.receivedBy]);
+
+      const ins = await ctx.owner.movement.findMany({ where: { type: 'TRANSFER_IN', transferLineId: lineId }, orderBy: { createdAt: 'asc' } });
+      const out = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: lineId } });
+      expect(ins.map((m) => [m.qty.toFixed(0), m.unitCost!.toString(), m.sourceMovementId, m.createdById])).toEqual([
+        ['20', '800', out.id, skB.id],
+        ['4', '800', out.id, skB.id],
+        ['6', '800', out.id, sm.id],
+      ]);
+      const b = (await balanceRow(projectB))!;
+      expect([b.qty.toFixed(0), b.avgCost.toString(), b.value.toString()]).toEqual(['30', '800', '24000']);
+      expect(await qtyOf(projectA)).toBe('70');
+
+      expect((await rest(id, [{ lineId, qty: '1' }]).expect(409)).body).toMatchObject({ code: ERROR_CODES.TRANSFER_NOT_SHORT, details: { status: 'RECEIVED' } });
+      const audits = await ctx.owner.auditLog.findMany({ where: { action: 'TRANSFER_REST_RECEIVED', entityId: id }, orderBy: { at: 'asc' } });
+      expect(audits.map((a) => a.after)).toEqual([
+        expect.objectContaining({ status: 'PARTIALLY_RECEIVED', lines: [{ lineId, itemId, qty: '4', shortQty: '6' }] }),
+        expect.objectContaining({ status: 'RECEIVED', lines: [{ lineId, itemId, qty: '6', shortQty: '0' }] }),
+      ]);
+      // The list and B's card follow.
+      expect((await get('/transfers', mgmt.token).expect(200)).body.items[0]).toMatchObject({ status: 'RECEIVED', hasDiscrepancy: false });
+      const card = (await get(`/items/${itemId}/card?projectId=${projectB}`, skB.token).expect(200)).body.rows as CardRow[];
+      expect(card.filter((r) => r.type === 'TRANSFER_IN').map((r) => r.transferId)).toEqual([id, id, id]);
+    });
+
+    it('takes any of the short lines, one that had arrived at zero included; the others stay short', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50', unitPrice: '10' }).expect(201);
+      const sent = (await dispatch({ lines: [{ itemId, qty: '30' }, { itemId: item2Id, qty: '20' }] }).expect(201)).body;
+      const lineOf = (item: string) => sent.lines.find((l: { item: { id: string } }) => l.item.id === item).id as string;
+      await receive(sent.id, [{ lineId: lineOf(itemId), receivedQty: '29' }, { lineId: lineOf(item2Id), receivedQty: '0' }]).expect(201);
+
+      const one = (await rest(sent.id, [{ lineId: lineOf(item2Id), qty: '20' }]).expect(201)).body;
+      expect(one).toMatchObject({ status: 'PARTIALLY_RECEIVED', discrepancyValue: '800' });
+      expect(await qtyOf(projectB, item2Id)).toBe('20');
+      expect((await rest(sent.id, [{ lineId: lineOf(itemId), qty: '1' }]).expect(201)).body.status).toBe('RECEIVED');
+    });
+
+    it('more than is missing is refused and writes nothing; so is a line of another transfer', async () => {
+      const { id, lineId } = await short();
+      const over = await rest(id, [{ lineId, qty: '10.001' }]).expect(422);
+      expect(over.body.details.fields).toEqual([{ path: 'lines.0.qty', code: 'custom' }]);
+      await rest(id, [{ lineId, qty: '0' }]).expect(422);
+      const other = (await dispatch({ lines: [{ itemId, qty: '5' }] }).expect(201)).body;
+      expect((await rest(id, [{ lineId: other.lines[0].id, qty: '1' }]).expect(409)).body.code).toBe(ERROR_CODES.TRANSFER_LINES_MISMATCH);
+      expect(await transferIns(id)).toHaveLength(1);
+      expect(await qtyOf(projectB)).toBe('20');
+      expect(await statusOf(id)).toBe('PARTIALLY_RECEIVED');
+    });
+
+    it('a date before the first receipt is refused, and the same instant is taken', async () => {
+      const { id, lineId, view } = await short();
+      const first = new Date(view.receivedAt as string);
+      const early = await rest(id, [{ lineId, qty: '1' }], skB.token, { occurredAt: new Date(first.getTime() - 1).toISOString() }).expect(422);
+      expect(early.body.details.fields).toEqual([{ path: 'occurredAt', code: 'custom' }]);
+      // A past day is sent as its last millisecond, so both parts of one past day carry the same instant.
+      await rest(id, [{ lineId, qty: '1' }], skB.token, { occurredAt: first.toISOString() }).expect(201);
+    });
+
+    it('a transfer in transit, or cancelled, has no rest to receive', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      expect(sent.canReceiveRest).toBe(false);
+      const lines = [{ lineId: sent.lines[0].id as string, qty: '1' }];
+      expect((await rest(sent.id, lines).expect(409)).body).toMatchObject({ code: ERROR_CODES.TRANSFER_NOT_SHORT, details: { status: 'DISPATCHED' } });
+      await cancel(sent.id).expect(201);
+      expect((await rest(sent.id, lines).expect(409)).body.code).toBe(ERROR_CODES.TRANSFER_NOT_SHORT);
+    });
+
+    it("only the destination's people may: A's storekeeper, C's and management are refused, and the view says so", async () => {
+      const { id, lineId } = await short();
+      for (const t of [skA.token, skC.token, mgmt.token]) {
+        expect((await rest(id, [{ lineId, qty: '1' }], t).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      }
+      const canReceiveRest = async (t: string) => (await get(`/transfers/${id}`, t).expect(200)).body.canReceiveRest as boolean;
+      expect([await canReceiveRest(skA.token), await canReceiveRest(mgmt.token), await canReceiveRest(skB.token), await canReceiveRest(sm.token)]).toEqual([false, false, true, true]);
+      expect(await qtyOf(projectB)).toBe('20');
+    });
+
+    it('an archived destination refuses it and the view does not offer it; after the restore it is received', async () => {
+      const { id, lineId } = await short();
+      await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'PROFESSIONAL' } });
+      await post(`/projects/${projectB}/archive`, {}, mgmt.token).expect(201);
+      expect((await get(`/transfers/${id}`, skB.token).expect(200)).body.canReceiveRest).toBe(false);
+      expect((await rest(id, [{ lineId, qty: '10' }]).expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      await post(`/projects/${projectB}/restore`, {}, mgmt.token).expect(201);
+      expect((await rest(id, [{ lineId, qty: '10' }]).expect(201)).body.status).toBe('RECEIVED');
+    });
+
+    it('a read-only company is refused', async () => {
+      const { id, lineId } = await short();
+      await ctx.owner.subscription.update({ where: { companyId }, data: { trialEndsAt: new Date(Date.now() - 24 * HOUR) } });
+      expect((await rest(id, [{ lineId, qty: '10' }]).expect(403)).body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
+    });
+
+    it('a replayed clientCommandId answers 200 and receives once; the id of a first receipt is SYNC_ID_CONFLICT', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      const lineId = sent.lines[0].id as string;
+      const receiptId = randomUUID();
+      await post(`/transfers/${sent.id}/receive`, { occurredAt: ago(4 * HOUR), lines: [{ lineId, receivedQty: '20' }], clientCommandId: receiptId }, skB.token).expect(201);
+      const clientCommandId = randomUUID();
+      const first = await rest(sent.id, [{ lineId, qty: '4' }], skB.token, { clientCommandId }).expect(201);
+      const replay = await rest(sent.id, [{ lineId, qty: '4' }], skB.token, { clientCommandId }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await qtyOf(projectB)).toBe('24');
+      expect((await rest(sent.id, [{ lineId, qty: '4' }], skB.token, { clientCommandId: receiptId }).expect(409)).body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, type: 'TRANSFER_RECEIVE_REST' } })).toBe(1);
+    });
+
+    it('two at once for the whole missing quantity: one is received, the other refused, never more than was sent', async () => {
+      const { id, lineId } = await short();
+      // Hold the transfer row, so both wait on it before either reads what is missing.
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let held!: () => void;
+      const holding = new Promise<void>((r) => (held = r));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "transfers" WHERE "id" = ${id}::uuid FOR UPDATE`;
+          held();
+          await released;
+        },
+        { timeout: 20_000 },
+      );
+      await Promise.race([holding, holder]);
+      const pending = Promise.all([1, 2].map(() => rest(id, [{ lineId, qty: '10' }]).then((r) => r)));
+      let results: Awaited<typeof pending>;
+      try {
+        const start = Date.now();
+        for (;;) {
+          const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            SELECT count(*) AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND query LIKE '%FROM "transfers"%FOR UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+          if ((rows[0]?.n ?? 0n) >= 2n) break;
+          if (Date.now() - start > 5_000) throw new Error('the two receipts never both waited on the transfer');
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        release();
+        await holder;
+        results = await pending;
+      } finally {
+        release();
+        await Promise.allSettled([holder, pending]);
+      }
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.TRANSFER_NOT_SHORT);
+      expect(await qtyOf(projectB)).toBe('30');
+      expect(await transferIns(id)).toHaveLength(2);
+    });
+
+    it("a late price at A re-costs both parts, B's balance and an issue made between them", async () => {
+      await receipt({ qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) }).expect(201);
+      const pendingReceipt = (await receipt({ qty: '100', unitPrice: undefined, occurredAt: ago(9 * HOUR) }).expect(201)).body;
+      const sent = (await dispatch({ lines: [{ itemId, qty: '40' }] }).expect(201)).body;
+      const lineId = sent.lines[0].id as string;
+      await receive(sent.id, [{ lineId, receivedQty: '25' }]).expect(201);
+      const issue = (await post('/movements/issue', { projectId: projectB, itemId, qty: '10', occurredAt: ago(3 * HOUR) }, skB.token).expect(201)).body;
+      await rest(sent.id, [{ lineId, qty: '10' }]).expect(201);
+
+      // (80,000 + 100,000) / 200 = 900; it was 400 while the price was missing.
+      await patch(`/movements/${pendingReceipt.id}/price`, { unitPrice: '1000' }, sm.token).expect(200);
+      expect(await lineCost(lineId)).toBe('900');
+      const ins = await ctx.owner.movement.findMany({ where: { type: 'TRANSFER_IN', transferLineId: lineId }, orderBy: { createdAt: 'asc' } });
+      expect(ins.map((m) => [m.sourceUnitCost!.toString(), m.unitCost!.toString(), m.totalValue!.toString()])).toEqual([
+        ['900', '900', '22500'],
+        ['900', '900', '9000'],
+      ]);
+      expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: issue.id } })).unitCost!.toString()).toBe('900');
+      const b = (await balanceRow(projectB))!;
+      expect([b.qty.toFixed(0), b.avgCost.toString(), b.value.toString()]).toEqual(['25', '900', '22500']);
+      // What is still missing is valued at the new cost as well.
+      expect((await get(`/transfers/${sent.id}`, skB.token).expect(200)).body.discrepancyValue).toBe('4500');
+    });
+  });
+
   describe('cost propagation (D-018)', () => {
     it('a late price on A\'s pending receipt after B received revalues B\'s TRANSFER_IN, B\'s balance, and an issue B made from it', async () => {
       await receipt({ qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) }).expect(201);

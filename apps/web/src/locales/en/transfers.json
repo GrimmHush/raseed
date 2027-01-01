@@ -85,6 +85,19 @@
       "receivedQty": "Enter a quantity, no more than was sent."
     }
   },
+  "rest": {
+    "title": "Receive the rest",
+    "hint": "Enter what has arrived since. Use 0 for an item that has not arrived.",
+    "qty": "Quantity arrived now: {{name}}",
+    "missing": "Missing: {{qty}}",
+    "done": "The stock was received.",
+    "none": "Enter a quantity for at least one item.",
+    "changed": "Someone else has just received part of this transfer. Check what is still missing.",
+    "errors": {
+      "occurredAt": "Choose a date that is not before the first receipt and not in the future.",
+      "qty": "Enter a quantity, no more than is missing."
+    }
+  },
   "cancel": {
     "open": "Cancel transfer",
     "title": "Cancel this transfer",

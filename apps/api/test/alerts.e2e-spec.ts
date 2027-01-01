@@ -289,6 +289,22 @@ describe('alerts', () => {
     expect(ofType(await alertsOf(sm.token), AlertType.TRANSFER_SHORT)).toEqual([]);
   });
 
+  it('TRANSFER_SHORT: the value follows what is still missing, and the alert goes once the rest is received (D-239)', async () => {
+    await receipt({ qty: '100' }).expect(201);
+    const sent = (
+      await post('/transfers', { fromProjectId: projectA, toProjectId: projectB, occurredAt: ago(5 * HOUR), lines: [{ itemId, qty: '30' }] }, skA.token).expect(201)
+    ).body as { id: string; lines: { id: string }[] };
+    const lineId = sent.lines[0]!.id;
+    await post(`/transfers/${sent.id}/receive`, { occurredAt: ago(4 * HOUR), lines: [{ lineId, receivedQty: '20' }] }, skB.token).expect(201);
+    const rest = (qty: string) => post(`/transfers/${sent.id}/receive-rest`, { occurredAt: ago(2 * HOUR), lines: [{ lineId, qty }] }, skB.token).expect(201);
+    const values = async () => ofType(await alertsOf(sm.token), AlertType.TRANSFER_SHORT).map((a) => (a as { value?: string }).value);
+    expect(await values()).toEqual(['8000']);
+    await rest('4');
+    expect(await values()).toEqual(['4800']);
+    await rest('6');
+    expect(await values()).toEqual([]);
+  });
+
   it('an archived project raises no MIN_QTY, expiry, plan or price-pending alert (ruling M3a-R5)', async () => {
     const low = await newItem({ code: 'LOW-01', minQty: '50' });
     const milk = await newItem({ code: 'MLK-01', tracksExpiry: true });

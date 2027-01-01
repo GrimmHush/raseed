@@ -68,4 +68,13 @@ export class ProjectsController {
   async archive(@Param('id', idParam) id: string) {
     return this.card.afterLowering(await this.projects.archive(id));
   }
+
+  /** D-238: an archived project back in use. Not allowed while read-only: unlike archiving, it adds usage. */
+  @Post(':id/restore')
+  @Roles(Role.MANAGEMENT)
+  @HttpCode(201)
+  @RetryOnDeadlock()
+  restore(@Param('id', idParam) id: string) {
+    return this.projects.restore(id);
+  }
 }

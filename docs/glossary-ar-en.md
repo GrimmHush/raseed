@@ -33,6 +33,7 @@
 | Project | المشروع | A construction site or factory line. Has exactly one store in v1. | `common.json` `nav.project` |
 | Store / warehouse | مخزن (plural المخازن) | The stock-holding place of a project. | `landing.json` `features.transfers.body`; `common.json` `app.tagline` |
 | Archive (a project) | أرشفة | Close a project; its history stays, it takes no new movements. | `settings.json` `projects.archive` |
+| Restore (a project) | استعادة | Bring an archived project back into use. | `settings.json` `projects.restore` |
 | Archived | مؤرشف | State of a closed project. | `settings.json` `projects.archived` |
 | Block | المبنى (plural المباني) | Optional location tag on an issue: a building on site. | `movements.json` `entry.tags.block` |
 | Floor | الدور (plural الأدوار) | Optional location tag on an issue. | `movements.json` `entry.tags.floor` |
