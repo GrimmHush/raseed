@@ -162,6 +162,17 @@ describe('Login', () => {
     expect(screen.getByTestId('login-offline-first-use')).toBeInTheDocument();
   });
 
+  it('a busy server says so, without the message about working offline (D-243)', async () => {
+    stubApi({ '/auth/login': reply(503, { code: 'SERVER_BUSY' }) });
+    await setLocale('en');
+    renderLogin();
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server is busy. Wait a moment, then try again.');
+    expect(screen.queryByTestId('login-offline-first-use')).toBeNull();
+  });
+
   it('a refused sign-in does not show the open-online-once message', async () => {
     stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
     await setLocale('en');

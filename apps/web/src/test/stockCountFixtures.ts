@@ -39,6 +39,7 @@ export function countView(over: Partial<StockCountView> = {}): StockCountView {
     canCount: true,
     canPost: true,
     canCancel: true,
+    serverTime: new Date().toISOString(),
     ...over,
     lines,
   };
@@ -50,8 +51,8 @@ export const countReview = (over: Partial<StockCountReview> = {}): StockCountRev
   differences: 1,
   value: '-2400',
   lines: [
-    { lineId: 'l1', item: CEMENT.item, bookQty: '100', countedQty: '97', countedAt: AT, difference: '-3', value: '-2400', enteredSince: false },
-    { lineId: 'l2', item: SAND.item, bookQty: '40', countedQty: '40', countedAt: AT, difference: '0', value: '0', enteredSince: false },
+    { lineId: 'l1', version: 1, item: CEMENT.item, bookQty: '100', countedQty: '97', countedAt: AT, difference: '-3', value: '-2400', enteredSince: false },
+    { lineId: 'l2', version: 1, item: SAND.item, bookQty: '40', countedQty: '40', countedAt: AT, difference: '0', value: '0', enteredSince: false },
   ],
   ...over,
 });

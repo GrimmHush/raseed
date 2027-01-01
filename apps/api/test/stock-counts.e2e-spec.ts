@@ -301,6 +301,50 @@ describe('stock counts', () => {
       expect((await review(id)).lines[0]).toMatchObject({ bookQty: '150', difference: '0', enteredSince: false });
     });
 
+    it('a correction of such a receipt stands where it stood, unless it moves it to a later date', async () => {
+      const at = Date.now();
+      const ahead = new Date(at + 3 * MINUTE).toISOString();
+      const moved = await itemNamed('MOV-01');
+      const [first, second] = [(await receipt(cement, '50', { occurredAt: ahead })).body.id, (await receipt(moved, '50', { occurredAt: ahead })).body.id];
+      const { id } = await start();
+      await tick();
+      await count(id, cement, '150');
+      await count(id, moved, '50');
+      await tick();
+      const correct = async (movementId: string, itemId: string, occurredAt: string) =>
+        (await post(`/movements/${movementId}/correct`, {
+          reason: 'Supplier name', replacement: { projectId, itemId, qty: '50', unitPrice: '800', occurredAt, supplier: 'Bamburi' },
+        }).expect(201)).body;
+      await correct(first, cement, ahead);
+      await correct(second, moved, new Date(at + 4 * MINUTE).toISOString());
+      const r = await review(id);
+      expect(r.lines.map((l) => [l.item.code, l.bookQty, l.difference, l.enteredSince])).toEqual([['CEM-01', '150', '0', true], ['MOV-01', '0', '50', true]]);
+
+      // A correction of the correction too.
+      const again = await ctx.owner.movement.findFirstOrThrow({ where: { replacesMovementId: first } });
+      await correct(again.id, cement, ahead);
+      expect((await review(id)).lines[0]).toMatchObject({ bookQty: '150', difference: '0' });
+    });
+
+    it('a save that was long on its way is dated when it was sent', async () => {
+      const { id } = await start();
+      await startedAgo(id, HOUR);
+      const { lines, serverTime } = await read(id);
+      expect(Math.abs(Date.now() - Date.parse(serverTime))).toBeLessThan(MINUTE);
+      const { id: lineId } = lines.find((l) => l.item.id === cement)!;
+      const save = async (version: number, sentAgo: number) => {
+        const sentAt = Date.now() - sentAgo;
+        const res = await patch(`/stock-counts/${id}/lines`, {
+          sentAt: new Date(sentAt).toISOString(), lines: [{ lineId, version, countedQty: '100', countedAgoMs: 1_000 }],
+        }).expect(200);
+        return Date.parse(res.body.lines[0].countedAt) - (sentAt - 1_000);
+      };
+      expect(await save(0, 30_000)).toBe(0);
+      // Further back than a save can be, or in the future: a clock that is wrong. It was sent just now.
+      expect(await save(1, 10 * MINUTE)).toBeGreaterThanOrEqual(10 * MINUTE);
+      expect(await save(2, -MINUTE)).toBeLessThan(0);
+    });
+
     it('a count sent late is compared with the books when it was made, and the line is marked', async () => {
       const { id } = await start();
       await startedAgo(id, HOUR);
@@ -311,6 +355,7 @@ describe('stock counts', () => {
       expect(Math.abs(Date.now() - 30 * MINUTE - new Date(saved.countedAt).getTime())).toBeLessThan(MINUTE);
       const r = await review(id);
       expect(r.lines[0]).toMatchObject({ bookQty: '100', difference: '0', enteredSince: true, countedAt: saved.countedAt });
+      expect(r.lines[0]!.version).toBe(saved.version);
       await postCount(id, r.key).expect(200);
       expect(await onHand(cement)).toBe('90');
     });

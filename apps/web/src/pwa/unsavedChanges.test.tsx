@@ -63,18 +63,33 @@ function TinyForm() {
   );
 }
 
+/** A form that saves by itself: a save is on its way while `state` is "saving". */
+function SelfSaving() {
+  const [state, setState] = useState<'saving' | 'saved' | 'failed'>('saving');
+  const { guard } = useUnsavedChanges(state !== 'saved', state === 'saving');
+  return (
+    <>
+      <button type="button" onClick={() => setState('saved')}>It is saved</button>
+      <button type="button" onClick={() => setState('failed')}>It failed</button>
+      <Link to="/elsewhere">Elsewhere</Link>
+      {guard}
+    </>
+  );
+}
+
 /** The app's shape (App.tsx): one catch-all data route whose element renders the route table through useRoutes. */
 function Screens() {
   return useRoutes([
     { path: '/form', element: <Guarded><TinyForm /></Guarded> },
+    { path: '/saving', element: <Guarded><SelfSaving /></Guarded> },
     { path: '/elsewhere', element: <h1>Elsewhere</h1> },
     { path: '/saved', element: <h1>Saved</h1> },
     { path: '/login', element: <h1>Login</h1> },
   ]);
 }
 
-function openForm() {
-  const router = createMemoryRouter([{ path: '*', element: <Screens /> }], { initialEntries: ['/form'] });
+function openForm(at = '/form') {
+  const router = createMemoryRouter([{ path: '*', element: <Screens /> }], { initialEntries: [at] });
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -101,6 +116,24 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     cleanup();
     resetUnloadWarning();
     vi.restoreAllMocks();
+  });
+
+  it('a link pressed while the last save is on its way waits for it, then goes on without a question', async () => {
+    openForm('/saving');
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    expect(screen.queryByText(LEAVE_TITLE)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Elsewhere' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'It is saved' }));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
+  });
+
+  it('a link pressed while a save is on its way asks once that save has failed, and goes on if it is saved after all', async () => {
+    openForm('/saving');
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    fireEvent.click(screen.getByRole('button', { name: 'It failed' }));
+    expect(await screen.findByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('It is saved'));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
   });
 
   it('asks before leaving a dirty form for another route', async () => {

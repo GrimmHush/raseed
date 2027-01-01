@@ -45,6 +45,8 @@ import { stockCountSheet } from './stock-count-sheet.view';
 
 /** The posting writes and revalues one ledger per difference: an import commit's budget (D-039), not the default 15 s. */
 export const POST_TX_TIMEOUT_MS = 120_000;
+/** The longest a save may have been on its way: the screen gives one up after a minute. A longer one is a clock that was set. */
+const MAX_ON_ITS_WAY_MS = 120_000;
 /** Lines per `createMany` when a count starts. */
 const START_CHUNK = 1_000;
 
@@ -244,13 +246,15 @@ export class StockCountsService {
 
   /**
    * Saves counts, all or none. `countedAt` decides which movements the count is compared with. It is this server's time
-   * less the span the client says has passed since (`countedAgoMs`), never a client's own time of day, and never before the
-   * count was started. A line someone else saved since it was read refuses the batch (STALE_WRITE, naming those lines as
+   * less how long the save was on its way (`sentAt`) and the span the client says had passed by then (`countedAgoMs`), never
+   * a client's own time of day, and never before the count was started. A line someone else saved since it was read refuses the batch (STALE_WRITE, naming those lines as
    * they are now); every writer of a line holds the count's row lock, so the versions compared here cannot move.
    */
   async saveLines(id: string, input: SaveStockCountLinesInput): Promise<StockCountLinesSaved> {
     // Before the lock: a save that waits its turn does not date its counts later.
     const now = Date.now();
+    const onItsWay = input.sentAt === undefined ? 0 : now - Date.parse(input.sentAt);
+    const sent = onItsWay > 0 && onItsWay <= MAX_ON_ITS_WAY_MS ? now - onItsWay : now;
     const count = await this.lockOpen(id);
     await this.projects.assertWritable(count.projectId);
     const lineIds = input.lines.map((l) => l.lineId);
@@ -262,7 +266,7 @@ export class StockCountsService {
 
     const { companyId } = currentTenant();
     const qtys = input.lines.map((l) => l.countedQty ?? '');
-    const moments = input.lines.map((l) => new Date(Math.max(now - (l.countedAgoMs ?? 0), count.createdAt.getTime())).toISOString());
+    const moments = input.lines.map((l) => new Date(Math.max(sent - (l.countedAgoMs ?? 0), count.createdAt.getTime())).toISOString());
     await this.prisma.db.$executeRaw`
       UPDATE "stock_count_lines" AS l
       SET "countedQty" = NULLIF(v.qty, '')::numeric,
@@ -280,7 +284,7 @@ export class StockCountsService {
       }),
     });
     const after = await this.prisma.db.stockCountLine.findMany({ where, select: LINE_SELECT });
-    return { lines: after.map(lineView) };
+    return { serverTime: new Date().toISOString(), lines: after.map(lineView) };
   }
 
   /** What posting would write, as of now. Takes no lock: `key` is what makes the posting notice anything that changed since. */
@@ -296,6 +300,7 @@ export class StockCountsService {
       if (!difference.isZero()) differences += 1;
       return {
         lineId: r.lineId,
+        version: r.version,
         item: r.item,
         bookQty: r.book.toString(),
         countedQty: r.counted.toString(),
@@ -402,14 +407,14 @@ export class StockCountsService {
   private async countedLines(id: string, projectId: string) {
     const rows = await this.prisma.db.stockCountLine.findMany({
       where: { countId: id, countedQty: { not: null } },
-      select: { id: true, countedQty: true, countedAt: true, item: ITEM_REF },
+      select: { id: true, countedQty: true, countedAt: true, version: true, item: ITEM_REF },
       orderBy: [{ item: { code: 'asc' } }, { id: 'asc' }],
     });
     const positions = await this.valuation.positionsAt(projectId, rows.map((r) => ({ itemId: r.item.id, at: r.countedAt! })));
     const lines = rows.map((r) => {
       const { qty: book, last, now, enteredSince } = positions.get(r.item.id)!;
       const countedAt = r.countedAt!;
-      return { lineId: r.id, item: r.item, counted: dec(r.countedQty!.toString()), countedAt, at: last !== null && last > countedAt ? last : countedAt, book, now, enteredSince };
+      return { lineId: r.id, version: r.version, item: r.item, counted: dec(r.countedQty!.toString()), countedAt, at: last !== null && last > countedAt ? last : countedAt, book, now, enteredSince };
     });
     const adjustments = lines.flatMap((line) => {
       const adjustment = adjustmentFor(line);
@@ -479,6 +484,7 @@ export class StockCountsService {
       canCount: writable && role !== null && COUNTERS.includes(role),
       canPost: writable && role === Role.STORES_MANAGER,
       canCancel: open && role === Role.STORES_MANAGER,
+      serverTime: new Date().toISOString(),
       lines: row.lines.map(lineView),
     };
   }

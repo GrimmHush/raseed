@@ -27,8 +27,11 @@ export type AddStockCountItemInput = z.infer<typeof addStockCountItemSchema>;
  * `countedQty: null` clears a count. `version` is the line's as last read (409 STALE_WRITE when someone saved it since).
  * `countedAgoMs` is how long ago it was counted, for one sent later than it was made (typed without signal, or on paper):
  * a span, not a time of day, so that a wrong clock on the device does not matter. Left out, it was counted just now.
+ * `sentAt` is when the save was sent, in the server's own time, which the client works out from the `serverTime` of earlier
+ * answers; the time the save was on its way then counts too. Left out, it was sent as it arrived.
  */
 export const saveStockCountLinesSchema = z.object({
+  sentAt: z.string().datetime().optional(),
   lines: z
     .array(
       z.object({
@@ -103,18 +106,22 @@ export const stockCountViewSchema = stockCountSummarySchema
     canCount: z.boolean(),
     canPost: z.boolean(),
     canCancel: z.boolean(),
+    /** This server's clock at the answer, for `sentAt`. */
+    serverTime: instant,
     lines: z.array(stockCountLineSchema),
   })
   .strict();
 export type StockCountView = z.infer<typeof stockCountViewSchema>;
 
-export const stockCountLinesSavedSchema = z.object({ lines: z.array(stockCountLineSchema) }).strict();
+export const stockCountLinesSavedSchema = z.object({ serverTime: instant, lines: z.array(stockCountLineSchema) }).strict();
 export type StockCountLinesSaved = z.infer<typeof stockCountLinesSavedSchema>;
 
 /** One counted item at the review. Differences and values are signed: below zero, less was found than the books say. */
 export const stockCountReviewLineSchema = z
   .object({
     lineId: uuid,
+    /** The line's, for counting it again from the review. */
+    version: count,
     item,
     bookQty: z.string(),
     countedQty: z.string(),

@@ -139,7 +139,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `STOCK_COUNT_ALREADY_OPEN` | 409 | This project already has an open stock count. Open it from the list, or cancel it to start another. | لهذا المشروع جرد مفتوح بالفعل. افتحه من القائمة، أو ألغه لبدء جرد آخر. | (text only) |
 | `STOCK_COUNT_CLOSED` | 409 | This stock count is already posted or cancelled, so it can no longer be changed. | هذا الجرد مُرحّل أو ملغى بالفعل، لذا لم يعد بالإمكان تغييره. | `components/stock-count/CountReview.tsx`, `components/stock-count/useCountDrafts.ts` |
 | `STOCK_COUNT_CHANGED` | 409 | The count or the stock changed since you reviewed it, so nothing was posted. | تغيّر الجرد أو المخزون منذ أن راجعته، لذا لم يُرحَّل شيء. | `components/stock-count/CountReview.tsx` |
-| `SERVER_BUSY` | 503 | Other entries are being saved right now, so this one was not. Wait a moment, then try again. | تُحفظ إدخالات أخرى الآن، لذا لم يُحفظ هذا. انتظر لحظة ثم حاول مجددًا. | (text only) |
+| `SERVER_BUSY` | 503 | The server is busy. Wait a moment, then try again. | الخادم مشغول الآن. انتظر لحظة، ثم حاول مرة أخرى. | `routes/Login.tsx` |
 
 ## Client-side keys
 
