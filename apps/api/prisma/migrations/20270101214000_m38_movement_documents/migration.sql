@@ -13,4 +13,4 @@ CREATE INDEX "movements_companyId_documentId_idx" ON "movements"("companyId", "d
 -- The constraint keeps its name and its list; two values are added.
 ALTER TABLE "sync_commands" DROP CONSTRAINT "sync_commands_type_known";
 ALTER TABLE "sync_commands" ADD CONSTRAINT "sync_commands_type_known"
-  CHECK ("type" IN ('RECEIPT', 'ISSUE', 'RETURN_FROM_SITE', 'RETURN_TO_SUPPLIER', 'ADJUSTMENT', 'OPENING_BALANCE', 'TRANSFER_RECEIVE', 'TRANSFER_DISPATCH', 'RECEIPT_LINES', 'ISSUE_LINES'));
+  CHECK ("type" IN ('RECEIPT', 'ISSUE', 'RETURN_FROM_SITE', 'RETURN_TO_SUPPLIER', 'ADJUSTMENT', 'OPENING_BALANCE', 'TRANSFER_RECEIVE', 'TRANSFER_DISPATCH', 'TRANSFER_RECEIVE_REST', 'RECEIPT_LINES', 'ISSUE_LINES'));
