@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { MovementDirection, StockCountStatus } from '../enums';
 import { QTY_DP, QTY_INTEGER_DIGITS } from '../money';
 import { decimalString } from './decimal';
-import { optionalText } from './movement';
+import { optionalText, recordId } from './movement';
 import { nextCursorSchema } from './paging';
 
 /** The most lines one save may carry; the screen saves a few at a time, as they are counted. */
@@ -11,7 +11,7 @@ export const STOCK_COUNT_SAVE_MAX = 200;
 /** What a count may be: zero or more, as wide as a movement's quantity. Also read by the screen before it saves. */
 export const countedQtySchema = decimalString(QTY_DP, QTY_INTEGER_DIGITS);
 
-export const startStockCountSchema = z.object({ projectId: z.string().uuid(), note: optionalText(500) });
+export const startStockCountSchema = z.object({ projectId: recordId, note: optionalText(500) });
 export type StartStockCountInput = z.infer<typeof startStockCountSchema>;
 
 export const stockCountListQuerySchema = z.object({
@@ -20,7 +20,7 @@ export const stockCountListQuerySchema = z.object({
 });
 export type StockCountListQuery = z.infer<typeof stockCountListQuerySchema>;
 
-export const addStockCountItemSchema = z.object({ itemId: z.string().uuid() });
+export const addStockCountItemSchema = z.object({ itemId: recordId });
 export type AddStockCountItemInput = z.infer<typeof addStockCountItemSchema>;
 
 /**
@@ -32,7 +32,7 @@ export const saveStockCountLinesSchema = z.object({
   lines: z
     .array(
       z.object({
-        lineId: z.string().uuid(),
+        lineId: recordId,
         version: z.number().int().nonnegative(),
         countedQty: countedQtySchema.nullable(),
         countedAgoMs: z.number().int().nonnegative().optional(),
