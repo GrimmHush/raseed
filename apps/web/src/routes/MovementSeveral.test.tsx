@@ -427,6 +427,51 @@ describe('MovementSeveral (D-240)', () => {
       expect(command!.payload).not.toHaveProperty('clientCommandId');
     });
 
+    describe('a required custom field (D-245)', () => {
+      const required = () => { const data = referenceData(); return data.customFields.map((d) => ({ ...d, required: true })); };
+      const gateLink = () => screen.findByRole('link', { name: 'Gate: This field is required.' });
+
+      it('left blank offline is asked for before the entry waits on the phone', async () => {
+        await seedReference(referenceData({ customFields: required() }));
+        await openOffline();
+        const u = userEvent.setup();
+        await fillTwo(u);
+        await submit(u);
+        expect(await gateLink()).toHaveAttribute('href', '#custom-gate');
+        expect(await listMine('u')).toEqual([]);
+        await u.type(screen.getByLabelText('Gate'), 'North');
+        await submit(u);
+        expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+        expect((await listMine('u'))[0]!.payload).toMatchObject({ customFields: { gate: 'North' } });
+      });
+
+      it('is asked for too behind an entry still waiting', async () => {
+        await seedReference(referenceData({ customFields: required() }));
+        await enqueueCommand({ type: 'RECEIPT', payload: { projectId: P1, itemId: I1, qty: '1', occurredAt: AT }, userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() });
+        openOnline({ '/sync/commands': unreachable, '/custom-fields?entity=MOVEMENT': reply(200, required()) });
+        const u = userEvent.setup();
+        await pick(u, 1, 'cem');
+        setQty(1, '1');
+        await screen.findByLabelText('Gate');
+        await submit(u);
+        expect(await gateLink()).toBeInTheDocument();
+        expect(await listMine('u')).toHaveLength(1);
+      });
+
+      it('is the server\'s to judge when the entry is sent, even if its answer is lost', async () => {
+        await seedReference(referenceData({ customFields: required() }));
+        const mock = openOnline({ '/movements/receipts': unreachable, '/sync/commands': unreachable, '/custom-fields?entity=MOVEMENT': reply(200, required()) });
+        const u = userEvent.setup();
+        await pick(u, 1, 'cem');
+        setQty(1, '1');
+        await screen.findByLabelText('Gate');
+        await submit(u);
+        expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+        expect(posts(mock, '/movements/receipts')).toHaveLength(1);
+        expect(await listMine('u')).toHaveLength(1);
+      });
+    });
+
     it('with an entry still waiting, a new one joins the queue rather than overtake it', async () => {
       await seedReference();
       await enqueueCommand({ type: 'RECEIPT', payload: { projectId: P1, itemId: I1, qty: '1', occurredAt: AT }, userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() });
@@ -474,6 +519,28 @@ describe('MovementSeveral (D-240)', () => {
       const [queued] = await listMine('u');
       expect(queued!.id).not.toBe(ISSUE_ID);
       expect(queued).toMatchObject({ type: 'ISSUE_LINES', payload: { occurredAt: AT, lines: [{ itemId: I1, qty: '4' }] } });
+    });
+
+    it('names a refused custom field with its reason; Edit and retry shows it on the field and asks for it before queueing (D-245)', async () => {
+      const data = referenceData();
+      await seedReference({ ...data, customFields: data.customFields.map((d) => ({ ...d, required: true })) });
+      await seedIssue({ code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }] } }, 'RECEIPT_LINES');
+      await openOffline('/sync');
+      const u = userEvent.setup();
+      expect(plain(await card())).toContain('Gate: This field is required.');
+
+      await u.click(within(await card()).getByRole('link', { name: 'Edit and retry' }));
+      const gate = await screen.findByLabelText('Gate');
+      expect(gate).toHaveAccessibleDescription('This field is required.');
+      await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+      expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
+      expect(await listMine('u')).toEqual([]);
+
+      await u.type(gate, 'North');
+      await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+      expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+      expect((await listMine('u'))[0]).toMatchObject({ type: 'RECEIPT_LINES', payload: { customFields: { gate: 'North' } } });
+      expect(await listIssues('u')).toEqual([]);
     });
 
     it('a price the project refuses is dropped from the retry', async () => {

@@ -97,6 +97,7 @@ again.
   wrong: one item at two prices needs two entries.
 - **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
 - **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+  One that will wait on the phone is asked for its required custom fields first, as a single entry is (D-245).
 - **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
   command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
   wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
