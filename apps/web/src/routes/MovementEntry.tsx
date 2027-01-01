@@ -952,7 +952,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   return (
     <>
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it
+    {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
     <form onKeyDown={ignoreHeldEnter} onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
       <ErrorSummary id="movement-form-errors" errors={summary} focusKey={submitCount} />
       {syncFirst && (
