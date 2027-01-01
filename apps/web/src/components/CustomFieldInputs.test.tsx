@@ -60,6 +60,13 @@ describe('CustomFieldInputs', () => {
     expect(latest.gate).toBeUndefined();
   });
 
+  it('a refused list field is marked as an error, like the others', async () => {
+    open([{ key: 'gate', reason: 'REQUIRED' }]);
+    const gate = await screen.findByLabelText('Gate');
+    expect(gate).toHaveAttribute('aria-invalid', 'true');
+    expect(gate).toHaveAccessibleDescription('This field is required.');
+  });
+
   it('marks a required custom field in text, not with an asterisk', async () => {
     open();
     const gate = await screen.findByLabelText('Gate');
