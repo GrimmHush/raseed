@@ -1,0 +1,90 @@
+import { CustomFieldEntity, type FieldDefinitionDto } from '@raseed/shared';
+import { isLandscape, renderReportHtml } from '../reports/pdf/report.template';
+import { movementNote, noteReference, transferNote, type MovementNoteInput, type MovementNoteLine, type TransferNoteInput } from './note.view';
+
+const ID = '1a2b3c4d-0000-4000-8000-000000000001';
+const ctx = { companyName: 'Site & Sons', timezone: 'Africa/Nairobi', currency: 'KES' as const, generatedBy: 'Asha' };
+const common = { id: ID, timezone: 'Africa/Nairobi', generatedAt: '2027-01-02T09:00:00.000Z' };
+const cement = { code: 'CEM-1', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' };
+const sand = { code: 'SND-1', nameEn: 'Sand', nameAr: null, unit: 'm3' };
+
+const line = (over: Partial<MovementNoteLine> = {}): MovementNoteLine => ({
+  item: cement, qty: '1200.5', occurredAt: '2027-01-01T21:30:00.000Z', supplier: null, docNo: null,
+  block: null, floor: null, apartment: null, element: null, supervisor: null, customFields: null, ...over,
+});
+const receipt = (over: Partial<MovementNoteInput> = {}) =>
+  movementNote({ ...common, type: 'RECEIPT', project: 'Tower <A>', lines: [line()], voided: false, customFields: [], locale: 'en', ...over });
+const transfer = (over: Partial<TransferNoteInput> = {}) =>
+  transferNote({
+    ...common, from: 'Tower A', to: 'Tower B', status: 'DISPATCHED', occurredAt: '2027-01-01T08:00:00.000Z', receivedAt: null, docNo: null, note: null,
+    dispatchedBy: 'Musa', lines: [{ item: cement, qty: '10', receivedQty: null }], locale: 'en', ...over,
+  });
+const facts = (report: ReturnType<typeof receipt>) => Object.fromEntries(report.signed!.facts.map((f) => [f.label, f.value]));
+
+describe('printed notes (D-244)', () => {
+  it('a receipt: every line in its order, the company day, and the facts that are there', () => {
+    const report = receipt({ lines: [line({ supplier: 'Bamburi', docNo: 'DN-7' }), line({ item: sand, qty: '3', supplier: 'Bamburi', docNo: 'DN-7' })] });
+    expect(report.title).toBe('Receipt note');
+    expect(report.rows.map((r) => [r.line, r.code, r.name, r.unit, r.qty])).toEqual([['1', 'CEM-1', 'Cement', 'bag', '1200.5'], ['2', 'SND-1', 'Sand', 'm3', '3']]);
+    // 21:30 UTC is already the next day in Nairobi.
+    expect(facts(report)).toEqual({ Reference: '1A2B3C4D', Date: '2027-01-02', Project: 'Tower <A>', Supplier: 'Bamburi', 'Delivery note': 'DN-7' });
+    expect(report.signed!.signatures).toEqual(['Delivered by', 'Received by']);
+  });
+
+  it('names every different value the lines hold, where one was corrected', () => {
+    expect(facts(receipt({ lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' }), line({ supplier: 'Bamburi' })] })).Supplier).toBe('Bamburi, Savannah');
+  });
+
+  it('an issue: the place, the supervisor and the company\'s own active fields', () => {
+    const field = { id: 'f', entity: CustomFieldEntity.MOVEMENT, key: 'truck', labelEn: 'Truck', labelAr: 'الشاحنة', active: true } as unknown as FieldDefinitionDto;
+    const report = receipt({ type: 'ISSUE', customFields: [field], lines: [line({ block: 'B', floor: '2', supervisor: 'Otieno', customFields: { truck: 'KBX 1', gone: 'x' } })] });
+    expect(facts(report)).toMatchObject({ Location: 'B / 2', Supervisor: 'Otieno', Truck: 'KBX 1' });
+    expect(JSON.stringify(report)).not.toContain('gone');
+    expect(report.signed!.signatures).toEqual(['Issued by', 'Received by']);
+  });
+
+  it('says so when the entry was voided', () => {
+    expect(receipt({ voided: true }).notes).toEqual(['Voided: this entry no longer counts.']);
+    expect(receipt().notes).toEqual([]);
+  });
+
+  it('a transfer on its way leaves the received column to be filled in by hand', () => {
+    const report = transfer({ note: 'Gate 2' });
+    expect(report.rows[0]).toMatchObject({ qty: '10', receivedQty: null });
+    expect(report.columns.map((c) => c.label)).toContain('Received');
+    expect(report.signed!.signatures).toEqual(['Sent by', 'Driver', 'Received by']);
+    expect(report.notes).toEqual(['Gate 2']);
+  });
+
+  it('a received transfer shows what arrived; a cancelled one has no such column and says so', () => {
+    expect(transfer({ status: 'PARTIALLY_RECEIVED', receivedAt: '2027-01-02T08:00:00.000Z', lines: [{ item: cement, qty: '10', receivedQty: '8' }] }).rows[0]!.receivedQty).toBe('8');
+    const cancelled = transfer({ status: 'CANCELLED' });
+    expect(cancelled.columns.map((c) => c.label)).not.toContain('Received');
+    expect(cancelled.notes).toEqual(['Cancelled: this transfer no longer counts.']);
+  });
+
+  it('carries no price, value or currency, in either language, and stays upright', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      for (const report of [receipt({ locale }), transfer({ locale })]) {
+        expect(report.columns.some((c) => c.kind === 'money')).toBe(false);
+        expect(isLandscape(report)).toBe(false);
+        expect(renderReportHtml(report, ctx)).not.toMatch(/KES|شلن|Currency|العملة/);
+      }
+    }
+  });
+
+  it('prints in Arabic with Western digits, the Arabic name where there is one, and everything escaped', () => {
+    const html = renderReportHtml(receipt({ locale: 'ar', lines: [line(), line({ item: sand })] }), ctx);
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain('إذن استلام');
+    expect(html).toContain('أسمنت');
+    expect(html).toContain('Sand');
+    expect(html).toContain('1,200.5');
+    expect(html).toContain('<bdi dir="ltr">2027-01-02</bdi>');
+    expect(html).toContain('Tower &lt;A&gt;');
+    expect(html).not.toContain('Tower <A>');
+    expect(html.match(/class="line"/g)).toHaveLength(6);
+  });
+
+  it('the reference is the first eight characters of the id', () => expect(noteReference(ID)).toBe('1A2B3C4D'));
+});

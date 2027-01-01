@@ -196,6 +196,7 @@
       "INVOICE_DOWNLOADED": "Invoice downloaded",
       "REPORT_EXPORTED": "Report exported",
       "ITEM_CARD_EXPORTED": "Item card exported",
+      "NOTE_EXPORTED": "Note printed",
       "PROJECT_CREATED": "Project created",
       "PROJECT_UPDATED": "Project updated",
       "PROJECT_ARCHIVED": "Project archived",

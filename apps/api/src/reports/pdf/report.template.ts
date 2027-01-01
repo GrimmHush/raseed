@@ -17,6 +17,14 @@ export type PrintableReport = Omit<ReportResult, 'id'> & {
   totalLabel?: string;
   companyWide?: boolean;
   currency?: CurrencyValue;
+  /**
+   * A note to be signed (D-244): its facts above the table and its signature lines below. It has no amounts, so the header
+   * names no currency; what it is about is in the facts, so the header names no project either.
+   */
+  signed?: {
+    facts: { label: string; value: string; kind: 'text' | 'date' }[];
+    signatures: string[];
+  };
 };
 
 /** What the header needs beyond the report: who it is for and the zone its time is read in. */
@@ -109,14 +117,30 @@ function generatedByLine(label: string, name: string, stamp: string): string {
 function filtersInWords(report: PrintableReport, ctx: PrintContext): string {
   const labels = reportLabels(report.locale);
   const f = report.filters;
-  const parts = report.companyWide
+  const parts = report.companyWide || report.signed
     ? []
     : [`${escapeHtml(labels.columns.project)}: ${f.projectName === null ? escapeHtml(labels.words.allProjects) : text(f.projectName)}`];
   if (f.from) parts.push(`${escapeHtml(labels.columns.from)}: ${ltr(f.from)}`);
   if (f.to) parts.push(`${escapeHtml(labels.columns.to)}: ${ltr(f.to)}`);
   parts.push(generatedByLine(labels.words.generatedBy, ctx.generatedBy, zonedStamp(new Date(report.generatedAt), ctx.timezone)));
-  parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[report.currency ?? ctx.currency])}`);
+  if (!report.signed) parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[report.currency ?? ctx.currency])}`);
   return parts.map((p) => `<span>${p}</span>`).join('');
+}
+
+/** A note's facts, one "label: value" each (D-244). */
+function factsOf(report: PrintableReport): string {
+  const facts = report.signed?.facts ?? [];
+  if (facts.length === 0) return '';
+  return `<dl class="facts">${facts.map((f) => `<div><dt>${escapeHtml(f.label)}</dt><dd>${f.kind === 'date' ? ltr(f.value) : text(f.value)}</dd></div>`).join('')}</dl>`;
+}
+
+/** Who signs, each with room for a name, a signature and a date; kept whole on one page (D-244). */
+function signaturesOf(report: PrintableReport): string {
+  const people = report.signed?.signatures ?? [];
+  if (people.length === 0) return '';
+  const { name, signature, date } = reportLabels(report.locale).note;
+  const lines = [name, signature, date].map((l) => `<div class="line"><span>${escapeHtml(l)}</span><i></i></div>`).join('');
+  return `<div class="signatures">${people.map((p) => `<section><h2>${escapeHtml(p)}</h2>${lines}</section>`).join('')}</div>`;
 }
 
 const STYLE = `
@@ -140,6 +164,14 @@ tr.subtotal td { font-weight: 700; background: #f5f5f5; }
 tr.total td { font-weight: 700; border-block-start: 1.5pt solid #111; }
 td.empty { text-align: center; color: #555; }
 .note { font-style: italic; margin-block: 4pt; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 16pt; margin-block: 6pt 8pt; font-size: 10pt; }
+.facts div { display: flex; gap: 6pt; }
+.facts dt { font-weight: 700; white-space: nowrap; }
+.facts dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.signatures { display: flex; gap: 20pt; margin-block-start: 18pt; break-inside: avoid; }
+.signatures section { flex: 1; }
+.signatures .line { display: flex; align-items: flex-end; gap: 4pt; block-size: 24pt; }
+.signatures .line i { flex: 1; border-block-end: 0.5pt solid #111; }
 `;
 
 /**
@@ -183,8 +215,10 @@ ${STYLE}
 ${report.subtitle ? `<div class="subtitle">${text(report.subtitle)}</div>` : ''}
 <div class="filters">${filtersInWords(report, ctx)}</div>
 </header>
+${factsOf(report)}
 ${body}
 ${after.join('\n')}
+${signaturesOf(report)}
 </body>
 </html>`;
 }

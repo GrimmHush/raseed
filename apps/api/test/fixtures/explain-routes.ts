@@ -63,6 +63,8 @@ export const EXPLAIN_EXEMPT: Readonly<Record<string, string>> = {
   'GET /reports/:id.xlsx': 'same statements as `GET /reports/:id`, rows set by the report window',
   'GET /items/:itemId/card.pdf': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
   'GET /items/:itemId/card.xlsx': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
+  'GET /transfers/:id/note.pdf': 'same statements as `GET /transfers/:id`',
+  'GET /movements/:id/note.pdf': 'one row by primary key, then its document\'s lines (at most 50, and their corrections) by `(companyId, documentId)`',
   'GET /catalog/items/code-suggestion': 'same statements as `GET /sync/reference`, whose items read takes every item of the company too',
   'GET /catalog/items/same-name': 'same statements as `GET /catalog/items`: the search fold over the company\'s two name columns',
   'GET /imports/:id/issues.xlsx': 'same statement shapes as `GET /imports/:id`, over every issue, not one page',
