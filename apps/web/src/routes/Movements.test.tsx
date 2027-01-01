@@ -93,6 +93,14 @@ describe('Movements, the rows', () => {
     expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
   });
 
+  it('keeps each part of a place in its own direction, so an Arabic floor stays between a Latin block and the apartment', async () => {
+    open('MANAGEMENT', { '/movements': page([row('a', { type: 'ISSUE', direction: 'OUT', block: 'A', floor: 'الأول', apartment: '333', element: 'Slab' })]) });
+    await screen.findByRole('table');
+    // No invisible marks either: the text is what a copy of it holds.
+    const cell = within(bodyRows()[0]!).getAllByRole('cell').find((c) => c.textContent === 'A / الأول / 333 / Slab')!;
+    expect([...cell.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['A', 'الأول', '333', 'Slab']);
+  });
+
   it("dates a row on the company's day and opens the item's card on that day, in the row's project", async () => {
     open('MANAGEMENT', { '/movements': page([row('a', { occurredAt: LATE, project: { id: P2, name: 'Karen' } })]) });
     const link = await screen.findByRole('link', { name: /Cement/ });

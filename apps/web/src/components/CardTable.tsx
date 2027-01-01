@@ -8,6 +8,7 @@ import { dayInZone, formatMoney, formatQty, MovementType, type FieldDefinitionDt
 import type { CardRow } from '../api/queries';
 import type { MovementPrefill } from './movementBody';
 import { customFieldPairs } from './CustomFieldInputs';
+import { Place } from './Place';
 import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
@@ -101,8 +102,8 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   customFields: row.customFields ?? null,
 });
 
-/** Block / floor / element of an issue, in that order, as one line; apartment is on the movement itself, not the card. */
-const placeOf = (row: CardRow): string => [row.block, row.floor, row.element].filter(Boolean).join(' / ');
+/** Block, floor and element of an issue, those filled in, in that order; apartment is on the movement itself, not the card. */
+const placeOf = (row: CardRow): string[] => [row.block, row.floor, row.element].filter((part): part is string => !!part);
 
 const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;
 
@@ -202,8 +203,7 @@ const LedgerRow = memo(function LedgerRow({
             )}
           </div>
         </td>
-        {/* Tags are user text of unknown direction: isolated like a project name. */}
-        {tagged && <td role="cell" className={`${td} ${STACK_HIDE}`}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
+        {tagged && <td role="cell" className={`${td} ${STACK_HIDE}`}><Place parts={placeOf(row)} /></td>}
         {/* One quantity on a card, labelled by its direction; the other column is empty and stays out of it. */}
         <td
           role="cell"
@@ -286,7 +286,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   // a feature that is broken rather than as one that does not apply.
   const actions = rows.some((row) => offersPrice(row) || actionsOffered(row));
   // The same rule for the tags: a column of empty cells says nothing, so it exists only when a row has one.
-  const tagged = rows.some((row) => placeOf(row) !== '');
+  const tagged = rows.some((row) => placeOf(row).length > 0);
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
