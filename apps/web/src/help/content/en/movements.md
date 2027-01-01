@@ -34,4 +34,17 @@ A stores manager can void or correct any movement directly. Management can void 
 
 A void or correction can be refused if later entries depend on the movement, for example an issue that has returns recorded against it, or stock that has since been issued.
 
+# Counting the stock
+
+A [stock count](/stock-counts) compares what is on the shelves with the books of one project and puts the difference right. It needs a connection.
+
+1. A stores manager chooses **Start a count** and the project. The sheet lists every item the project has had in stock. A project has one open count at a time.
+2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. Use **Add an item** for something on the shelf that is not on the sheet.
+3. The stores manager opens **Review**: what the books held, what was counted, the difference and its value.
+4. **Post count** writes one adjustment for each difference and closes the count. An item nobody counted stays as it is.
+
+You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If more has gone out since than the count allows, posting is refused and names the items to count again.
+
+To undo one adjustment, void it on the item's card. A count that is cancelled changes no stock. When a project is archived, its open count can only be cancelled.
+
 Without a connection you can still record movements; they are sent when it returns, see [working offline](/help/offline).

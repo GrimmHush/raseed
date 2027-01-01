@@ -511,26 +511,7 @@ export class MovementsService {
     await opts.afterInsert?.();
 
     const movement = await this.read(created.id);
-    await this.audit.record({
-      action: 'MOVEMENT_CREATED',
-      entity: 'Movement',
-      entityId: movement.id,
-      after: {
-        type: movement.type,
-        projectId: movement.projectId,
-        itemId: movement.itemId,
-        qty: movement.qty,
-        direction: movement.direction,
-        unitPrice: movement.unitPrice,
-        unitCost: movement.unitCost,
-        totalValue: movement.totalValue,
-        occurredAt: movement.occurredAt,
-        reason: movement.reason,
-        sourceMovementId: movement.sourceMovementId,
-        returnReason: movement.returnReason,
-        returnNote: movement.returnNote,
-      },
-    });
+    await this.auditCreated(movement);
     return movement;
   }
 
@@ -740,6 +721,39 @@ export class MovementsService {
     if (!project.storekeeperCanEnterPrices) {
       throw new DomainException(ERROR_CODES.PRICE_NOT_ALLOWED, HttpStatus.FORBIDDEN, { projectId });
     }
+  }
+
+  /** The MOVEMENT_CREATED row of one entry, as `read` answers it after the replay. */
+  private async auditCreated(movement: ReturnType<typeof toResponse>): Promise<void> {
+    await this.audit.record({
+      action: 'MOVEMENT_CREATED',
+      entity: 'Movement',
+      entityId: movement.id,
+      after: {
+        type: movement.type,
+        projectId: movement.projectId,
+        itemId: movement.itemId,
+        qty: movement.qty,
+        direction: movement.direction,
+        unitPrice: movement.unitPrice,
+        unitCost: movement.unitCost,
+        totalValue: movement.totalValue,
+        occurredAt: movement.occurredAt,
+        reason: movement.reason,
+        sourceMovementId: movement.sourceMovementId,
+        returnReason: movement.returnReason,
+        returnNote: movement.returnNote,
+      },
+    });
+  }
+
+  /**
+   * The same row for each of `ids`, for a caller that wrote several entries through `insertMovement` in one request (a
+   * stock count's posting, D-243). Called after their ledgers are recomputed, so each row carries its stored valuation.
+   */
+  async auditCreatedAll(ids: readonly string[]): Promise<void> {
+    const rows = await this.prisma.db.movement.findMany({ where: { id: { in: [...ids] } }, select: MOVEMENT_SELECT });
+    for (const row of rows) await this.auditCreated(toResponse(row));
   }
 
   /** Read back after the replay, so the response carries the stored valuation, not a predicted one. */

@@ -27,7 +27,7 @@ interface ExportOut {
     emailVerificationLinks: unknown;
     syncCommands: unknown;
     auditLogs: Row[];
-    records: Record<'movements' | 'transfers' | 'editRequests' | 'imports' | 'assetAssignments' | 'paymentsRecorded', Row[]>;
+    records: Record<'movements' | 'transfers' | 'editRequests' | 'imports' | 'assetAssignments' | 'paymentsRecorded' | 'stockCounts' | 'stockCountLines', Row[]>;
   };
   platformAdmin: unknown;
 }
@@ -135,6 +135,8 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(out.records.imports).toEqual([{ id: a.ids.importJob, as: ['created'], createdAt: expect.any(String), committedAt: null, reversedAt: null }]);
       expect(out.records.assetAssignments).toEqual([{ id: a.ids.assetAssignment, as: ['issued'], issuedAt: expect.any(String), returnedAt: null }]);
       expect(out.records.paymentsRecorded).toEqual([{ id: payment.id, paidAt: expect.any(String) }]);
+      expect(out.records.stockCounts).toEqual([{ id: a.ids.stockCount, as: ['started'], createdAt: expect.any(String), postedAt: null, cancelledAt: null }]);
+      expect(out.records.stockCountLines).toEqual([{ id: a.ids.stockCountLine, countedAt: expect.any(String) }]);
       expect(out.records.editRequests).toEqual([]); // the fixture's edit request is the colleague's
 
       const audit = await ctx.owner.auditLog.findMany({ where: { OR: [{ actorId: target }, { entity: 'User', entityId: target }] }, select: { id: true } });
@@ -307,6 +309,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'movements.customFields': 0,
           'transfers.note': 0,
           'transfers.cancelReason': 0,
+          'stock_counts.note': 0,
           'edit_requests.reason': 1,
           'edit_requests.proposed': 0,
           'edit_requests.decisionNote': 0,
@@ -506,6 +509,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
 
       // Transfers: the same row's note (target) and cancel reason (other), and the reverse on a second row.
       await ctx.owner.transfer.update({ where: { id: a.ids.transfer }, data: { note: 'target note', cancelledById: other, cancelReason: 'other cancel reason' } });
+      await ctx.owner.stockCount.update({ where: { id: a.ids.stockCount }, data: { note: 'target count note' } });
       const reverse = await ctx.owner.transfer.create({
         data: { companyId, fromProjectId: a.ids.projectP2!, toProjectId: a.ids.projectP3!, occurredAt: new Date(anHourAgo), dispatchedById: other, note: 'other note', status: 'CANCELLED', cancelledAt: new Date(), cancelledById: target, cancelReason: 'target cancel reason' },
       });
@@ -555,7 +559,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const dry = runCli('privacy-anonymise-user', [target]);
       expect({ status: dry.status, stderr: dry.status === 0 ? '' : dry.stderr }).toEqual({ status: 0, stderr: '' });
       const counts =
-        'movements.reason 1, movements.returnNote 1, movements.customFields 1, transfers.note 1, transfers.cancelReason 1, ' +
+        'movements.reason 1, movements.returnNote 1, movements.customFields 1, transfers.note 1, transfers.cancelReason 1, stock_counts.note 1, ' +
         'edit_requests.reason 1, edit_requests.proposed 1, edit_requests.decisionNote 1, asset_assignments.notes 1, asset_assignments.returnNotes 1';
       expect(dry.stdout).toContain(`text they wrote -> ${P} or NULL (would change): ${counts}`);
       // D1 (M18): one attribution for jobs and their movements: the job another user uploaded and the target committed
@@ -578,6 +582,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const transfer = (id: string) => ctx.owner.transfer.findUniqueOrThrow({ where: { id }, select: { note: true, cancelReason: true } });
       expect(await transfer(a.ids.transfer!)).toEqual({ note: null, cancelReason: 'other cancel reason' });
       expect(await transfer(reverse.id)).toEqual({ note: 'other note', cancelReason: null });
+      expect(await ctx.owner.stockCount.findUniqueOrThrow({ where: { id: a.ids.stockCount }, select: { note: true } })).toEqual({ note: null });
       const editRequest = (id: string) => ctx.owner.editRequest.findUniqueOrThrow({ where: { id }, select: { reason: true, decisionNote: true, proposed: true } });
       expect(await editRequest(a.ids.editRequest!)).toEqual({ reason: 'Entered twice', decisionNote: null, proposed: { reason: 'other proposed reason', qty: '2', customFields: { note_txt: 'other proposed cf' } } });
       expect(await editRequest(request_.id)).toEqual({ reason: P, decisionNote: 'other decision', proposed: { reason: P, notes: P, returnNote: P, qty: '1', direction: 'OUT', customFields: { note_txt: P, qty_num: '3' } } });
@@ -607,6 +612,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'movements.customFields': 1,
           'transfers.note': 1,
           'transfers.cancelReason': 1,
+          'stock_counts.note': 1,
           'edit_requests.reason': 1,
           'edit_requests.proposed': 1,
           'edit_requests.decisionNote': 1,

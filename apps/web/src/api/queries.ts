@@ -83,6 +83,15 @@ import type {
   createItemSchema,
   createProjectSchema,
   createUserSchema,
+  startStockCountSchema,
+  AddStockCountItemInput,
+  PostStockCountInput,
+  SaveStockCountLinesInput,
+  StockCountLine,
+  StockCountLinesSaved,
+  StockCountPage,
+  StockCountReview,
+  StockCountView,
   SchemaInput,
 } from '@raseed/shared';
 import { useAuth, type Session } from '../auth/AuthProvider';
@@ -666,6 +675,16 @@ export function createApi(fetcher: Fetcher) {
     receiveTransfer: (id: string, input: ReceiveTransferBody, options?: FetchOptions) =>
       fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input), options),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
+    /** Stock counts (D-243). Starting, the review, posting and cancelling are the stores manager's. */
+    listStockCounts: (params: { cursor?: string } = {}) => fetcher<StockCountPage>(`/stock-counts${qs({ ...params })}`),
+    startStockCount: (input: SchemaInput<typeof startStockCountSchema>) => fetcher<StockCountView>('/stock-counts', json('POST', input)),
+    getStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}`),
+    addStockCountItem: (id: string, input: AddStockCountItemInput) => fetcher<StockCountLine>(`/stock-counts/${id}/items`, json('POST', input)),
+    saveStockCountLines: (id: string, input: SaveStockCountLinesInput) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, json('PATCH', input)),
+    stockCountReview: (id: string) => fetcher<StockCountReview>(`/stock-counts/${id}/review`),
+    postStockCount: (id: string, input: PostStockCountInput) => fetcher<StockCountView>(`/stock-counts/${id}/post`, json('POST', input)),
+    cancelStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}/cancel`, json('POST', {})),
+    downloadStockCountSheet: (id: string, format: 'pdf' | 'xlsx') => fetcher<DownloadedFile>(`/stock-counts/${id}/sheet.${format}`),
     /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
     getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
     /** Each item's quantity on hand, and nothing else (M29, D-210). A role scoped to one project must name it (D-031). */

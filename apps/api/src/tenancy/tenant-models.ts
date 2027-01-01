@@ -54,6 +54,9 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   ProviderSubscription: 'companyId',
   ProviderTransactionRecord: 'companyId',
   ProviderAdjustment: 'companyId',
+  // M38 (D-243): stock counts and their lines.
+  StockCount: 'companyId',
+  StockCountLine: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

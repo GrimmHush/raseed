@@ -42,6 +42,8 @@ export interface SeededScreens {
   item: { id: string; code: string; nameEn: string; nameAr: string };
   item2: { id: string; code: string; nameEn: string; nameAr: string };
   transferId: string;
+  /** Open on project A, with one item counted. */
+  stockCountId: string;
   asset: { id: string; name: string };
   customFieldLabel: { en: string; ar: string };
   voidReason: string;
@@ -218,6 +220,10 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
     const old = await post('/movements/issue', { projectId: projectA.id, itemId, qty: '2', occurredAt: minutesAgo(50) }, keeper);
     await admin.$executeRawUnsafe(`UPDATE movements SET "createdAt" = now() - interval '2 days' WHERE id = $1::uuid`, old.id);
 
+    const stockCount = await post<{ id: string; lines: { id: string; version: number; item: { id: string } }[] }>('/stock-counts', { projectId: projectA.id });
+    const { id: lineId, version } = stockCount.lines.find((l) => l.item.id === itemId)!;
+    await json(await api.patch(`/stock-counts/${stockCount.id}/lines`, { headers: stores, data: { lines: [{ lineId, version, countedQty: '90' }] } }), 200);
+
     return {
       stamp,
       companyId: signup.company.id,
@@ -232,6 +238,7 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
       item: { id: itemId, ...item },
       item2: { id: item2Id, ...item2 },
       transferId: transfer.id,
+      stockCountId: stockCount.id,
       asset: { id: asset.id, name: assetName },
       customFieldLabel,
       voidReason,

@@ -175,7 +175,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M18 Task 8 adds GET /platform/metrics, public to the tenant guard (@PlatformAuth on the class).
       expect(counts.write).toBeGreaterThan(30);
       // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
-      expect(counts.export).toBe(6);
+      // M38 (D-243) adds the two stock count sheets (export).
+      expect(counts.export).toBe(8);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
       expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'GET /reports/:id.pdf']));
     });
@@ -191,6 +192,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
           'GET /items/:itemId/card.xlsx',
           'GET /reports/:id.pdf',
           'GET /reports/:id.xlsx',
+          'GET /stock-counts/:id/sheet.pdf',
+          'GET /stock-counts/:id/sheet.xlsx',
         ].sort(),
       );
       const notExport = files.filter((r) => r.access !== 'export');

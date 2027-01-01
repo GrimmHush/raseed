@@ -15,6 +15,7 @@ import {
   dispatchTransferSchema,
   reasonText,
   returnDetailsSchema,
+  startStockCountSchema,
   voidMovementSchema,
 } from '@raseed/shared';
 import type { ZodString, ZodType } from 'zod';
@@ -25,7 +26,7 @@ import type { ZodString, ZodType } from 'zod';
 // (22001 / numeric overflow); a column wider is safe but is reported where it is
 // not deliberate. The tables are enumerated from the catalog, so a column added
 // or renamed by a later migration fails here until it is accounted for.
-const TABLES = ['categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests'];
+const TABLES = ['categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests', 'stock_counts', 'stock_count_lines'];
 
 const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'movements', column: 'qty', dp: QTY_DP },
@@ -41,6 +42,7 @@ const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'transfer_lines', column: 'sentQty', dp: QTY_DP },
   { table: 'transfer_lines', column: 'receivedQty', dp: QTY_DP },
   { table: 'transfer_lines', column: 'unitCost', dp: UNIT_COST_DP },
+  { table: 'stock_count_lines', column: 'countedQty', dp: QTY_DP },
 ];
 
 /**
@@ -107,6 +109,8 @@ const TEXT_COLUMNS: { table: string; column: string; schema: ZodType; exact: boo
   { table: 'transfers', column: 'cancelReason', schema: cancelTransferSchema.shape.reason, exact: true },
   { table: 'edit_requests', column: 'reason', schema: reasonText, exact: true },
   { table: 'edit_requests', column: 'decisionNote', schema: decideEditRequestSchema.shape.note, exact: true },
+  // M38 (D-243).
+  { table: 'stock_counts', column: 'note', schema: startStockCountSchema.shape.note, exact: true },
   // M5 (D-044, Task 1b): a uuid, 36 characters, in a VARCHAR(64) shared with sync_commands.id.
   { table: 'movements', column: 'clientCommandId', schema: clientCommandId, exact: false },
 ];

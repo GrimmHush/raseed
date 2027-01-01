@@ -19,6 +19,7 @@ export * from './schemas/decimal';
 export * from './schemas/movement';
 export * from './schemas/edit-request';
 export * from './schemas/transfer';
+export * from './schemas/stock-count';
 export * from './schemas/audit';
 export * from './schemas/project';
 export * from './time';

@@ -58,6 +58,9 @@ export const SCREEN_ROUTES: Route[] = [
   { name: 'transfers', path: () => '/transfers', roles: ALL_ROLES },
   { name: 'transfers-new', path: () => '/transfers/new', roles: ENTRY },
   { name: 'transfers-detail', path: (s) => `/transfers/${s.transferId}`, roles: ALL_ROLES },
+  { name: 'stock-counts', path: () => '/stock-counts', roles: ALL_ROLES },
+  // On project A, which is not the accountant's: their picture is the refusal.
+  { name: 'stock-count-detail', path: (s) => `/stock-counts/${s.stockCountId}`, roles: ALL_ROLES },
   { name: 'plan', path: () => '/plan', roles: ALL_ROLES },
   { name: 'alerts', path: () => '/alerts', roles: ALL_ROLES },
   { name: 'reports', path: () => '/reports', roles: ALL_ROLES },

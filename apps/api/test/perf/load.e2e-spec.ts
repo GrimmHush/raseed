@@ -128,6 +128,7 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
   let managers: Caller[] = [];
   let founder: Caller;
   let invoiceId = '';
+  let stockCountId = '';
   let saveItems: string[][] = [];
   const loadRows: LoadRow[] = [];
   const explainRows: ExplainRow[] = [];
@@ -183,6 +184,11 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
     };
     storekeepers = await Promise.all(projectIds.map((p, w) => newCaller('STOREKEEPER', p, w)));
     managers = await Promise.all(projectIds.map((_, w) => newCaller('STORES_MANAGER', null, w)));
+    // M38 (D-243): a count of the hot item's project with every line counted, which is what the review works hardest on.
+    const count = await request(app.getHttpServer()).post('/stock-counts').set('authorization', `Bearer ${managers[0]!.token}`).send({ projectId: projectIds[0] });
+    expect(count.status).toBe(201);
+    stockCountId = count.body.id as string;
+    await ctx.owner.$executeRaw`UPDATE stock_count_lines SET "countedQty" = 1, "countedAt" = now() AT TIME ZONE 'UTC', "countedById" = ${managers[0]!.id}::uuid, version = 1 WHERE "countId" = ${stockCountId}::uuid`;
     // Worker w saves on the first five items whose ledger lives in project w (never the hot item, index 0).
     saveItems = projectIds.map((_, w) =>
       itemIds
@@ -241,6 +247,9 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
       { route: 'GET /transfers', name: 'transfers', path: '/transfers', caller: sm },
       { route: 'GET /transfers/destinations', name: 'transfer-destinations', path: `/transfers/destinations?fromProjectId=${projectIds[0]}`, caller: sm },
       { route: 'GET /transfers/:id', name: 'transfer', path: `/transfers/${breadth.sampleTransferId}`, caller: sm },
+      { route: 'GET /stock-counts', name: 'stock-counts', path: '/stock-counts', caller: sm },
+      { route: 'GET /stock-counts/:id', name: 'stock-count', path: `/stock-counts/${stockCountId}`, caller: sm },
+      { route: 'GET /stock-counts/:id/review', name: 'stock-count-review', path: `/stock-counts/${stockCountId}/review`, caller: sm },
       { route: 'GET /edit-requests', name: 'edit-requests', path: '/edit-requests', caller: sm },
       { route: 'GET /edit-requests/pending-count', name: 'edit-requests-pending-count', path: '/edit-requests/pending-count', caller: sm },
       { route: 'GET /alerts', name: 'alerts', path: '/alerts', caller: sm },

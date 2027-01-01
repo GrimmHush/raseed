@@ -59,6 +59,24 @@ const LEDGER_SELECT = {
 
 export type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
 
+/**
+ * A row of `movements m` that counts towards its ledger's quantity: the SQL twin of `contributes` (replay.ts) over a whole
+ * ledger. A voided row is out by its flag, and the VOID that reversed it is out with it: the two cancel, and every write
+ * path sets the flag and writes the VOID in one transaction. `positionsAt` is checked against `project` in
+ * stock-counts.e2e-spec.ts.
+ */
+const LIVE_MOVEMENT = Prisma.sql`(NOT m."voided" AND m."type" <> 'VOID')`;
+
+/** One ledger's quantity at a moment (`positionsAt`). */
+export interface LedgerPosition {
+  /** Everything that had happened by then. */
+  qty: Decimal;
+  /** The whole ledger, as it is now. */
+  now: Decimal;
+  /** A row (a void included) was entered after that moment, whatever its date. */
+  enteredSince: boolean;
+}
+
 /** One (projectId, itemId) ledger. */
 export interface LedgerKey {
   projectId: string;
@@ -422,6 +440,31 @@ export class ValuationService {
         AND b."projectId" = ANY(${[...projectIds]}::uuid[])
       ORDER BY b."projectId", b."itemId"`;
     return rows.map((r) => ({ projectId: r.projectId, itemId: r.itemId, qty: dec(r.qty) }));
+  }
+
+  /**
+   * D-243: what each item's ledger held at its own moment `at`, from the movements themselves, in ONE statement. Takes no
+   * lock: a caller that writes on the answer holds the items' locks (`lockItems`, `lockLedgers`).
+   *
+   * A row counts when it is dated at or before `at`, or was already entered by then: a phone whose clock runs a few
+   * minutes ahead dates what it records after the count that followed it. An item with no movement reads zero.
+   */
+  async positionsAt(projectId: string, points: readonly { itemId: string; at: Date }[]): Promise<Map<string, LedgerPosition>> {
+    if (points.length === 0) return new Map();
+    const { companyId } = currentTenant();
+    const itemIds = points.map((p) => p.itemId);
+    const moments = points.map((p) => p.at.toISOString());
+    const signed = Prisma.sql`CASE WHEN m."direction" = 'IN' THEN m."qty" ELSE -m."qty" END`;
+    const rows = await this.prisma.db.$queryRaw<{ itemId: string; qty: string; now: string; enteredSince: boolean }[]>`
+      SELECT p."itemId"::text AS "itemId",
+        COALESCE(SUM(${signed}) FILTER (WHERE ${LIVE_MOVEMENT} AND (m."occurredAt" <= p.at OR m."createdAt" <= p.at)), 0)::text AS qty,
+        COALESCE(SUM(${signed}) FILTER (WHERE ${LIVE_MOVEMENT}), 0)::text AS now,
+        COALESCE(bool_or(m."createdAt" > p.at), false) AS "enteredSince"
+      FROM unnest(${itemIds}::uuid[], ${moments}::timestamp(3)[]) AS p("itemId", at)
+      LEFT JOIN "movements" m
+        ON m."companyId" = ${companyId}::uuid AND m."projectId" = ${projectId}::uuid AND m."itemId" = p."itemId"
+      GROUP BY p."itemId"`;
+    return new Map(rows.map((r) => [r.itemId, { qty: dec(r.qty), now: dec(r.now), enteredSince: r.enteredSince }]));
   }
 
   /**

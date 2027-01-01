@@ -4,6 +4,7 @@ import {
   deleteLedgerFixture,
   insertLedgerFixture,
   insertM3aFixture,
+  insertStockCountFixture,
   insertTransferFixture,
   type LedgerFixture,
   type M3aFixture,
@@ -975,6 +976,39 @@ describe('Postgres Row Level Security', () => {
       const [left] = await admin.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS n FROM ledger_checkpoints WHERE "companyId" = ${fb.companyId}::uuid`;
       expect(left?.n).toBe(1);
+    });
+  });
+
+  describe('M38 stock counts (D-243)', () => {
+    let fa: LedgerFixture;
+    let fb: LedgerFixture;
+    const asApp = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+    beforeAll(async () => {
+      fa = await insertLedgerFixture(admin);
+      fb = await insertLedgerFixture(admin);
+      await insertStockCountFixture(admin, fa);
+      await insertStockCountFixture(admin, fb);
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, fa);
+      await deleteLedgerFixture(admin, fb);
+    });
+
+    it('each company sees and changes only its own counts and lines', async () => {
+      const seen = await asApp(fa.companyId, (tx) => tx.$queryRaw<{ company: string }[]>`
+        SELECT "companyId"::text AS company FROM stock_counts UNION ALL SELECT "companyId"::text FROM stock_count_lines`);
+      expect(seen.map((r) => r.company)).toEqual([fa.companyId, fa.companyId]);
+      expect(await asApp(fa.companyId, (tx) => tx.$executeRaw`UPDATE stock_count_lines SET version = version + 1`)).toBe(1);
+      await expect(
+        asApp(fa.companyId, (tx) => tx.$executeRaw`INSERT INTO stock_counts (id, "companyId", "projectId", "startedById", "updatedAt")
+          VALUES (gen_random_uuid(), ${fb.companyId}::uuid, ${fb.projectId}::uuid, ${fb.userId}::uuid, now())`),
+      ).rejects.toThrow(/row-level security/i);
+      await expect(asApp(fa.companyId, (tx) => tx.$executeRaw`DELETE FROM stock_count_lines`)).rejects.toThrow(/permission denied/i);
+      await expect(asApp(fa.companyId, (tx) => tx.$executeRaw`UPDATE stock_count_lines SET "itemId" = "itemId"`)).rejects.toThrow(/permission denied/i);
     });
   });
 

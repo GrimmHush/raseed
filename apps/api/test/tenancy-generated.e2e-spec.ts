@@ -64,6 +64,14 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'GET /reports/:id:id': 'reportKind',
   'GET /reports/:id.pdf:id': 'reportKind',
   'GET /reports/:id.xlsx:id': 'reportKind',
+  'GET /stock-counts/:id:id': 'stockCount',
+  'GET /stock-counts/:id/review:id': 'stockCount',
+  'GET /stock-counts/:id/sheet.pdf:id': 'stockCount',
+  'GET /stock-counts/:id/sheet.xlsx:id': 'stockCount',
+  'POST /stock-counts/:id/items:id': 'stockCount',
+  'PATCH /stock-counts/:id/lines:id': 'stockCount',
+  'POST /stock-counts/:id/post:id': 'stockCount',
+  'POST /stock-counts/:id/cancel:id': 'stockCount',
   'GET /transfers/:id:id': 'transfer',
   'POST /transfers/:id/receive:id': 'transfer',
   'POST /transfers/:id/cancel:id': 'transfer',
@@ -105,7 +113,7 @@ const COMPANY_WIDE_FIXTURES: Record<string, string> = {
  * Rows inside P2: a P1 storekeeper's (or accountant's) lists must never hold one. P2's own id is not here: GET
  * /transfers/destinations names it by design. The asset is here since O4 (D-107): its only assignment is P2's.
  */
-const P2_SCOPED_FIXTURES = ['movement', 'transfer', 'transferLine', 'editRequest', 'asset', 'assetAssignment', 'planLine', 'listEntry', 'importJob'];
+const P2_SCOPED_FIXTURES = ['movement', 'transfer', 'transferLine', 'editRequest', 'asset', 'assetAssignment', 'planLine', 'listEntry', 'importJob', 'stockCount', 'stockCountLine'];
 
 /** Minimal valid bodies, so a write reaches the ownership check instead of stopping at validation. */
 const bodies = (ids: Record<string, string>): Record<string, object> => {
@@ -119,6 +127,9 @@ const bodies = (ids: Record<string, string>): Record<string, object> => {
     },
     'POST /transfers/:id/receive': { occurredAt: anHourAgo, lines: [{ lineId: ids.transferLine, receivedQty: '1' }] },
     'POST /transfers/:id/cancel': { reason: 'tenancy probe' },
+    'POST /stock-counts/:id/items': { itemId: ids.item },
+    'PATCH /stock-counts/:id/lines': { lines: [{ lineId: ids.stockCountLine, version: 1, countedQty: '1' }] },
+    'POST /stock-counts/:id/post': { reviewKey: '0'.repeat(64) },
     'POST /imports/:id/undo': { reason: 'tenancy probe' },
     'POST /edit-requests/:id/approve': {},
     'POST /edit-requests/:id/reject': {},
@@ -286,6 +297,12 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
     cases: [{ body: (ids) => ({ occurredAt: anHourAgoIso(), lines: [{ lineId: ids.transferLine, receivedQty: '1' }] }), ids: { 'lines[].lineId': 'transferLine' } }],
     refusedWith: { 'lines[].lineId': LINES_MISMATCH },
   },
+  // M38 (D-243): P1 has no open count; the fixture's is P2's.
+  'POST /stock-counts': { cases: [{ body: (ids) => ({ projectId: ids.projectP1 }), ids: { projectId: 'projectP1' } }] },
+  'POST /stock-counts/:id/items': { cases: [{ body: (ids) => ({ itemId: ids.item }), ids: { itemId: 'item' } }] },
+  'PATCH /stock-counts/:id/lines': {
+    cases: [{ body: (ids) => ({ lines: [{ lineId: ids.stockCountLine, version: 1, countedQty: '1' }] }), ids: { 'lines[].lineId': 'stockCountLine' } }],
+  },
   'POST /imports': {
     multipart: true,
     ownAnswer: { code: 'IMPORT_NO_ROWS', why: 'the template has no rows; the project is checked before the rows are (ImportsService.upload)' },
@@ -368,6 +385,8 @@ export const NO_BODY_IDS = new Set([
   'POST /edit-requests/:id/reject',
   'POST /edit-requests/:id/cancel',
   'POST /transfers/:id/cancel',
+  'POST /stock-counts/:id/post', // a review key
+  'POST /stock-counts/:id/cancel', // no body
   'POST /imports/:id/commit',
   'POST /imports/:id/undo',
 ]);

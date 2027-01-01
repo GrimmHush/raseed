@@ -29,7 +29,7 @@ export interface TenantFixture {
  * A company with projects P1 and P2 (and P3, only as the far end of P2's transfer, so the transfer is not
  * P1's business), where P1 holds a receipt and an issue (for the body-id probes' own bodies) and P2 holds one of
  * every resource a path parameter can name: a movement, a transfer, an
- * edit request, an asset assignment, a plan line, a list entry, an import job and a storekeeper user; plus the
+ * edit request, a stock count, an asset assignment, a plan line, a list entry, an import job and a storekeeper user; plus the
  * company-wide ones (category, item, asset, custom field, invoice). Built through the API where that is short,
  * else through `ctx.owner`. The company is on ENTERPRISE so three projects fit the plan.
  */
@@ -163,6 +163,11 @@ export async function buildTenantFixture(app: INestApplication, ctx: TestApp, sl
       },
     })
   ).id;
+  // M38 (D-243): an open count of P2, its one line counted by the stores manager.
+  const countBody = await created(sm.post('/stock-counts', { projectId: projectP2 }));
+  const stockCount = countBody.id as string;
+  const stockCountLine = countBody.lines[0].id as string;
+  await ctx.owner.stockCountLine.update({ where: { id: stockCountLine }, data: { countedQty: '90', countedAt: new Date(), countedById: storesManager.id, version: 1 } });
   const invoice = (
     await ctx.owner.invoice.create({
       data: { companyId, number: 9001, kind: 'EXTRA_SEAT', status: 'OPEN', amountKes: 1000, effect: {}, description: `Fixture invoice ${slug}` },
@@ -201,6 +206,8 @@ export async function buildTenantFixture(app: INestApplication, ctx: TestApp, sl
       listEntry,
       customField,
       importJob,
+      stockCount,
+      stockCountLine,
       invoice,
     },
     tokens: { management, storesManager: storesManager.token, storekeeperP1: storekeeperP1.token, accountantP1: accountantP1.token },

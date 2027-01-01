@@ -84,7 +84,7 @@ One user's erasure is de-identification, never deletion (M16 O4, D-147; `apps/ap
 the script keeps its name): the name becomes `Former user #<n>`, email, phone, the last sign-in details and the active
 device are cleared, the user is deactivated, and their two-step sign-in row and link tokens are deleted. Since M17
 (owner ruling O4) the free text the person **wrote** is cleared in the same transaction, by each column's author
-column: movement reasons and return notes, transfer notes and cancel reasons, edit-request reasons, proposed reasons
+column: movement reasons and return notes, transfer notes and cancel reasons, stock-count notes, edit-request reasons, proposed reasons
 and notes and decision notes, asset-assignment notes and return notes, and text-kind custom-field values on their
 movements (NULL, or `[removed: de-identified]` where a rule needs text). Counted, never changed: their import jobs
 (`import_jobs.rows`, the company's spreadsheet; the customer may ask for them to be cleared) and others' text equal to
@@ -123,6 +123,7 @@ Role: C = Raseed is controller, P = processor for the tenant. Sources for the co
 | `sync_commands` | `userId`, `deviceId` | Offline idempotency | P | Company life (O1); insert-only | D-044 |
 | `movements` | `createdById`; free text `supplier`, `supervisor`, `docNo`, `reason`, `returnNote`; `customFields` | The stock ledger | P | Company life (O1); append-only (a correction is a VOID row, never an edit). On a user's de-identification, the `reason`, `returnNote` and text custom-field values they wrote are cleared (O4; a row an approved request wrote is the requester's; rows an import wrote are kept and counted); `supervisor` equal to their name is counted, not changed | D-020 |
 | `transfers` | dispatched-, received- and cancelled-by ids; `note`, `cancelReason` | Transfers between projects | P | Company life (O1). De-identification clears the `note` (dispatcher) or `cancelReason` (canceller) the user wrote (O4) | `schema.prisma` |
+| `stock_counts`, `stock_count_lines` | started-, posted- and cancelled-by ids, counted-by id and time per line; `note` | Counting a project's stock (M38, D-243) | P | Company life (O1). De-identification clears the `note` of a count the user started (O4) | `schema.prisma` |
 | `edit_requests` | requested- and decided-by ids; `reason`, `decisionNote`, `proposed` JSON | Approvals | P | Company life (O1). De-identification replaces the `reason` and proposed text the requester wrote and clears the decider's `decisionNote` (O4) | `schema.prisma` |
 | `asset_assignments` | `personName` (a person who may have no account), issued- and returned-by ids, notes | Equipment custody | P | Company life (O1). De-identification clears the notes the issuer or returner wrote (O4); `personName` equal to their name is counted, not changed | `schema.prisma` |
 | `assets` | `serialNumbers`, notes | Equipment | P (seldom personal) | Company life (O1) | `schema.prisma` |

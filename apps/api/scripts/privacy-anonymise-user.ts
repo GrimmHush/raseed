@@ -200,6 +200,7 @@ const AUTHORED_TEXT: readonly AuthoredText[] = [
   },
   toNull('transfers', 'note', byColumn('dispatchedById'), true),
   toNull('transfers', 'cancelReason', byColumn('cancelledById'), true),
+  toNull('stock_counts', 'note', byColumn('startedById'), true),
   toPlaceholder('edit_requests', 'reason', byColumn('requestedById'), true),
   {
     label: 'edit_requests.proposed',

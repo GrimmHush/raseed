@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
+import { insertLedgerFixture, insertM3aFixture, insertStockCountFixture, insertTransferFixture } from './helpers/ledger-fixture';
 
 // The composite foreign keys are ON DELETE NO ACTION (not RESTRICT) so that deleting
 // a company can cascade through tables that also reference each other. This proves
@@ -46,6 +46,11 @@ describe('deleting a company cascades through the catalog and ledger', () => {
         "movementCreatedAt", "rowsFolded", qty, "avgCost", "pricePendingCount")
       VALUES (${f.movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, now(), now(), 1, 100, '800', 0)`;
 
+    // M38 (D-243): a count whose line names the item, the user and a movement.
+    const s = await insertStockCountFixture(admin, f);
+    await admin.$executeRaw`UPDATE stock_count_lines SET "countedQty" = 90, "countedAt" = now(), "countedById" = ${f.userId}::uuid,
+        "adjustmentMovementId" = ${f.movementId}::uuid WHERE id = ${s.lineId}::uuid`;
+
     const [before] = await admin.$queryRaw<{ users: number }[]>`
       SELECT count(*)::int AS users FROM users WHERE "companyId" = ${f.companyId}::uuid AND "homeProjectId" IS NOT NULL`;
     expect(before?.users).toBe(1);
@@ -70,7 +75,9 @@ describe('deleting a company cascades through the catalog and ledger', () => {
         (SELECT count(*) FROM projects WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM company_activity_weeks WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM company_milestones WHERE "companyId" = ${f.companyId}::uuid) +
-        (SELECT count(*) FROM ledger_checkpoints WHERE "companyId" = ${f.companyId}::uuid)
+        (SELECT count(*) FROM ledger_checkpoints WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM stock_count_lines WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM stock_counts WHERE "companyId" = ${f.companyId}::uuid)
       )::int AS n`;
     expect(left?.n).toBe(0);
   });

@@ -232,7 +232,7 @@ export class ImportUndoService {
    * with the ledger lock (`FOR NO KEY UPDATE`) and with the `FOR KEY SHARE` every row naming an item takes, so
    * nothing can start using an item between the check and the delete, and the refusal is ITEM_IN_USE, never a
    * foreign-key 500. In use = any movement (voided ones included: movements are never deleted and keep the item),
-   * a balance row, a plan line, a project item setting or a transfer line. The tagged categories are locked next,
+   * a balance row, a plan line, a project item setting, a transfer line or a stock count line. The tagged categories are locked next,
    * the same way, so no item can be put into one between the check and its delete.
    *
    * With `deactivate`, every tagged item is deactivated instead, in use or edited or not (deactivating discards no
@@ -272,6 +272,7 @@ export class ImportUndoService {
       await db.planLine.findMany({ where, select, distinct }),
       await db.projectItemSetting.findMany({ where, select, distinct }),
       await db.transferLine.findMany({ where, select, distinct }),
+      await db.stockCountLine.findMany({ where, select, distinct }),
     ]) {
       for (const row of found) used.add(row.itemId);
     }

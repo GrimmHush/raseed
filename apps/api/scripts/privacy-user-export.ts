@@ -42,7 +42,7 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *     status; never the provider message id) of the user;
  *   - `sync_commands` of the user (device id, type, time);
  *   - the ids and dates of what they created or decided: movements, transfers, edit requests, imports, asset
- *     assignments, payments recorded;
+ *     assignments, payments recorded, stock counts started, posted or cancelled, and the stock count lines they counted;
  *   - a platform admin with that email or id: the `platform_admins` row without hash, secret or session version, and
  *     the platform audit rows they made (PlatformDirectoryService.findAdmin, listAdmins, listPlatformAudit).
  *
@@ -236,6 +236,24 @@ async function tenantUserData(db: TenantDb, userId: string) {
       orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }],
     })
   ).map((a) => ({ id: a.id, as: roles(a, userId, { issued: 'issuedById', returned: 'returnedById' }), issuedAt: a.issuedAt, returnedAt: a.returnedAt }));
+  const stockCounts = (
+    await db.stockCount.findMany({
+      where: { OR: [{ startedById: userId }, { postedById: userId }, { cancelledById: userId }] },
+      select: { id: true, createdAt: true, postedAt: true, cancelledAt: true, startedById: true, postedById: true, cancelledById: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    })
+  ).map((c) => ({
+    id: c.id,
+    as: roles(c, userId, { started: 'startedById', posted: 'postedById', cancelled: 'cancelledById' }),
+    createdAt: c.createdAt,
+    postedAt: c.postedAt,
+    cancelledAt: c.cancelledAt,
+  }));
+  const stockCountLines = await db.stockCountLine.findMany({
+    where: { countedById: userId },
+    select: { id: true, countedAt: true },
+    orderBy: [{ countedAt: 'asc' }, { id: 'asc' }],
+  });
   const paymentsRecorded = await db.payment.findMany({ where: { recordedById: userId }, select: { id: true, paidAt: true }, orderBy: [{ paidAt: 'asc' }, { id: 'asc' }] });
 
   return {
@@ -249,7 +267,7 @@ async function tenantUserData(db: TenantDb, userId: string) {
     termsAcceptances,
     termsBannerStates,
     termsEmailSends,
-    records: { movements, transfers, editRequests, imports, assetAssignments, paymentsRecorded },
+    records: { movements, transfers, editRequests, imports, assetAssignments, paymentsRecorded, stockCounts, stockCountLines },
   };
 }
 
