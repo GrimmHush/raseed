@@ -26,7 +26,8 @@ function shortCodes(error: unknown): string | null {
 export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
   view: StockCountView;
   onLines: (lines: StockCountLine[]) => void;
-  onBack: () => void;
+  /** Back to the sheet, once it is read again. */
+  onBack: () => Promise<void>;
   onPosted: (next: StockCountView) => void;
   /** The count was closed, or its project archived, meanwhile. */
   onClosed: (error: unknown) => void;
@@ -43,6 +44,7 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
   const [posting, setPosting] = useState(false);
   /** The line being counted again at the same number. */
   const [recounting, setRecounting] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   const refused = useCallback((error: unknown): boolean => {
     const code = error instanceof ApiError ? error.code : null;
@@ -106,6 +108,11 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
     setRecounting(null);
   }
 
+  async function back() {
+    setLeaving(true);
+    await onBack();
+  }
+
   const left = review !== null && review.uncounted > 0 ? t('left', { count: review.uncounted, n: formatInt(review.uncounted, locale) }) : null;
   return (
     <Card>
@@ -136,8 +143,8 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
         )}
         <ReadOnlyReason />
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={onBack}>{t('review.back')}</Button>
-          <Button writes disabled={!review || loadFailed || recounting !== null} onClick={() => setAsking(true)}>{t('review.post')}</Button>
+          <Button variant="secondary" loading={leaving} onClick={() => void back()}>{t('review.back')}</Button>
+          <Button writes disabled={!review || loadFailed || leaving || recounting !== null} onClick={() => setAsking(true)}>{t('review.post')}</Button>
         </div>
       </div>
       {asking && review && (

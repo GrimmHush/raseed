@@ -315,6 +315,21 @@ describe('stock counts', () => {
       expect(await onHand(cement)).toBe('90');
     });
 
+    it('a save that waits for another one is not dated later for it', async () => {
+      const { id } = await start();
+      const { id: lineId, version } = lineOf(await read(id), cement);
+      let saved!: Promise<request.Response>;
+      await ctx.owner.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "stock_counts" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        saved = patch(`/stock-counts/${id}/lines`, { lines: [{ lineId, version, countedQty: '100' }] }).then((r) => r);
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      });
+      const released = Date.now();
+      const res = await saved;
+      expect(res.status).toBe(200);
+      expect(new Date(res.body.lines[0].countedAt).getTime()).toBeLessThan(released - 500);
+    });
+
     it('no count is dated before the count was started', async () => {
       const view = await start();
       const saved = (await count(view.id, cement, '100', skToken, 5 * HOUR)).body.lines[0];

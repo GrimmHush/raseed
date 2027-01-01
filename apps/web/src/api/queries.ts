@@ -716,7 +716,9 @@ export function createApi(fetcher: Fetcher) {
     startStockCount: (input: SchemaInput<typeof startStockCountSchema>) => fetcher<StockCountView>('/stock-counts', json('POST', input)),
     getStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}`),
     addStockCountItem: (id: string, input: AddStockCountItemInput) => fetcher<StockCountLine>(`/stock-counts/${id}/items`, json('POST', input)),
-    saveStockCountLines: (id: string, input: SaveStockCountLinesInput) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, json('PATCH', input)),
+    /** Given up after a while: the sheet's saves go one after another, and one that hangs would hold the rest back unseen. */
+    saveStockCountLines: (id: string, input: SaveStockCountLinesInput) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, { ...json('PATCH', input), signal })),
     stockCountReview: (id: string) => fetcher<StockCountReview>(`/stock-counts/${id}/review`),
     postStockCount: (id: string, input: PostStockCountInput) => fetcher<StockCountView>(`/stock-counts/${id}/post`, json('POST', input)),
     cancelStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}/cancel`, json('POST', {})),

@@ -27,19 +27,26 @@ const RESEND_MS = 15_000;
 /** A press on a button must not take the focus from the box first: leaving it saves, and what that moves swallows the press. */
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-/** No answer, or the server could not: the same save may go through later. Anything else is for the person. */
-const mayPass = (failure: unknown) => failure !== null && !(failure instanceof ApiError && failure.status >= 400 && failure.status < 500);
+/** No answer, too many at once, or the server could not: the same save may go through later. Anything else is for the person. */
+const mayPass = (failure: unknown) =>
+  failure !== null && !(failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 408 && failure.status !== 429);
 
 /** An instant as a `datetime-local` value in the company's zone, and back. */
 const toLocal = (at: number | string, zone: string) => `${dayInZone(new Date(at), zone)}T${timeInZone(new Date(at), zone)}`;
 function fromLocal(value: string, zone: string): number {
-  const utc = Date.parse(`${value}:00Z`);
-  return Number.isNaN(utc) ? NaN : utc - (Date.parse(`${toLocal(utc, zone)}:00Z`) - utc);
+  const wall = Date.parse(`${value}:00Z`);
+  if (Number.isNaN(wall)) return NaN;
+  const offset = (at: number) => Date.parse(`${toLocal(at, zone)}:00Z`) - at;
+  // Twice: near a clock change the first guess reads the offset on its wrong side.
+  return wall - offset(wall - offset(wall));
 }
 
 /** The items to count, one line each. Nobody sees the book quantity here; a reader who may not count sees the counts only. */
-export function CountSheet({ view, onLines, onClosed, onReview }: {
+export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }: {
   view: StockCountView;
+  /** Typing in a paper sheet: null while counting on the screen, else when the paper was counted. */
+  paper: string | null;
+  onPaper: (at: string | null) => void;
   onLines: (lines: StockCountLine[]) => void;
   onClosed: (error: unknown) => void;
   /** Offered to the stores manager, once everything typed is saved. */
@@ -51,7 +58,7 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
   const zone = useCompanyTimeZone();
-  const { drafts, marks, failure, setDraft, discard, save, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { drafts, marks, failure, setDraft, discard, save, setTyping, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
   const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -67,8 +74,6 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
   const [held, setHeld] = useState(false);
   /** The button whose saving is awaited. */
   const [busy, setBusy] = useState<'retry' | 'review' | null>(null);
-  // Typing in a paper sheet: null while counting on the screen, else when the paper was counted.
-  const [paper, setPaper] = useState<string | null>(null);
   const paperAt = paper === null ? null : fromLocal(paper, zone);
   const paperOk = paperAt === null || (paperAt >= fromLocal(toLocal(view.createdAt, zone), zone) && paperAt <= Date.now());
 
@@ -81,11 +86,11 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
     keys.get(line.id)!.includes(wanted) && (!onlyUncounted || line.countedQty === null || line.id in drafts || kept.has(line.id)));
   const unsaved = Object.keys(drafts).length;
 
-  // What failed is sent again by itself, never the box being typed in.
+  // What failed is sent again by itself.
   const waiting = mayPass(failure) && unsaved > Object.keys(marks).length;
   useEffect(() => {
     if (!waiting) return undefined;
-    const resend = () => void save({ except: document.activeElement?.id.replace(/^count-/, '') });
+    const resend = () => void save();
     window.addEventListener('online', resend);
     const timer = setInterval(resend, RESEND_MS);
     return () => { window.removeEventListener('online', resend); clearInterval(timer); };
@@ -117,13 +122,13 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
 
   async function retry() {
     setBusy('retry');
-    await save();
+    await save({ all: true });
     setBusy(null);
   }
 
   async function review() {
     setBusy('review');
-    await save();
+    await save({ all: true });
     setBusy(null);
     if (!hasDrafts()) {
       onReview?.();
@@ -162,14 +167,14 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
               type="checkbox"
               className="size-5 accent-brand-700"
               checked={paper !== null}
-              onChange={(event) => setPaper(event.target.checked ? '' : null)}
+              onChange={(event) => onPaper(event.target.checked ? '' : null)}
             />
             {t('sheet.paper')}
           </label>
         )}
         {paper !== null && (
           <Field id="count-paper-at" label={t('sheet.paperAt')} hint={t('sheet.paperHint')} error={paper !== '' && !paperOk ? t('sheet.paperInvalid') : undefined}>
-            <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(Date.now(), zone)} onChange={(event) => setPaper(event.target.value)} />
+            <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(Date.now(), zone)} onChange={(event) => onPaper(event.target.value)} />
           </Field>
         )}
 
@@ -189,7 +194,8 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
               unsaved={failure !== null && line.id in drafts}
               disabled={!paperOk}
               onType={(text) => { setDraft(line.id, text, paperAt ?? Date.now()); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
-              onLeave={() => { if (line.id in drafts) void save(); }}
+              onEnter={() => setTyping(line.id)}
+              onLeave={() => { setTyping(null); if (line.id in drafts) void save(); }}
               onKeyDown={next}
               onMine={() => void save({ over: line.id })}
               onTheirs={() => discard(line.id)}
@@ -226,7 +232,7 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
   );
 }
 
-function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsaved, onType, onLeave, onKeyDown, onMine, onTheirs }: {
+function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsaved, onType, onEnter, onLeave, onKeyDown, onMine, onTheirs }: {
   line: StockCountLine;
   locale: LocaleValue;
   zone: string;
@@ -238,6 +244,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   /** It was typed while counts could not be saved. */
   unsaved: boolean;
   onType: (text: string) => void;
+  onEnter: () => void;
   onLeave: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onMine: () => void;
@@ -272,6 +279,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               // onInput too: the same digit typed over the selected one is a recount, and React has no change to report.
               onInput={(event) => onType(westernDigits(event.currentTarget.value))}
               onChange={(event) => onType(westernDigits(event.target.value))}
+              onFocus={onEnter}
               onBlur={onLeave}
               onKeyDown={onKeyDown}
             />

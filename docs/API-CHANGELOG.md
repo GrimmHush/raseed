@@ -53,7 +53,7 @@ Routes are written without the `/api` prefix the web origin adds.
 - New codes, all 409: `STOCK_COUNT_ALREADY_OPEN`, `STOCK_COUNT_CLOSED`, `STOCK_COUNT_CHANGED`.
 - A saved line may carry `countedAgoMs`, how long ago it was counted; left out, it was counted just now.
 - New code `SERVER_BUSY` (503), on every route: the request waited too long for others to finish and wrote nothing. Send it again. It was 500
-  `INTERNAL`.
+  `INTERNAL`. `POST /sync/commands` answers it when the first command waited too long for a lock; that command was left without a result before.
 - `STALE_WRITE` on the lines route: `details.current` is a list of lines. `INSUFFICIENT_STOCK` on the post route: `details` is
   `{ projectId, items: [{ itemId, itemCode }] }`.
 

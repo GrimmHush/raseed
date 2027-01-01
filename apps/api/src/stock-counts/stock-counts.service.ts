@@ -249,6 +249,8 @@ export class StockCountsService {
    * they are now); every writer of a line holds the count's row lock, so the versions compared here cannot move.
    */
   async saveLines(id: string, input: SaveStockCountLinesInput): Promise<StockCountLinesSaved> {
+    // Before the lock: a save that waits its turn does not date its counts later.
+    const now = Date.now();
     const count = await this.lockOpen(id);
     await this.projects.assertWritable(count.projectId);
     const lineIds = input.lines.map((l) => l.lineId);
@@ -260,7 +262,6 @@ export class StockCountsService {
 
     const { companyId } = currentTenant();
     const qtys = input.lines.map((l) => l.countedQty ?? '');
-    const now = Date.now();
     const moments = input.lines.map((l) => new Date(Math.max(now - (l.countedAgoMs ?? 0), count.createdAt.getTime())).toISOString());
     await this.prisma.db.$executeRaw`
       UPDATE "stock_count_lines" AS l

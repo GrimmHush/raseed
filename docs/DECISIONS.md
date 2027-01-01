@@ -14,7 +14,7 @@ Find the change by its symbol, file or commit subject instead.
 ## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
 
 **Date:** 2027-01-01
-**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024.
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024. Amends D-101, which set no `lock_timeout`.
 
 **Context.** Putting the books right after a count meant working out each difference by hand and entering an adjustment for it. Stock also keeps moving
 during a count, so one cut-off for the whole sheet would be wrong for most lines.
@@ -25,12 +25,14 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
 - **The moment is when the item was counted.** That is the server's time at the save, less the time the screen says has passed since it was typed: a
   count typed without signal, or from paper, is compared with the books of its own moment. A span is sent, not a time of day, so a wrong clock does
   not matter, and no count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
-  if wrong: a wrong time given for the paper puts later or earlier entries on the wrong side of the count.
+  if wrong: a wrong time given for the paper, or a device clock that is off while it is typed in, puts later or earlier entries on the wrong side of
+  the count.
 - **The book is the live movements dated by then or already entered by then.** It is worked out at the review and again at the posting, and never
   stored. A line is marked when anything was entered for its item after it was counted.
 - **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
   a box with Enter is not a recount: it would date an old count anew. Each line shows when it was counted.
 - **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
+  A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer is given up after a minute.
 - **The value reviewed is the value posted.** Both come from the valuation engine, at the cost where the adjustment goes in, not at today's cost.
 - **Posting carries a key of what was reviewed.** Anything that changes a difference or its value, a late price included, answers
   `STOCK_COUNT_CHANGED` and writes nothing.
@@ -46,7 +48,7 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   what is typed is not lost.
 
 **Consequences.** Cost if wrong: a wrong moment or live rule would write wrong adjustments across a project. They are ordinary movements, so each can be
-voided and the ledger replays. Other people's counts appear on the sheet only on a reload, or when two saves clash.
+voided and the ledger replays. Other people's counts appear on the sheet only on a reload, on coming back from the review, or when two saves clash.
 
 ## D-242 — Purchases by supplier joins the spellings of one name, and the supplier field suggests names (M38)
 

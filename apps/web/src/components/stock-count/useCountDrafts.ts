@@ -37,6 +37,8 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   const marksNow = useRef(marks);
   const known = useRef(new Map<string, StockCountLine>());
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /** The line whose box has the focus: what is in it may be half a number. */
+  const typing = useRef<string | null>(null);
 
   const remember = (next: readonly StockCountLine[]) => {
     for (const line of next) if (line.version >= (known.current.get(line.id)?.version ?? 0)) known.current.set(line.id, line);
@@ -99,15 +101,16 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   }, [api, countId, onClosed, onLines, writeDrafts, writeMarks]);
 
   /**
-   * Saves everything typed and not saved yet, so that a count that failed goes with the next one. `over` names a line to
-   * save over what someone else left there; `except` one that is still being typed.
+   * Saves everything typed and not saved yet, so that a count that failed goes with the next one. The box that has the
+   * focus when the save's turn comes is left out, unless `all`. `over` names a line to save over what someone else left
+   * there.
    */
-  const save = useCallback(({ over, except }: { over?: string; except?: string } = {}): Promise<void> => {
+  const save = useCallback(({ over, all = false }: { over?: string; all?: boolean } = {}): Promise<void> => {
     const job = async () => {
       const batch: Entry[] = [];
       for (const [lineId, typed] of Object.entries(typedNow.current)) {
         const line = known.current.get(lineId);
-        if (lineId === except || line === undefined || (marksNow.current[lineId] === 'stale' && lineId !== over)) continue;
+        if ((!all && lineId === typing.current && lineId !== over) || line === undefined || (marksNow.current[lineId] === 'stale' && lineId !== over)) continue;
         const value = typed.text.trim();
         if (value !== '' && !countedQtySchema.safeParse(value).success) {
           writeMarks({ ...marksNow.current, [lineId]: 'invalid' });
@@ -120,7 +123,6 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
       }
       let failed: unknown = null;
       for (let i = 0; i < batch.length && failed === null; i += STOCK_COUNT_SAVE_MAX) failed = await send(batch.slice(i, i + STOCK_COUNT_SAVE_MAX));
-      if (batch.length === 0) return;
       // A box still being typed in was left out: what failed before may be in it.
       const left = Object.keys(typedNow.current).some((id) => marksNow.current[id] === undefined);
       setFailure((before: unknown) => failed ?? (left ? before : null));
@@ -136,6 +138,8 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     setDraft,
     discard,
     save,
+    /** The line whose box has the focus, or null once it is left. */
+    setTyping: useCallback((id: string | null) => { typing.current = id; }, []),
     /** The lines whose count waits for the person, read after an awaited `save`. */
     marked: useCallback(() => Object.keys(marksNow.current), []),
     /** Whether anything typed is still unsaved, read after an awaited `save`. */

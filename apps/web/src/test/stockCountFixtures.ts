@@ -56,9 +56,9 @@ export const countReview = (over: Partial<StockCountReview> = {}): StockCountRev
   ...over,
 });
 
-export const countSession = (role: string) =>
+export const countSession = (role: string, timezone = 'Africa/Nairobi') =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: 'p1' },
-    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone },
   });
