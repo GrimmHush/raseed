@@ -293,6 +293,20 @@ describe('StockCountDetail', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'Stock count' })).toBeInTheDocument();
     });
 
+    it('a count it cannot save is brought back into view when the search hides it, and the review says why it waits', async () => {
+      const mock = open({ [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '1,5');
+      await userEvent.tab();
+      await userEvent.type(screen.getByRole('searchbox'), 'SND');
+      expect(screen.queryByRole('textbox', { name: /CEM-01/ })).not.toBeInTheDocument();
+      await userEvent.click(button('Review'));
+      expect(await screen.findByText(/Some counts are not saved/)).toBeInTheDocument();
+      expect(await box(/CEM-01/)).toHaveFocus();
+      expect(await box(/CEM-01/)).toHaveValue('1,5');
+      expect(callsTo(mock, LINES)).toHaveLength(0);
+    });
+
     it('a count someone else posted meanwhile shows its result and why', async () => {
       let reads = 0;
       open({ [AT]: () => (++reads === 1 ? counted : reply(200, POSTED)), [LINES]: reply(409, { code: 'STOCK_COUNT_CLOSED', details: { status: 'POSTED' } }) });

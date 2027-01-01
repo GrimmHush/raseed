@@ -121,6 +121,8 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     setDraft,
     discard,
     save,
+    /** The lines whose count waits for the person, read after an awaited `save`. */
+    marked: useCallback(() => Object.keys(marksNow.current), []),
     /** Whether anything typed is still unsaved, read after an awaited `save`. */
     hasDrafts: useCallback(() => Object.keys(typedNow.current).length > 0, []),
   };

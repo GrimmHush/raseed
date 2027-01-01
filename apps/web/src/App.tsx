@@ -191,7 +191,8 @@ export const appRoutes: RouteObject[] = [
   { path: '/transfers/:id', element: <RequireAuth offlineOk><TransferDetail /></RequireAuth> },
   // Every role reads stock counts in its scope; the API decides who counts and who posts (D-243).
   { path: '/stock-counts', element: <RequireAuth><StockCounts /></RequireAuth> },
-  { path: '/stock-counts/:id', element: <RequireAuth><StockCountDetail /></RequireAuth> },
+  // Open offline only so that a lost signal leaves the sheet, and what is typed on it, where they are. It saves online alone.
+  { path: '/stock-counts/:id', element: <RequireAuth offlineOk><StockCountDetail /></RequireAuth> },
   // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
   // every other screen shows "needs connection" in offline mode (RequireAuth).
   { path: '/sync', element: <RequireAuth offlineOk><SyncIssues /></RequireAuth> },
@@ -215,7 +216,7 @@ export function AppRoutes() {
  * The screens marked `offlineOk` above. App.test.tsx checks this list against the route table, so a new
  * offline screen cannot be left out.
  */
-export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, MovementSeveral, Transfers, TransferDetail, SyncIssues];
+export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, MovementSeveral, StockCountDetail, Transfers, TransferDetail, SyncIssues];
 
 let offlinePreloaded = false;
 

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatInt, formatQtyUnit, searchFold, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
 import { useApi, type ItemSummary } from '../../api/queries';
@@ -34,7 +34,7 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
   const api = useApi();
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
-  const { drafts, marks, failure, saving, setDraft, discard, save, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { drafts, marks, failure, saving, setDraft, discard, save, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
   const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -44,6 +44,9 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  // The review was held back by a marked line: said beside the button, and the line is brought into view and focused.
+  const [held, setHeld] = useState<{ lineId: string } | null>(null);
+  useEffect(() => { if (held) document.getElementById(`count-${held.lineId}`)?.focus(); }, [held]);
 
   const keys = useMemo(
     () => new Map(view.lines.map(({ id, item }) => [id, searchFold([item.code, item.nameEn, item.nameAr].join('\n'))])),
@@ -78,7 +81,17 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
 
   async function review() {
     await save();
-    if (!hasDrafts()) onReview?.();
+    if (!hasDrafts()) {
+      onReview?.();
+      return;
+    }
+    // The search, the filter or the end of the page may hide the line that holds the review back.
+    const at = view.lines.findIndex((line) => marked().includes(line.id));
+    if (at === -1) return;
+    setSearch('');
+    setOnlyUncounted(false);
+    setLimit(Math.ceil((at + 1) / PAGE) * PAGE);
+    setHeld({ lineId: view.lines[at]!.id });
   }
 
   return (
@@ -139,6 +152,7 @@ export function CountSheet({ view, onLines, onClosed, onReview }: {
             </Button>
           </Alert>
         )}
+        {held && Object.keys(marks).length > 0 && <Alert>{t('sheet.held')}</Alert>}
         {onReview && (
           <Button loading={saving} disabled={view.counted === 0 && unsaved === 0} onClick={() => void review()}>{t('review.open')}</Button>
         )}
