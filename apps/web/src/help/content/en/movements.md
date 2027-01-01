@@ -14,6 +14,14 @@ Choose the **Movement type** at the top of the screen.
 
 Moving stock to another project is not a movement type here: use [Transfers](/help/transfers).
 
+# Several items at once
+
+One delivery, or one trip to the site, is often several items. On a receipt or an issue choose **Several items**, or open [Record several items](/movements/several). Enter the project, the date, and the supplier and delivery note or the place once, then add up to 50 items, each with its quantity. An item can be on the list once.
+
+They are recorded together or not at all. If one item is refused, for example because there is not enough of it, nothing is recorded and the message names that item: change it or take it off, then record again. Each item then has its own row on its own card, and is corrected there.
+
+An issue beyond the plan that needs approval is recorded on its own, not in a list.
+
 # Dates
 
 The date is today unless you change it. It cannot be in the future. A date before today is recorded as back-dated, and the screen says so. Your company sets a back-dating limit in days on the [Company settings](/settings/company) screen, starting at 7. A date older than the limit is refused, and a stores manager records it for you; a stores manager is not held to the limit.

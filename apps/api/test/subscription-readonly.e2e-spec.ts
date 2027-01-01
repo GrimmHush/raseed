@@ -177,7 +177,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
       expect(counts.export).toBe(6);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
-      expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'GET /reports/:id.pdf']));
+      expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'POST /movements/receipts', 'POST /movements/issues', 'GET /reports/:id.pdf']));
     });
 
     it('classifies every file route (.pdf, .xlsx, .csv) as export, except the invoice PDF, which is read (P-b)', () => {

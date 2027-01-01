@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import {
   useApi,
@@ -13,7 +13,6 @@ import {
   type OpeningBalanceBody,
   type OverPlanLine,
   type Project,
-  type ProjectLists,
   type ReceiptBody,
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
@@ -24,6 +23,7 @@ import { customFieldIssues, serverFields, useErrorText } from '../auth/formError
 import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
+import { useAvailable, useEntrySettings, useProjectLists } from '../components/entryReads';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { recentItems } from '../components/recentItems';
@@ -60,7 +60,7 @@ import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/f
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
-import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from '../offline/cache';
+import { isNetworkFailure, itemFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
@@ -147,40 +147,9 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const [retryError, setRetryError] = useState(false);
   // A movement of a type this form cannot record (a void, a transfer leg) is as unusable as none at all.
   const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
-  const [hiddenIssueFields, setHiddenIssueFields] = useState<HideableIssueField[]>([]);
-  const [readCurrency, setReadCurrency] = useState<CurrencyValue | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { projects, backdateLimitDays, hiddenIssueFields, readCurrency, loadError, reload } = useEntrySettings();
   const [prefillItem, setPrefillItem] = useState<ItemSummary | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let live = true;
-    // The limit only bounds the date input. Failing to read it must not stop a movement being entered:
-    // the server enforces the limit either way.
-    // The same read carries the currency label beside prices; unread (an older server or cache has none), the session's applies.
-    read(async () => (await api.me()).company, (r) => r.data.company)
-      .then((company) => { if (live) { setBackdateLimitDays(company.backdateLimitDays); setReadCurrency(company.currency ?? null); } })
-      .catch(() => undefined);
-    // Which issue fields the company hides (D-036); every role may read it. Unread, nothing is hidden: presentation only.
-    read(async () => (await api.getCompany()).hiddenIssueFields ?? [], (r) => r.data.company.hiddenIssueFields as HideableIssueField[])
-      .then((hidden) => { if (live) setHiddenIssueFields(hidden); })
-      .catch(() => undefined);
-    void (async () => {
-      try {
-        const list = await read(async () => (await api.listProjects()).projects, (r) => r.data.projects.map(projectFromCache));
-        if (!live) return;
-        // An archived project refuses writes, so it is not offered; the server refuses it regardless.
-        setProjects(list.filter((p) => p.status === ProjectStatus.ACTIVE));
-        setLoadError(null);
-      } catch (failure) {
-        if (live) setLoadError(forError(failure));
-      }
-    })();
-    return () => { live = false; };
-  }, [api, forError, attempt, read]);
 
   // The prefill names its item by id only; the picker needs the item itself.
   const prefillItemId = mode === 'create' ? undefined : movement?.itemId;
@@ -261,7 +230,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="secondary" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
+            <Button variant="secondary" className="min-h-11" onClick={reload}>{t('common:actions.retry')}</Button>
           </div>
         )}
         {confirming && retry && (
@@ -282,9 +251,6 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     </AppShell>
   );
 }
-
-/** The cached balance and which item and project it was read for, so a stale answer is never shown for another pair. */
-interface Cached { key: string; qty: string }
 
 /** What the confirmation after an online save names. */
 interface Confirmation {
@@ -347,7 +313,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const { session } = useAuth();
   const api = useApi();
   const offlineCtx = useOffline();
-  const { read, offline } = useCacheRead();
   const userId = session?.user.id;
   const navigate = useNavigate();
   const { forCode, forError } = useErrorText();
@@ -389,8 +354,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
   // The server refused these tags as not in the project's list (a list that changed since it was read).
   const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
-  // The lists read for one project: a different project's lists are never shown for this one.
-  const [listed, setListed] = useState<{ projectId: string; lists: ProjectLists } | null>(null);
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   // The entry just recorded online, shown in place of the form until "Record another". A snapshot taken at the save:
@@ -425,8 +388,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const commandId = useRef<string | null>(null);
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [cached, setCached] = useState<Cached | null>(null);
-  const latest = useRef(0);
   // D-026: the server held this issue for approval. Keeps the exact body it refused so the request carries it unchanged.
   const [overPlan, setOverPlan] = useState<{ lines: OverPlanLine[]; body: IssueBody } | null>(null);
   const [approvalReason, setApprovalReason] = useState('');
@@ -473,19 +434,9 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const leavesStock =
     type === MovementType.ISSUE || type === MovementType.RETURN_TO_SUPPLIER || (type === MovementType.ADJUSTMENT && direction === 'OUT');
 
-  // Only an issue carries tags, so only an issue reads the lists. A failed read leaves the tags free text: the
-  // server's check (TAG_NOT_IN_PROJECT_LIST) is the one that constrains them, and it still runs.
+  // Only an issue carries tags, so only an issue reads the lists.
   const wantsLists = type === MovementType.ISSUE && editing && projectId !== '';
-  useEffect(() => {
-    if (!wantsLists) return;
-    let live = true;
-    read(() => api.getProjectLists(projectId), (r) => r.data.projectLists[projectId]).then(
-      (lists) => { if (live) setListed({ projectId, lists }); },
-      () => { if (live) setListed({ projectId, lists: { BLOCK: [], FLOOR: [], ELEMENT: [] } }); },
-    );
-    return () => { live = false; };
-  }, [api, wantsLists, projectId, read]);
-  const projectLists = listed?.projectId === projectId ? listed.lists : null;
+  const projectLists = useProjectLists(projectId, wantsLists);
 
   // A new issue starts from this user's last block, floor and element in the project, once its lists are read (a tag
   // the list no longer holds is dropped). Only into a blank field: what the user typed or a prefill carries is kept. A
@@ -506,31 +457,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   // Only receipts and issues carry custom fields (the other entry types have no such column).
   const hasCustomFields = type === MovementType.RECEIPT || type === MovementType.ISSUE;
 
-  const itemId = item?.id;
-  const loadBalance = useCallback(async () => {
-    const run = ++latest.current;
-    if (!itemId || !projectId) {
-      setCached(null);
-      return;
-    }
-    // Offline, the figure is the cached balance less what this user has queued out, plus what they queued in (D-046).
-    const fromCache = async () => {
-      if (!userId) return null;
-      const check = await earlyBalanceCheck({ userId, projectId, itemId, qty: '0' });
-      return check.available;
-    };
-    try {
-      const qty = offline ? await fromCache() : (await api.stockBalance(itemId, projectId)).qty;
-      if (run === latest.current) setCached(qty === null ? null : { key: `${itemId}:${projectId}`, qty });
-    } catch (failure) {
-      // No cache means no early warning. The server still decides, so this is not worth interrupting entry for.
-      const qty = isNetworkFailure(failure) ? await fromCache().catch(() => null) : null;
-      if (run === latest.current) setCached(qty === null ? null : { key: `${itemId}:${projectId}`, qty });
-    }
-  }, [api, itemId, projectId, offline, userId]);
-  useEffect(() => { void loadBalance(); }, [loadBalance]);
-
-  const available = item && cached?.key === `${item.id}:${projectId}` ? cached.qty : null;
+  const { available, reload: loadBalance } = useAvailable(item?.id, projectId);
   // In a correction the original still counts towards the balance, so the cache would warn wrongly there.
   const overIssue = mode === 'create' && leavesStock && ((available !== null && exceedsAvailable(qty, available)) || blocked !== null);
   const shownAvailable = blocked ?? available;
@@ -1048,6 +975,12 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
               {!prefill && (
                 <Link to="/transfers/new" className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
                   {t('movements:entry.transfer')}
+                </Link>
+              )}
+              {/* D-240: one delivery, or one trip to the site, is often several items. Opens on the same type and project. */}
+              {!prefill && hasCustomFields && (
+                <Link to="/movements/several" state={{ type, projectId }} className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
+                  {t('movements:entry.several.open')}
                 </Link>
               )}
             </div>

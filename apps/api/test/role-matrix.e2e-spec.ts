@@ -269,6 +269,8 @@ describe('role matrix (checklist 09, M14-h)', () => {
       const QUANTITY_ROUTES = [
         'POST /movements/receipt',
         'POST /movements/issue',
+        'POST /movements/receipts',
+        'POST /movements/issues',
         'POST /movements/return-from-site',
         'POST /movements/return-to-supplier',
         'POST /movements/adjustment',

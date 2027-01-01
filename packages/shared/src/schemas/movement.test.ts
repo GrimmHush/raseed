@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createIssueLinesSchema,
   createIssueSchema,
+  createReceiptLinesSchema,
   createReceiptSchema,
+  MOVEMENT_LINES_MAX,
   itemCardQuerySchema,
   returnDetailsSchema,
 } from './movement';
@@ -49,6 +52,42 @@ describe('createReceiptSchema', () => {
     for (const qty of ['1e3', '-5', '+5', 'Infinity', '0x10', '']) {
       expect(createReceiptSchema.safeParse({ ...base, qty }).success, qty).toBe(false);
     }
+  });
+});
+
+describe('several items on one receipt or issue (D-240)', () => {
+  const item = (n: number) => `3f2b8c1e-5d4a-4e6f-9a7b-${String(n).padStart(12, '0')}`;
+  const header = { projectId: uuid, occurredAt: today };
+  const lines = (count: number) => Array.from({ length: count }, (_, i) => ({ itemId: item(i), qty: '1' }));
+  const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) => r.error?.issues.map((i) => `${i.path.join('.')}:${i.code}`);
+
+  it('takes 1 to 50 lines', () => {
+    for (const schema of [createReceiptLinesSchema, createIssueLinesSchema]) {
+      expect(schema.safeParse({ ...header, lines: lines(1) }).success).toBe(true);
+      expect(schema.safeParse({ ...header, lines: lines(MOVEMENT_LINES_MAX) }).success).toBe(true);
+      expect(issuesOf(schema.safeParse({ ...header, lines: lines(MOVEMENT_LINES_MAX + 1) }))).toEqual(['lines:too_big']);
+      expect(issuesOf(schema.safeParse({ ...header, lines: [] }))).toEqual(['lines:too_small']);
+    }
+  });
+  it('refuses an item twice, in either case of its id, and names the second line', () => {
+    const [a, b] = lines(2);
+    const twice = { ...header, lines: [a, b, { itemId: a!.itemId.toUpperCase(), qty: '2' }] };
+    expect(issuesOf(createReceiptLinesSchema.safeParse(twice))).toEqual(['lines.2.itemId:custom']);
+    expect(issuesOf(createIssueLinesSchema.safeParse(twice))).toEqual(['lines.2.itemId:custom']);
+  });
+  it('holds each line to the single entry rules, and points at the line', () => {
+    const bad = { ...header, lines: [lines(1)[0], { itemId: 'x', qty: '0', unitPrice: '1.23456' }] };
+    expect(issuesOf(createReceiptLinesSchema.safeParse(bad))?.map((i) => i.split(':')[0])).toEqual(['lines.1.itemId', 'lines.1.qty', 'lines.1.unitPrice']);
+    // A type the rest of the check cannot read is refused, not a crash in the once-only rule.
+    expect(createIssueLinesSchema.safeParse({ ...header, lines: [{ itemId: 7, qty: '1' }] }).success).toBe(false);
+  });
+  it('keeps the price and the expiry date on the line, and the paper and the place on the whole', () => {
+    const receipt = createReceiptLinesSchema.parse({ ...header, supplier: ' Bamburi ', docNo: 'DN-1', unitPrice: '9', lines: [{ itemId: uuid, qty: '1', unitPrice: '0', expiryDate: '2027-02-01' }] });
+    expect(receipt).toMatchObject({ supplier: 'Bamburi', docNo: 'DN-1', lines: [{ itemId: uuid, qty: '1', unitPrice: '0', expiryDate: '2027-02-01' }] });
+    expect(receipt).not.toHaveProperty('unitPrice');
+    const issue = createIssueLinesSchema.parse({ ...header, block: 'A', lines: [{ itemId: uuid, qty: '1', unitPrice: '5' }] });
+    expect(issue).toMatchObject({ block: 'A', lines: [{ itemId: uuid, qty: '1' }] });
+    expect(issue.lines[0]).not.toHaveProperty('unitPrice');
   });
 });
 

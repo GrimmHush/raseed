@@ -120,6 +120,38 @@ export const createIssueSchema = z.object({
 });
 export type CreateIssueInput = z.infer<typeof createIssueSchema>;
 
+/** D-240: the most items one receipt or issue of several items carries. */
+export const MOVEMENT_LINES_MAX = 50;
+
+/** One line per item. The refusal names the second line that has it, so a form can point at that line. */
+function eachItemOnce(v: { lines: { itemId: string }[] }, ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  v.lines.forEach((line, i) => {
+    // A uuid in upper case is the same item: two lines of it would be judged against one balance.
+    const id = line.itemId.toLowerCase();
+    if (seen.has(id)) ctx.addIssue({ code: 'custom', path: ['lines', i, 'itemId'], message: 'Each item may appear only once' });
+    seen.add(id);
+  });
+}
+
+/**
+ * D-240: several items on one receipt or one issue. What belongs to the line is picked from the single entry's own
+ * schema and the rest is shared by all lines, so a field has one rule however it is entered.
+ */
+const receiptLine = { itemId: true, qty: true, unitPrice: true, expiryDate: true } as const;
+export const createReceiptLinesSchema = createReceiptSchema
+  .omit(receiptLine)
+  .extend({ lines: z.array(createReceiptSchema.pick(receiptLine)).min(1).max(MOVEMENT_LINES_MAX) })
+  .superRefine(eachItemOnce);
+export type CreateReceiptLinesInput = z.infer<typeof createReceiptLinesSchema>;
+
+const issueLine = { itemId: true, qty: true } as const;
+export const createIssueLinesSchema = createIssueSchema
+  .omit(issueLine)
+  .extend({ lines: z.array(createIssueSchema.pick(issueLine)).min(1).max(MOVEMENT_LINES_MAX) })
+  .superRefine(eachItemOnce);
+export type CreateIssueLinesInput = z.infer<typeof createIssueLinesSchema>;
+
 export const setReceiptPriceSchema = z.object({ unitPrice: decimalString(UNIT_COST_DP) });
 export type SetReceiptPriceInput = z.infer<typeof setReceiptPriceSchema>;
 

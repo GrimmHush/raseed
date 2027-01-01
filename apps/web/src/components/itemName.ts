@@ -9,3 +9,11 @@ export function displayName(thing: { nameEn: string | null; nameAr: string | nul
   const [first, second] = locale === 'ar' ? [thing.nameAr, thing.nameEn] : [thing.nameEn, thing.nameAr];
   return first || second || '';
 }
+
+/**
+ * An item's code and name inside a sentence that is plain text (an error summary's entry, a copied line): each between
+ * the isolate characters that do there what `<bdi>` does in markup.
+ */
+export function isolatedItemName(item: { code: string; nameEn: string | null; nameAr: string | null }, locale: LocaleValue): string {
+  return `\u2068${item.code}\u2069 \u2068${displayName(item, locale)}\u2069`;
+}

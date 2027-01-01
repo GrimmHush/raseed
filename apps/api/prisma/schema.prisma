@@ -540,6 +540,9 @@ model Movement {
   /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
   /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
   importJobId        String?           @db.Uuid
+  /// The receipt or issue of several items this line belongs to (D-240): the same value on each of its lines and on a
+  /// correction's replacement of one, NULL for a single entry. Insert-only: in no UPDATE grant. It names no table.
+  documentId         String?           @db.Uuid
 
   company                Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project                Project            @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
@@ -579,6 +582,8 @@ model Movement {
   @@index([companyId, editRequestId])
   // The rows one import wrote (C24): its undo finds them by this.
   @@index([companyId, importJobId])
+  // The lines of one receipt or issue of several items (D-240).
+  @@index([companyId, documentId])
   // Every item's movements (M24 Task 1): the (companyId, itemId) foreign key.
   @@index([companyId, itemId])
   // Also on movements, in SQL only (Prisma cannot model a partial index), migration 20261213100000_m13_indexes:

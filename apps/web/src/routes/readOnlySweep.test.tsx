@@ -23,6 +23,7 @@ import { Imports } from './Imports';
 import { ItemCard } from './ItemCard';
 import { ItemForm } from './ItemForm';
 import { MovementEntry } from './MovementEntry';
+import { MovementSeveral } from './MovementSeveral';
 import { Plan } from './Plan';
 import { ProjectLists } from './ProjectLists';
 import { Projects } from './Projects';
@@ -97,6 +98,15 @@ describe('read-only sweep (D-054)', () => {
       [`/projects/${P1}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
     });
     await expectLocked(() => screen.getByRole('button', { name: 'Record movement' }));
+  });
+
+  it('MovementSeveral: Record all', async () => {
+    mount(<MovementSeveral />, 'STOREKEEPER', {
+      '/projects': reply(200, { projects: [proj(P1, 'Westlands')] }),
+      '/company': reply(200, { hiddenIssueFields: [] }),
+      '/custom-fields?entity=MOVEMENT': reply(200, []),
+    });
+    await expectLocked(() => screen.getByRole('button', { name: 'Record all' }));
   });
 
   it('Catalog: Add item and Edit are disabled links, with the reason', async () => {
