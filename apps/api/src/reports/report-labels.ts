@@ -94,7 +94,7 @@ const en = {
     condition: 'Return condition',
     counted: 'Counted',
     supplier: 'Supplier',
-    receipts: 'Receipts',
+    receipts: 'Receipt lines',
     unpricedReceipts: 'Without a price',
   },
   words: {
@@ -113,7 +113,7 @@ const en = {
     /** Purchases by supplier (D-242). `{names}` is the list of what was joined. */
     noSupplier: 'No supplier',
     purchasesNote: 'Goods returned to suppliers are not taken off.',
-    unpricedReceiptsNote: 'Receipts without a price count in the receipts and the quantity. Their value is not included.',
+    unpricedReceiptsNote: 'Receipt lines without a price count in the lines and the quantity. Their value is not included.',
     joinedNote: 'Spellings counted as one supplier: {names}',
     allProjects: 'All projects',
     /** O7 (D-130): the PDF header's line naming who printed it and when; `{name}` and `{date}` are filled in, escaped. */
@@ -414,7 +414,7 @@ const ar: ReportLabels = {
     condition: 'حالة الإرجاع',
     counted: 'الكمية المعدودة',
     supplier: 'المورد',
-    receipts: 'عدد الاستلامات',
+    receipts: 'عدد بنود الاستلام',
     unpricedReceipts: 'بدون سعر',
   },
   words: {
@@ -430,7 +430,7 @@ const ar: ReportLabels = {
     unpricedNote: 'القيمة الفارغة تعني أن سعر هذا المخزون لم يُدخل بعد.',
     noSupplier: 'بدون مورد',
     purchasesNote: 'لا تُخصم البضاعة المرتجعة إلى الموردين.',
-    unpricedReceiptsNote: 'تُحسب الاستلامات التي بلا سعر في العدد والكمية، ولا تدخل قيمتها.',
+    unpricedReceiptsNote: 'تُحسب بنود الاستلام التي بلا سعر في عدد البنود والكمية، ولا تدخل قيمتها.',
     joinedNote: 'كتابات حُسبت لمورد واحد: {names}',
     allProjects: 'كل المشاريع',
     generatedBy: 'أنشئ بواسطة {name}، {date}',

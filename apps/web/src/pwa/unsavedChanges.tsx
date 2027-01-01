@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext, useBlocker, type Path } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { isUnloadWarningSuppressed, useDirtyForm } from './dirtyForm';
+import { isUnloadWarningSuppressed, useAsksBeforeLeaving, useDirtyForm } from './dirtyForm';
 
 export { suppressUnloadWarning } from './dirtyForm';
 
@@ -16,7 +16,8 @@ export { suppressUnloadWarning } from './dirtyForm';
  *   ... allowLeave(); void navigate('/next');   // the form's own navigation after a save is never blocked
  *   return <>...{guard}</>;                       // rendered once, outside the <form>
  *
- * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first.
+ * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out asks the same
+ * question (SignOutButton); a session that ends by itself does not.
  */
 export function useUnsavedChanges(dirty: boolean): { allowLeave(): void; guard: ReactNode } {
   useDirtyForm(dirty);
@@ -26,6 +27,7 @@ export function useUnsavedChanges(dirty: boolean): { allowLeave(): void; guard: 
   // React commits the `allowed` state, and the router asks its blocker synchronously inside navigate().
   const allowedRef = useRef(false);
   const active = dirty && !allowed && session !== null;
+  useAsksBeforeLeaving(active);
 
   useEffect(() => {
     if (!active) return undefined;

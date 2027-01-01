@@ -52,6 +52,23 @@ export function useDirtyForm(dirty: boolean): void {
   }, [dirty]);
 }
 
+/** The forms that ask before they are left (`useUnsavedChanges`), while they have something to lose: Log out asks for them. */
+let askingForms = 0;
+
+export function asksBeforeLeaving(): boolean {
+  return askingForms > 0;
+}
+
+export function useAsksBeforeLeaving(active: boolean): void {
+  useEffect(() => {
+    if (!active) return undefined;
+    askingForms += 1;
+    return () => {
+      askingForms -= 1;
+    };
+  }, [active]);
+}
+
 /**
  * For an uncontrolled form: returns an `onInput` handler that marks the form dirty from the first keystroke until
  * it unmounts (M21 Task 8). `held` marks it dirty too, for state a reload would lose that is not typed input.

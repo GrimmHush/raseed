@@ -1,6 +1,6 @@
 /* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
 /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { dec, type LocaleValue, type StockCountLine } from '@raseed/shared';
@@ -21,11 +21,19 @@ export interface DifferenceRow {
   difference: string;
   value: string | null;
   enteredSince?: boolean;
+  /** When it was counted, ready to read; only the review has it. */
+  countedAt?: string;
   voided?: boolean;
 }
 
 /** Counted items beside the books: those that differ, and the others on request. */
-export function DifferencesTable({ rows, projectId, label }: { rows: readonly DifferenceRow[]; projectId: string; label: string }) {
+export function DifferencesTable({ rows, projectId, label, recount }: {
+  rows: readonly DifferenceRow[];
+  projectId: string;
+  label: string;
+  /** What a marked line offers beside its warning. */
+  recount?: (row: DifferenceRow) => ReactNode;
+}) {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const [all, setAll] = useState(false);
@@ -61,7 +69,13 @@ export function DifferencesTable({ rows, projectId, label }: { rows: readonly Di
                       <span><bdi>{displayName(row.item, locale)}</bdi></span>
                     </Link>
                     {row.voided && <span className="ms-2"><Badge tone="neutral">{t('table.voided')}</Badge></span>}
-                    {row.enteredSince && <p className="text-sm text-warning-700">{t('table.since')}</p>}
+                    {row.countedAt && <p className="text-xs text-ink-muted">{t('table.at', { when: row.countedAt })}</p>}
+                    {row.enteredSince && (
+                      <div className="space-y-1">
+                        <p className="text-sm text-warning-700">{t('table.since')}</p>
+                        {recount?.(row)}
+                      </div>
+                    )}
                   </td>
                   {withBook && <td role="cell" className={figure} {...cellLabel(t('table.book'))}><Quantity value={row.bookQty ?? null} unit={row.item.unit} /></td>}
                   <td role="cell" className={figure} {...cellLabel(t('table.counted'))}><Quantity value={row.countedQty} unit={row.item.unit} /></td>

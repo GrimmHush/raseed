@@ -44,7 +44,7 @@ Find the change by its symbol, file or commit subject instead.
 ## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
 
 **Date:** 2027-01-01
-**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024.
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024. Amends D-101, which set no `lock_timeout`; its reason is kept.
 
 **Context.** Putting the books right after a count meant working out each difference by hand and entering an adjustment for it. Stock also keeps moving
 during a count, so one cut-off for the whole sheet would be wrong for most lines.
@@ -52,18 +52,33 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
 **Decision.**
 - **A count belongs to one project, one open at a time** (a partial unique index). The sheet lists every item with a balance there, and any added by hand.
   It does not show the book quantity, so nobody copies it.
-- **The moment is the server's time at the save.** The book is the live movements dated by then or already entered by then. It is worked out at the
-  review and again at the posting, and never stored. A line is marked when anything was entered for its item after it was counted.
-- **Posting carries a key of what was reviewed.** Anything that changes a difference answers `STOCK_COUNT_CHANGED` and writes nothing.
-- **One ADJUSTMENT per difference, dated at the count, all or none.** If an item would fall below zero, nothing is posted and every such item is named,
+- **The moment is when the item was counted.** That is the server's time at the save, less the time the screen says has passed since it was typed: a
+  count typed without signal, or from paper, is compared with the books of its own moment. A span is sent, not a time of day, so a wrong clock does
+  not matter, and no count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
+  if wrong: a wrong time given for the paper, or a device clock that is off while it is typed in, puts later or earlier entries on the wrong side of
+  the count.
+- **The book is the live movements dated by then or already entered by then.** It is worked out at the review and again at the posting, and never
+  stored. A line is marked when anything was entered for its item after it was counted.
+- **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
+  a box with Enter is not a recount: it would date an old count anew. Each line shows when it was counted.
+- **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
+  A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer is given up after a minute.
+- **The value reviewed is the value posted.** Both come from the valuation engine, at the cost where the adjustment goes in, not at today's cost.
+- **Posting carries a key of what was reviewed.** Anything that changes a difference or its value, a late price included, answers
+  `STOCK_COUNT_CHANGED` and writes nothing.
+- **One ADJUSTMENT per difference, dated at the count, all or none.** When the book already held stock under a later date (a phone clock minutes fast),
+  it goes in right after that stock, or there would be none to take. If an item would fall below zero, nothing is posted and every such item is named,
   to be counted again. An item with no cost comes in at zero value.
 - **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
+- **A large posting makes other entries for its items wait, and they are told so.** It writes all adjustments in one statement to hold the items for
+  less time. An ordinary request that still waits over 13 of its 15 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock and any route; offline
+  entries stay queued and go again. Imports and postings wait as long as they may run.
 - **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
 - **In an archived project an open count can only be cancelled.** Counting needs a connection, but an open sheet stays on screen without one, so that
   what is typed is not lost.
 
 **Consequences.** Cost if wrong: a wrong moment or live rule would write wrong adjustments across a project. They are ordinary movements, so each can be
-voided and the ledger replays. Other people's counts appear on the sheet only on a reload, or when two saves clash.
+voided and the ledger replays. Other people's counts appear on the sheet only on a reload, on coming back from the review, or when two saves clash.
 
 ## D-242 — Purchases by supplier joins the spellings of one name, and the supplier field suggests names (M38)
 
@@ -81,6 +96,7 @@ several ways.
   Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
 - **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
   elsewhere does.
+- **The count is of receipt lines and is named so.** A delivery of three items is three lines. The API field stays `receipts`.
 - **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
 - **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
   says so.
@@ -126,6 +142,13 @@ again.
   wrong: one item at two prices needs two entries.
 - **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
 - **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+- **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
+  command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
+  wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
+- **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
+  entry is saved the form cannot be changed.
+- **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
+  still does not ask (D-191).
 
 **Consequences.** Every line is an ordinary movement with its own audit row, and is corrected on its item card. An older API refuses the new routes and
 sync types, so the API is released before the web.
@@ -148,7 +171,9 @@ shortfall stayed on the report.
   first receipt.
 - **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
   the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
-- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+  Without a signal the form stays, with its button off. What was typed outlives a lost signal and a re-read of the transfer; only a part received here
+  starts the form afresh.
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored, and the page says so.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 
 **Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.
@@ -184,6 +209,9 @@ but no screen showed them. Items had a search and no filters.
 - **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
   with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
   wants them as separate Excel columns has to split the text.
+  In the PDF each value, each part of a place and each custom field keeps its own direction, so a floor number stays after an Arabic block and a value
+  beside its label; the workbook's cells have no invisible marks. A field's value is read only where the entry itself holds it (`ownField`), so a field
+  named "Constructor" is blank until filled in.
 - **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
 - **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
   checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.

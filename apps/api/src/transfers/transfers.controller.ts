@@ -5,6 +5,7 @@ import {
   dispatchTransferSchema,
   receiveRestSchema,
   receiveTransferSchema,
+  recordId,
   Role,
   SyncCommandType,
   transferDestinationsQuerySchema,
@@ -16,13 +17,12 @@ import {
   type TransferDestinationsQuery,
   type TransferListQuery,
 } from '@raseed/shared';
-import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { TransfersService } from './transfers.service';
 
-const idParam = new ZodValidationPipe(z.string().uuid());
+const idParam = new ZodValidationPipe(recordId);
 
 /**
  * HANDOVER section 7.5. The guard admits the roles section 4 names for each step; which transfer a

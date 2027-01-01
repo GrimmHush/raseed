@@ -324,4 +324,15 @@ describe('GET /movements', () => {
   ])('refuses %s with VALIDATION_FAILED', async (_name, query) => {
     expect((await get(`/movements${query}`).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
   });
+
+  it('refuses a cursor whose date the database cannot hold, in either instant, with 422 and never a 500', async () => {
+    const now = new Date().toISOString();
+    for (const far of ['+275760-09-13T00:00:00.000Z', '-271821-04-20T00:00:00.000Z', '+010000-01-01T00:00:00.000Z']) {
+      for (const instants of [[far, now], [now, far]]) {
+        const cursor = Buffer.from(JSON.stringify([...instants, itemId])).toString('base64url');
+        const res = await get(`/movements?cursor=${cursor}`).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
+    }
+  });
 });

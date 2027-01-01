@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -27,7 +28,7 @@ import { isUniqueViolation } from '../catalog/catalog-errors';
 import { ItemsService } from '../catalog/items.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { staleWrite } from '../common/errors/stale-write';
-import { MovementsService, entryFor } from '../movements/movements.service';
+import { MovementsService, type ImportedMovement } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { callerLocale } from '../reports/caller-locale';
@@ -39,7 +40,7 @@ import { assertWithinLimit } from '../reports/reports.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService } from '../valuation/valuation.service';
-import { adjustmentFor, differenceOf, reviewKeyOf, valueOf } from './stock-count-figures';
+import { adjustmentFor, differenceOf, reviewKeyOf } from './stock-count-figures';
 import { stockCountSheet } from './stock-count-sheet.view';
 
 /** The posting writes and revalues one ledger per difference: an import commit's budget (D-039), not the default 15 s. */
@@ -120,8 +121,8 @@ function summaryView(row: SummaryRow, tally: { counted: number; total: number })
  * M38 (D-243): counting a project's stock and making the books agree with it.
  *
  * A line keeps the moment it was counted, so stock may go on moving: its difference is the count less what the ledger
- * held at that moment (`ValuationService.positionsAt`), worked out afresh at the review and again at the posting. The
- * adjustments are dated at each line's count, so everything that moved later stays as it is.
+ * held at that moment (`ValuationService.positionsAt`), worked out afresh at the review and again at the posting, as is
+ * its value. The adjustments are dated at each line's count, so everything that moved later stays as it is.
  *
  * Every write runs inside the request transaction. Lock order, shared by all of them: the count's row, then the item
  * rows in ascending id (`lockItems`, the order `lockLedgers` uses). The row lock is what makes two posts, or a save and a
@@ -242,11 +243,14 @@ export class StockCountsService {
   }
 
   /**
-   * Saves counts, all or none. `countedAt` is this server's time, never the client's: it decides which movements the count
-   * is compared with. A line someone else saved since it was read refuses the batch (STALE_WRITE, naming those lines as
+   * Saves counts, all or none. `countedAt` decides which movements the count is compared with. It is this server's time
+   * less the span the client says has passed since (`countedAgoMs`), never a client's own time of day, and never before the
+   * count was started. A line someone else saved since it was read refuses the batch (STALE_WRITE, naming those lines as
    * they are now); every writer of a line holds the count's row lock, so the versions compared here cannot move.
    */
   async saveLines(id: string, input: SaveStockCountLinesInput): Promise<StockCountLinesSaved> {
+    // Before the lock: a save that waits its turn does not date its counts later.
+    const now = Date.now();
     const count = await this.lockOpen(id);
     await this.projects.assertWritable(count.projectId);
     const lineIds = input.lines.map((l) => l.lineId);
@@ -258,14 +262,14 @@ export class StockCountsService {
 
     const { companyId } = currentTenant();
     const qtys = input.lines.map((l) => l.countedQty ?? '');
-    const now = new Date().toISOString();
+    const moments = input.lines.map((l) => new Date(Math.max(now - (l.countedAgoMs ?? 0), count.createdAt.getTime())).toISOString());
     await this.prisma.db.$executeRaw`
       UPDATE "stock_count_lines" AS l
       SET "countedQty" = NULLIF(v.qty, '')::numeric,
-          "countedAt" = CASE WHEN v.qty = '' THEN NULL ELSE ${now}::timestamp(3) END,
+          "countedAt" = CASE WHEN v.qty = '' THEN NULL ELSE v.at END,
           "countedById" = CASE WHEN v.qty = '' THEN NULL ELSE ${requireUserId()}::uuid END,
           "version" = l."version" + 1
-      FROM unnest(${lineIds}::uuid[], ${qtys}::text[]) AS v(id, qty)
+      FROM unnest(${lineIds}::uuid[], ${qtys}::text[], ${moments}::timestamp(3)[]) AS v(id, qty, at)
       WHERE l."companyId" = ${companyId}::uuid AND l."countId" = ${id}::uuid AND l."id" = v.id`;
 
     await this.record('STOCK_COUNT_SAVED', id, {
@@ -284,25 +288,20 @@ export class StockCountsService {
     const count = await this.assertReachable(id);
     if (count.status !== StockCountStatus.OPEN) throw closed(count.status);
     const rows = await this.countedLines(id, count.project.id);
-    const costs = await this.prisma.db.itemBalance.findMany({
-      where: { projectId: count.project.id, itemId: { in: rows.map((r) => r.item.id) } },
-      select: { itemId: true, avgCost: true },
-    });
-    const costOf = new Map(costs.map((c) => [c.itemId, c.avgCost.toString()]));
     let value: Decimal = dec(0);
     let differences = 0;
     const lines = rows.map((r) => {
       const difference = differenceOf(r);
-      const worth = valueOf(difference, costOf.get(r.item.id) ?? 0);
-      value = value.plus(worth);
+      value = value.plus(r.value);
       if (!difference.isZero()) differences += 1;
       return {
         lineId: r.lineId,
         item: r.item,
         bookQty: r.book.toString(),
         countedQty: r.counted.toString(),
+        countedAt: r.countedAt.toISOString(),
         difference: difference.toString(),
-        value: worth.toString(),
+        value: r.value.toString(),
         enteredSince: r.enteredSince,
       };
     });
@@ -314,8 +313,8 @@ export class StockCountsService {
    *  1. the count's row lock, then OPEN and the project writable;
    *  2. every counted item locked at once, then the differences worked out again under the locks;
    *  3. STOCK_COUNT_CHANGED unless they are the ones that were reviewed;
-   *  4. one ADJUSTMENT per difference, dated at the line's count, through `insertMovement` like a hand-made one. An item
-   *     made inactive since is adjusted too: its stock is there, and was counted;
+   *  4. one ADJUSTMENT per difference, dated at the line's count, all in one statement (`insertImportedMovements`, whose
+   *     precondition steps 1 and 2 are). An item made inactive since is adjusted too: its stock is there, and was counted;
    *  5. every touched ledger revalued once. An adjustment out is held to a hand-made one's two rules: not more than is
    *     there now, and no new position below zero (D-016). Every item that fails is named, and nothing is written;
    *  6. each line's adjustment, the status and the audit rows.
@@ -334,6 +333,7 @@ export class StockCountsService {
     const reason = await this.reasonFor(count);
     const written: { lineId: string; itemId: string; itemCode: string; movementId: string; direction: string }[] = [];
     const short: { itemId: string; itemCode: string }[] = [];
+    const rows: ImportedMovement[] = [];
     for (const line of lines) {
       const adjustment = adjustmentFor(line);
       if (adjustment === null) continue;
@@ -343,15 +343,11 @@ export class StockCountsService {
         short.push({ itemId, itemCode });
         continue;
       }
-      const input = { projectId, itemId, qty: qty.toString(), occurredAt: line.countedAt, direction, reason };
-      const entry = entryFor({ type: MovementType.ADJUSTMENT, input });
-      // The balance was just checked under the lock, so the insert does not read it again.
-      const { id: movementId } = await this.movements.insertMovement(MovementType.ADJUSTMENT, entry.direction, input, entry.specific, {
-        skipActiveCheck: true,
-        skipBalanceGuard: true,
-      });
+      const movementId = randomUUID();
+      rows.push({ id: movementId, entry: { type: MovementType.ADJUSTMENT, input: { projectId, itemId, qty: qty.toString(), occurredAt: line.at, direction, reason } } });
       written.push({ lineId: line.lineId, itemId, itemCode, movementId, direction });
     }
+    await this.movements.insertImportedMovements(rows, null);
     for (const { itemId, itemCode, movementId, direction } of written) {
       if (direction === MovementDirection.IN) {
         // Inbound: it can add no negative position (D-016's cheap half, as `MovementsService.create`).
@@ -398,7 +394,11 @@ export class StockCountsService {
     return this.view(id);
   }
 
-  /** Every counted line, by item code, with its ledger at the moment it was counted and now. */
+  /**
+   * Every counted line, by item code, with its ledger at the moment it was counted and now. `at` is where its adjustment
+   * goes: at the count, or after what the book already held then under a later date (a fast phone clock), since an
+   * adjustment dated before that stock would find none to take, and no cost.
+   */
   private async countedLines(id: string, projectId: string) {
     const rows = await this.prisma.db.stockCountLine.findMany({
       where: { countId: id, countedQty: { not: null } },
@@ -406,9 +406,19 @@ export class StockCountsService {
       orderBy: [{ item: { code: 'asc' } }, { id: 'asc' }],
     });
     const positions = await this.valuation.positionsAt(projectId, rows.map((r) => ({ itemId: r.item.id, at: r.countedAt! })));
-    return rows.map((r) => {
-      const { qty: book, now, enteredSince } = positions.get(r.item.id)!;
-      return { lineId: r.id, item: r.item, counted: dec(r.countedQty!.toString()), countedAt: r.countedAt!, book, now, enteredSince };
+    const lines = rows.map((r) => {
+      const { qty: book, last, now, enteredSince } = positions.get(r.item.id)!;
+      const countedAt = r.countedAt!;
+      return { lineId: r.id, item: r.item, counted: dec(r.countedQty!.toString()), countedAt, at: last !== null && last > countedAt ? last : countedAt, book, now, enteredSince };
+    });
+    const adjustments = lines.flatMap((line) => {
+      const adjustment = adjustmentFor(line);
+      return adjustment === null ? [] : [{ itemId: line.item.id, occurredAt: line.at, ...adjustment }];
+    });
+    const values = await this.valuation.adjustmentValues(projectId, adjustments);
+    return lines.map((line) => {
+      const worth = values.get(line.item.id) ?? dec(0);
+      return { ...line, value: line.counted.lessThan(line.book) ? worth.negated() : worth };
     });
   }
 

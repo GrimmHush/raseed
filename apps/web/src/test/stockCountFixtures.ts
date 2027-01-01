@@ -50,15 +50,15 @@ export const countReview = (over: Partial<StockCountReview> = {}): StockCountRev
   differences: 1,
   value: '-2400',
   lines: [
-    { lineId: 'l1', item: CEMENT.item, bookQty: '100', countedQty: '97', difference: '-3', value: '-2400', enteredSince: false },
-    { lineId: 'l2', item: SAND.item, bookQty: '40', countedQty: '40', difference: '0', value: '0', enteredSince: false },
+    { lineId: 'l1', item: CEMENT.item, bookQty: '100', countedQty: '97', countedAt: AT, difference: '-3', value: '-2400', enteredSince: false },
+    { lineId: 'l2', item: SAND.item, bookQty: '40', countedQty: '40', countedAt: AT, difference: '0', value: '0', enteredSince: false },
   ],
   ...over,
 });
 
-export const countSession = (role: string) =>
+export const countSession = (role: string, timezone = 'Africa/Nairobi') =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: 'p1' },
-    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone },
   });

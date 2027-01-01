@@ -28,6 +28,9 @@ function sheetName(label: string, taken: Set<string>): string {
   return name;
 }
 
+/** A cell's text without the invisible isolates that keep a PDF line in order: they would spoil a search or a filter of the sheet. */
+const plain = (text: string): string => text.replace(/[\u2066-\u2069]/g, '');
+
 /**
  * A cell value from the server's string. The Decimal string becomes a JS number here, at the display
  * boundary and nowhere else (D-033); a `YYYY-MM-DD` company day becomes a real date built in UTC so
@@ -35,7 +38,7 @@ function sheetName(label: string, taken: Set<string>): string {
  */
 function cellValue(kind: ReportColumnKind, raw: string | null | undefined): ExcelJS.CellValue {
   if (raw === null || raw === undefined || raw === '') return null;
-  if (kind === 'text') return raw;
+  if (kind === 'text') return plain(raw);
   if (kind === 'date') {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
     return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : raw;

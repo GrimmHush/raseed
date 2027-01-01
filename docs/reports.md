@@ -147,9 +147,10 @@ all render the same `ReportResult` (D-030). They format it; they never compute, 
 - **Inputs:** live (not voided) RECEIPT movements in the period. Opening balances, transfers and returns are not in it.
 - **Filters:** optional `projectId`; `from` and `to` required.
 - **Roles:** `ACCOUNTANT`, `STORES_MANAGER`, `MANAGEMENT`.
-- **Formula:** One `ITEM` row per supplier and item: `receipts`, how many; `qty`, their quantity summed; `value`, the sum
-  of the receipts' `totalValue`; `unpricedReceipts`, how many have no price yet. A receipt without a price counts in the
-  receipts and the quantity and not in the value; with no priced receipt the value is blank, never 0.00. Spellings that
+- **Formula:** One `ITEM` row per supplier and item: `receipts` (the **Receipt lines** column), how many receipt
+  movements, one per item received, so a delivery of three items counts three; `qty`, their quantity summed; `value`, the
+  sum of their `totalValue`; `unpricedReceipts`, how many have no price yet. A receipt line without a price counts in the
+  lines and the quantity and not in the value; with no priced line the value is blank, never 0.00. Spellings that
   share a `supplierKey` (the search fold, without spaces and punctuation) are one supplier, shown in the spelling used
   most in the report, then the latest. Receipts that name nobody are under "No supplier". Each supplier closes with a
   `SUBTOTAL` row with no quantity: units are never added across items. Notes say that returns to suppliers are not

@@ -90,10 +90,12 @@ describe('stock counts', () => {
     stockCountReviewSchema.parse((await get(`/stock-counts/${id}/review`).expect(200)).body);
   const lineOf = (view: StockCountView, itemId: string) => view.lines.find((l) => l.item.id === itemId)!;
   /** Saves one item's count at the line's present version. */
-  const count = async (id: string, itemId: string, countedQty: string | null, t = skToken) => {
+  const count = async (id: string, itemId: string, countedQty: string | null, t = skToken, countedAgoMs?: number) => {
     const { id: lineId, version } = lineOf(await read(id), itemId);
-    return patch(`/stock-counts/${id}/lines`, { lines: [{ lineId, version, countedQty }] }, t);
+    return patch(`/stock-counts/${id}/lines`, { lines: [{ lineId, version, countedQty, countedAgoMs }] }, t);
   };
+  /** As if the count had been started that long ago: a count is never dated before it. */
+  const startedAgo = (id: string, ms: number) => ctx.owner.stockCount.update({ where: { id }, data: { createdAt: new Date(Date.now() - ms) } });
   const postCount = (id: string, reviewKey: string) => post(`/stock-counts/${id}/post`, { reviewKey });
   const postReviewed = async (id: string) => postCount(id, (await review(id)).key);
   const onHand = async (itemId: string) =>
@@ -299,6 +301,42 @@ describe('stock counts', () => {
       expect((await review(id)).lines[0]).toMatchObject({ bookQty: '150', difference: '0', enteredSince: false });
     });
 
+    it('a count sent late is compared with the books when it was made, and the line is marked', async () => {
+      const { id } = await start();
+      await startedAgo(id, HOUR);
+      // Counted half an hour ago, 100 there; 10 went out since, and only now is the count sent.
+      await issue(cement, '10', ago(10 * MINUTE));
+      await tick();
+      const saved = (await count(id, cement, '100', skToken, 30 * MINUTE)).body.lines[0];
+      expect(Math.abs(Date.now() - 30 * MINUTE - new Date(saved.countedAt).getTime())).toBeLessThan(MINUTE);
+      const r = await review(id);
+      expect(r.lines[0]).toMatchObject({ bookQty: '100', difference: '0', enteredSince: true, countedAt: saved.countedAt });
+      await postCount(id, r.key).expect(200);
+      expect(await onHand(cement)).toBe('90');
+    });
+
+    it('a save that waits for another one is not dated later for it', async () => {
+      const { id } = await start();
+      const { id: lineId, version } = lineOf(await read(id), cement);
+      let saved!: Promise<request.Response>;
+      await ctx.owner.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "stock_counts" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        saved = patch(`/stock-counts/${id}/lines`, { lines: [{ lineId, version, countedQty: '100' }] }).then((r) => r);
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      });
+      const released = Date.now();
+      const res = await saved;
+      expect(res.status).toBe(200);
+      expect(new Date(res.body.lines[0].countedAt).getTime()).toBeLessThan(released - 500);
+    });
+
+    it('no count is dated before the count was started', async () => {
+      const view = await start();
+      const saved = (await count(view.id, cement, '100', skToken, 5 * HOUR)).body.lines[0];
+      expect(saved.countedAt).toBe(view.createdAt);
+      for (const bad of [-1, 1.5]) expect((await count(view.id, cement, '100', skToken, bad)).status).toBe(422);
+    });
+
     it('an item counted twice is compared at the second count', async () => {
       const { id } = await start();
       await count(id, cement, '100');
@@ -338,6 +376,75 @@ describe('stock counts', () => {
       expect((await review(id)).lines[1]).toMatchObject({ bookQty: '40', difference: '0', enteredSince: true });
     });
   });
+
+  describe('the value that is reviewed is the value that is posted', () => {
+    const postedValue = async (itemId: string) => {
+      const m = (await adjustments()).find((a) => a.itemId === itemId)!;
+      return m.direction === 'OUT' ? m.totalValue!.negated().toString() : m.totalValue!.toString();
+    };
+
+    it('at the cost where the adjustment goes in, whatever the cost is now', async () => {
+      const gone = await itemNamed('GON-01');
+      await receipt(gone, '10', { unitPrice: '100' });
+      const { id } = await start();
+      await count(id, cement, '98');
+      await count(id, gone, '12');
+      await tick();
+      // Cement gets cheaper, and the other item runs out: both after they were counted.
+      await receipt(cement, '900', { unitPrice: '10', occurredAt: ago() });
+      await issue(gone, '10');
+      const r = await review(id);
+      expect(r.lines.map((l) => [l.item.code, l.difference, l.value])).toEqual([['CEM-01', '-2', '-1600'], ['GON-01', '2', '200']]);
+      expect(r.value).toBe('-1400');
+      await postCount(id, r.key).expect(200);
+      expect([await postedValue(cement), await postedValue(gone)]).toEqual(['-1600', '200']);
+    });
+
+    it('a price entered after the review is a change to read again', async () => {
+      const late = await itemNamed('LAT-01');
+      const { id: receiptId } = (await receipt(late, '10', { unitPrice: undefined })).body as { id: string };
+      const { id } = await start();
+      await count(id, late, '5');
+      const before = await review(id);
+      expect(before.value).toBe('0');
+      await patch(`/movements/${receiptId}/price`, { unitPrice: '50' }, smToken).expect(200);
+      expect(codesOf([await postCount(id, before.key)])).toEqual([[409, ERROR_CODES.STOCK_COUNT_CHANGED]]);
+      const now = await review(id);
+      expect(now.value).toBe('-250');
+      await postCount(id, now.key).expect(200);
+      expect(await postedValue(late)).toBe('-250');
+    });
+
+    it('stock that a fast phone clock dated after the count is there to adjust, at its cost', async () => {
+      const [less, more] = [await itemNamed('FST-01'), await itemNamed('FST-02')];
+      const ahead = { unitPrice: '5', occurredAt: new Date(Date.now() + 4 * MINUTE).toISOString() };
+      await receipt(less, '10', ahead);
+      await receipt(more, '10', ahead);
+      const { id } = await start();
+      await tick();
+      await count(id, less, '8');
+      await count(id, more, '12');
+      const r = await review(id);
+      expect(r.lines.map((l) => [l.bookQty, l.difference, l.value])).toEqual([['10', '-2', '-10'], ['10', '2', '10']]);
+      await postCount(id, r.key).expect(200);
+      expect([await onHand(less), await onHand(more)]).toEqual(['8', '12']);
+      expect([await postedValue(less), await postedValue(more)]).toEqual(['-10', '10']);
+    });
+  });
+
+  it('an entry that waits too long for an item answers SERVER_BUSY, and writes nothing', async () => {
+    const held = ctx.owner.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "items" WHERE "id" = ${cement}::uuid FOR NO KEY UPDATE`;
+        const answer = await post('/movements/issue', { projectId, itemId: cement, qty: '1', occurredAt: ago() });
+        expect(codesOf([answer])).toEqual([[503, ERROR_CODES.SERVER_BUSY]]);
+      },
+      { timeout: 20_000 },
+    );
+    await held;
+    expect(await onHand(cement)).toBe('100');
+    await issue(cement, '1');
+  }, 30_000);
 
   describe('posting', () => {
     it('equal to the book writes nothing, zero empties the item, and more than the book comes in at the average cost', async () => {

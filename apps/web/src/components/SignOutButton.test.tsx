@@ -1,11 +1,16 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { db } from '../offline/db';
 import { readSnapshot } from '../offline/session';
+import { useDirtyForm } from '../pwa/dirtyForm';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import { AccountMenu } from './shell/AccountMenu';
 import { SignOutButton } from './SignOutButton';
 
 const session = {
@@ -74,6 +79,64 @@ describe('SignOutButton', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByTestId('state')).toHaveTextContent('in');
     expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+  });
+
+  describe('with unsaved input on a form that asks before it is left', () => {
+    function Form() {
+      const { guard } = useUnsavedChanges(true);
+      return <>{guard}</>;
+    }
+    async function signedInOn(form: ReactNode, menu = false) {
+      const api = stubApi({ '/auth/refresh': reply(200, session), '/auth/logout': reply(204) });
+      render(<AuthProvider><State />{form}{menu ? <MemoryRouter><AccountMenu onSupport={() => undefined} /></MemoryRouter> : <SignOutButton />}</AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('in'));
+      await waitFor(async () => expect(await readSnapshot()).not.toBeNull());
+      return api;
+    }
+    const LEAVE = 'Leave this page?';
+
+    it('asks first, and stays signed in on Cancel', async () => {
+      const api = await signedInOn(<Form />);
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      expect(await screen.findByRole('dialog', { name: LEAVE })).toHaveTextContent('What you typed here has not been saved and will be lost.');
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('state')).toHaveTextContent('in');
+      expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    });
+
+    it('then, with entries waiting to sync, asks about those, one question at a time, from the account menu too', async () => {
+      await db.outbox.put(command('c1', 'u', 'Saif'));
+      const api = await signedInOn(<Form />, true);
+      await userEvent.click(screen.getByTestId('account-menu'));
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await screen.findByRole('dialog', { name: LEAVE });
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+      const next = await screen.findByRole('dialog');
+      expect(next).toHaveTextContent('1 entry is waiting to sync');
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+      await userEvent.click(screen.getByRole('button', { name: 'Log out anyway' }));
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+      expect(await db.outbox.count()).toBe(1);
+    });
+
+    it('a page that only holds back an update, with nothing to lose, is not asked about', async () => {
+      function Held() {
+        useDirtyForm(true);
+        return null;
+      }
+      await signedInOn(<Held />);
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+    });
   });
 
   it('is busy while signing out', async () => {

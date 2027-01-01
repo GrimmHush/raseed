@@ -1,5 +1,8 @@
-import { forwardRef, type InputHTMLAttributes } from 'react';
+import { createContext, forwardRef, useContext, type InputHTMLAttributes } from 'react';
 import { CONTROL_BORDER, CONTROL_FOCUS } from './control';
+
+/** What the Enter key of a phone's keyboard says in the fields of a form; a form where Enter goes on to the next field gives `next`. */
+export const EnterKeyHint = createContext<InputHTMLAttributes<HTMLInputElement>['enterKeyHint']>(undefined);
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean;
@@ -11,10 +14,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { invalid, ltr, className = '', ...props },
   ref,
 ) {
+  const enterKeyHint = useContext(EnterKeyHint);
   const fixedLtr = ltr || props.type === 'number' || props.inputMode === 'decimal' || props.inputMode === 'numeric';
   return (
     <input
       ref={ref}
+      enterKeyHint={enterKeyHint}
       aria-invalid={invalid || undefined}
       // An email address or a number is LTR even inside an Arabic page; without it the cursor and a
       // leading "@" or minus sign land on the wrong side. Free text (a name in either script) follows

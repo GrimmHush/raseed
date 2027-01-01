@@ -11,6 +11,7 @@ import { ZodError } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { ERROR_CODES, type ApiErrorBody, type ErrorCode } from '@raseed/shared';
 import { assignRequestId } from '../logging/request-id.middleware';
+import { isBusy } from './busy';
 import { DomainException } from './domain.exception';
 import { type ErrorReporter, getErrorReporter } from './error-reporter';
 import { toSafeError } from './safe-error';
@@ -132,6 +133,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         },
       };
     }
+
+    if (isBusy(exception)) return { status: HttpStatus.SERVICE_UNAVAILABLE, body: { code: ERROR_CODES.SERVER_BUSY } };
 
     // body-parser refuses a JSON body past its route's limit (D-044: 2 MB for POST /sync/commands) with a
     // plain http-errors object, not an HttpException. A 413 tells the sync client to narrow its batch;

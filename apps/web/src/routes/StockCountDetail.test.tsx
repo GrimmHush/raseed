@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,8 +16,8 @@ function SignedIn({ children }: { children: React.ReactNode }) {
   return useAuth().session ? <>{children}</> : null;
 }
 
-function open(handlers: Parameters<typeof stubApi>[0], role = 'STORES_MANAGER') {
-  const mock = stubApi({ '/auth/refresh': countSession(role), [AT]: reply(200, countView()), ...handlers });
+function open(handlers: Parameters<typeof stubApi>[0], role = 'STORES_MANAGER', timezone?: string) {
+  const mock = stubApi({ '/auth/refresh': countSession(role, timezone), [AT]: reply(200, countView()), ...handlers });
   render(
     <AuthProvider>
       <MemoryRouter initialEntries={[AT]}>
@@ -39,7 +39,12 @@ const saves = (init: RequestInit) => {
   });
 };
 const box = (name: string | RegExp) => screen.findByRole('textbox', { name });
-const sent = (mock: ReturnType<typeof stubApi>) => callsTo(mock, LINES).map((call) => bodyOf(call).lines);
+type SentLine = { lineId: string; version: number; countedQty: string | null; countedAgoMs: number };
+const sentWhole = (mock: ReturnType<typeof stubApi>) => callsTo(mock, LINES).map((call) => bodyOf(call).lines as SentLine[]);
+/** Each save's lines, without how long ago they were counted. */
+const sent = (mock: ReturnType<typeof stubApi>) => sentWhole(mock).map((lines) => lines.map(({ countedAgoMs: _ago, ...line }) => line));
+/** The clock `ms` later, for what reads `Date.now()`. */
+const later = (ms: number) => { const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + ms); };
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('StockCountDetail', () => {
@@ -72,6 +77,169 @@ describe('StockCountDetail', () => {
       await userEvent.tab();
       await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 2, countedQty: null }]));
       expect(await screen.findByText('0 of 2 counted')).toBeInTheDocument();
+    });
+
+    it('the same digit typed over the selected one is a recount; passing through with Enter is not', async () => {
+      const mock = open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '5'), SAND] })), [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      // When it was last counted is on the line, in the company's time.
+      expect(screen.getByText(/Counted by/)).toHaveTextContent('2026-12-20 11:00');
+      await userEvent.type(cement, '{Enter}');
+      expect(sent(mock)).toEqual([]);
+      await userEvent.type(cement, '5', { initialSelectionStart: 0, initialSelectionEnd: 1 });
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 1, countedQty: '5' }]]));
+    });
+
+    it('a count that failed is marked, goes with the next one that is saved, and keeps its own moment', async () => {
+      let down = true;
+      const mock = open({ [LINES]: (init) => { if (down) throw new TypeError('offline'); return saves(init); } });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '97{Enter}');
+      expect(await screen.findByText('Not saved yet')).toBeInTheDocument();
+      down = false;
+      later(600_000);
+      await userEvent.type(await box(/SND-01/), '40');
+      await userEvent.tab();
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+      expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+      const [first, second] = sentWhole(mock).at(-1)!;
+      expect(first).toMatchObject({ lineId: 'l1', countedQty: '97' });
+      expect(first!.countedAgoMs).toBeGreaterThanOrEqual(600_000);
+      expect(second).toMatchObject({ lineId: 'l2', countedQty: '40', countedAgoMs: 0 });
+    });
+
+    it('what failed is sent when the connection returns, but not a box still being typed in', async () => {
+      let down = true;
+      const mock = open({ [LINES]: (init) => { if (down) throw new TypeError('offline'); return saves(init); } });
+      await userEvent.type(await box(/CEM-01/), '97{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.type(await box(/SND-01/), '4');
+      down = false;
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 0, countedQty: '97' }]));
+      expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+      await userEvent.type(await box(/SND-01/), '0');
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l2', version: 0, countedQty: '40' }]));
+      expect(await screen.findByText('2 of 2 counted')).toBeInTheDocument();
+      expect(screen.queryByText('Not saved yet')).toBeNull();
+    });
+
+    it('a box being typed in is left out of the save of another line: half a number is not a count', async () => {
+      const slow = deferred<Reply>();
+      let calls = 0;
+      const mock = open({ [LINES]: (init) => (++calls === 1 ? slow.promise : saves(init)) });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '9');
+      await userEvent.tab();
+      await userEvent.type(await box(/SND-01/), '40');
+      await userEvent.tab();
+      await userEvent.type(cement, '7');
+      slow.resolve(reply(200, { lines: [countedLine(CEMENT, '9', 'Saif')] }));
+      expect(await screen.findByText('2 of 2 counted')).toBeInTheDocument();
+      expect(sent(mock)[1]).toEqual([{ lineId: 'l2', version: 0, countedQty: '40' }]);
+      await userEvent.type(cement, '5');
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock)[2]).toEqual([{ lineId: 'l1', version: 1, countedQty: '975' }]));
+    });
+
+    it('a phone put down with the last box still active sends its count when the connection returns', async () => {
+      let down = true;
+      const mock = open({ [LINES]: (init) => { if (down) throw new TypeError('offline'); return saves(init); } });
+      const sand = await box(/SND-01/);
+      await userEvent.type(sand, '40');
+      // The screen goes dark: the box is told, and stays the page's active element.
+      fireEvent.blur(sand);
+      await screen.findByText('Not saved yet');
+      expect(sand).toHaveFocus();
+      down = false;
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(sent(mock)).toHaveLength(2));
+      expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+    });
+
+    it('a count refused because too many requests came at once is sent again by itself', async () => {
+      let refused = true;
+      const mock = open({ [LINES]: (init) => (refused ? reply(429, { code: 'RATE_LIMITED' }) : saves(init)) });
+      await userEvent.type(await box(/CEM-01/), '97');
+      await userEvent.tab();
+      await screen.findByText('Not saved yet');
+      refused = false;
+      fireEvent(window, new Event('online'));
+      expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+      expect(sent(mock)).toHaveLength(2);
+    });
+
+    it('a failed count that is taken back leaves no failure behind for the next one', async () => {
+      open({ [LINES]: () => { throw new TypeError('offline'); } });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '97');
+      await userEvent.tab();
+      await screen.findByText('Not saved yet');
+      await userEvent.clear(cement);
+      await userEvent.tab();
+      await userEvent.type(await box(/SND-01/), '4');
+      expect(screen.queryByText('Not saved yet')).toBeNull();
+    });
+
+    it('a save that gets no answer is given up, so that its line says it is not saved', async () => {
+      open({ [LINES]: (init) => new Promise<Reply>((_, no) => { init.signal?.addEventListener('abort', () => no(new TypeError('aborted'))); }) });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '97');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        fireEvent.blur(cement);
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(await screen.findByText('Not saved yet')).toBeInTheDocument();
+    });
+
+    it('a paper time just before the clocks change is read in the offset of its own side', async () => {
+      const mock = open({ [AT]: reply(200, countView({ createdAt: '2026-03-28T10:00:00.000Z' })), [LINES]: saves }, 'STORES_MANAGER', 'Europe/Berlin');
+      const cement = await box(/CEM-01/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'I am typing in a paper sheet' }));
+      // Half an hour before 02:00 becomes 03:00.
+      fireEvent.change(screen.getByLabelText('When the paper was counted'), { target: { value: '2026-03-29T01:30' } });
+      await userEvent.type(cement, '97');
+      await userEvent.tab();
+      await waitFor(() => expect(sentWhole(mock)).toHaveLength(1));
+      const counted = Date.now() - sentWhole(mock)[0]![0]!.countedAgoMs;
+      expect(Math.abs(counted - Date.parse('2026-03-29T00:30:00.000Z'))).toBeLessThan(5_000);
+    });
+
+    it('a paper sheet asks when it was counted before any count is typed, and each count is dated then', async () => {
+      const mock = open({ [AT]: reply(200, countView({ createdAt: '2026-12-20T08:00:30.000Z' })), [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'I am typing in a paper sheet' }));
+      expect(cement).toBeDisabled();
+      const when = screen.getByLabelText('When the paper was counted');
+      fireEvent.change(when, { target: { value: '2026-12-20T10:59' } });
+      expect(screen.getByText(/between the start of this count and now/)).toBeInTheDocument();
+      expect(cement).toBeDisabled();
+      // The minute the count was started in, in the company's zone (08:00 UTC).
+      fireEvent.change(when, { target: { value: '2026-12-20T11:00' } });
+      expect(screen.queryByText(/between the start of this count and now/)).toBeNull();
+      await userEvent.type(cement, '97');
+      await userEvent.tab();
+      await waitFor(() => expect(sentWhole(mock)).toHaveLength(1));
+      const counted = Date.now() - sentWhole(mock)[0]![0]!.countedAgoMs;
+      expect(Math.abs(counted - Date.parse('2026-12-20T08:00:00.000Z'))).toBeLessThan(5_000);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'I am typing in a paper sheet' }));
+      await userEvent.type(await box(/SND-01/), '40');
+      await userEvent.tab();
+      await waitFor(() => expect(sentWhole(mock)).toHaveLength(2));
+      expect(sentWhole(mock)[1]![0]!.countedAgoMs).toBeLessThan(5_000);
+    });
+
+    it('the same number someone else counted earlier is saved again, for its time', async () => {
+      const mock = open({ [LINES]: (init) => (sentWhole(mock).length === 1 ? reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '97', 'Otieno')] } }) : saves(init)) });
+      await userEvent.type(await box(/CEM-01/), '97');
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '97' }], [{ lineId: 'l1', version: 1, countedQty: '97' }]]));
+      expect(screen.queryByRole('button', { name: 'Save mine' })).toBeNull();
     });
 
     it('leaving a box untouched saves nothing, and what is not a count is not sent', async () => {
@@ -255,6 +423,45 @@ describe('StockCountDetail', () => {
       expect(await screen.findByText(/entered for this item after it was counted/)).toBeInTheDocument();
       await userEvent.click(button('Post count'));
       expect(screen.getByRole('dialog')).toHaveTextContent('Nothing differs, so no adjustment is written.');
+    });
+
+    it('one press on Review saves the box being typed in and opens it', async () => {
+      const mock = open({ [AT]: counted, [LINES]: saves, [`${AT}/review`]: reply(200, countReview()) });
+      await userEvent.type(await box(/SND-01/), '40');
+      await userEvent.click(button('Review'));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Review the count' })).toBeInTheDocument();
+      expect(sent(mock)).toEqual([[{ lineId: 'l2', version: 0, countedQty: '40' }]]);
+    });
+
+    it('back from the review, the sheet is shown once it is read again, and a paper sheet keeps its time', async () => {
+      const slow = deferred<Reply>();
+      let reads = 0;
+      open({ [AT]: () => (++reads === 1 ? counted : slow.promise), [`${AT}/review`]: reply(200, countReview()) });
+      await box(/CEM-01/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'I am typing in a paper sheet' }));
+      fireEvent.change(screen.getByLabelText('When the paper was counted'), { target: { value: '2026-12-20T11:30' } });
+      await toReview();
+      await userEvent.click(button('Back to counting'));
+      // What is typed before the lines arrive could be undone by them, or go over someone's count unasked.
+      expect(screen.queryByRole('textbox')).toBeNull();
+      slow.resolve(reply(200, countView({ lines: [countedLine(CEMENT, '97'), countedLine(SAND, '40', 'Otieno')] })));
+      expect(await box(/SND-01/)).toHaveValue('40');
+      expect(screen.getByLabelText('When the paper was counted')).toHaveValue('2026-12-20T11:30');
+    });
+
+    it('a marked item counted again at the same number is saved from the review, which is read again', async () => {
+      let reads = 0;
+      const [cement, sand] = countReview().lines;
+      const mock = open({
+        [AT]: counted,
+        [LINES]: saves,
+        [`${AT}/review`]: () => reply(200, ++reads === 1 ? countReview({ lines: [{ ...cement!, enteredSince: true }, sand!] }) : countReview({ differences: 0, value: '0', lines: [{ ...cement!, bookQty: '97', difference: '0', value: '0' }, sand!] })),
+      });
+      await toReview();
+      expect(await screen.findByText('Counted \u20662026-12-20 11:00\u2069')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /^Counted again: still .*97/ }));
+      expect(await screen.findByText(/Every counted item agrees/)).toBeInTheDocument();
+      expect(sentWhole(mock)).toEqual([[{ lineId: 'l1', version: 1, countedQty: '97', countedAgoMs: 0 }]]);
     });
 
     it('a stock that changed since is read again before it can be posted', async () => {

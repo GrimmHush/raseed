@@ -35,6 +35,7 @@ Routes are written without the `/api` prefix the web origin adds.
 `CLIENT_LEVEL` stays 2.
 
 - New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+  `receipts` counts receipt lines, one per item received.
 - New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
 
 ### All movements in one list (D-241)
@@ -43,6 +44,8 @@ Routes are written without the `/api` prefix the web origin adds.
 
 - New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
   `{ rows, nextCursor }`, newest first.
+- A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
+  So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
 ### Printed notes (D-244)
 
@@ -58,11 +61,14 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ### Stock counts (D-243)
 
-`CLIENT_LEVEL` stays 2. No existing route changes.
+`CLIENT_LEVEL` stays 2. No existing route changes its shape.
 
 - New routes: `GET` and `POST /stock-counts`; `GET /stock-counts/:id`, `/:id/review`, `/:id/sheet.pdf` and `/:id/sheet.xlsx`; `POST /stock-counts/:id/items`;
   `PATCH /stock-counts/:id/lines`; `POST /stock-counts/:id/post` (`{ reviewKey }`) and `POST /stock-counts/:id/cancel`.
 - New codes, all 409: `STOCK_COUNT_ALREADY_OPEN`, `STOCK_COUNT_CLOSED`, `STOCK_COUNT_CHANGED`.
+- A saved line may carry `countedAgoMs`, how long ago it was counted; left out, it was counted just now.
+- New code `SERVER_BUSY` (503), on every route: the request waited too long for others to finish and wrote nothing. Send it again. It was 500
+  `INTERNAL`. `POST /sync/commands` answers it when the first command waited too long for a lock; that command was left without a result before.
 - `STALE_WRITE` on the lines route: `details.current` is a list of lines. `INSUFFICIENT_STOCK` on the post route: `details` is
   `{ projectId, items: [{ itemId, itemCode }] }`.
 
@@ -74,6 +80,8 @@ Routes are written without the `/api` prefix the web origin adds.
   each item once) holding `itemId`, `qty` and, on a receipt, `unitPrice` and `expiryDate`. They answer 201 `{ id, movements }`, or 200 in the same shape
   for a replayed `clientCommandId`.
 - `POST /sync/commands` accepts the types `RECEIPT_LINES` and `ISSUE_LINES`; `resultId` is the document's id.
+- Ids in movement and transfer writes are taken in any letter case and answered in lower case. A `clientCommandId` or sync command `id` is one command in
+  any case; the sync answer echoes it as it was sent. The same item twice on `POST /transfers`, once in capitals, is 422 (it was 500).
 - Movement answers gain `documentId`, null for a single entry.
 - A refusal caused by one line carries `details.line`, its index as sent. An item sent twice is 422 `VALIDATION_FAILED` at `lines.N.itemId`.
 
@@ -86,7 +94,7 @@ Routes are written without the `/api` prefix the web origin adds.
 - New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty, missingQty? }], clientCommandId? }`. 201 with the
   transfer, 200 on a replay. 409 `TRANSFER_NOT_SHORT` (new, `{ status }`) or `TRANSFER_LINES_MISMATCH`; 422 on `lines.N.qty` above what is missing, or
   when `missingQty` is no longer what is missing, or on `occurredAt` before the first receipt.
-- A transfer's view gains `canReceiveRest`, also in `GET /sync/reference`.
+- A transfer's view gains `canReceiveRest` and `toArchived`, also in `GET /sync/reference`.
 - New audit actions `PROJECT_RESTORED` and `TRANSFER_REST_RECEIVED`.
 
 ### Item details and filters (D-237)

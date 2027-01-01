@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router-dom';
@@ -192,6 +192,54 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     await send();
     await waitFor(() => expect(screen.getByLabelText(/Quantity arrived now/)).toHaveValue('3'));
     expect(screen.getByText('The stock was received.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['is refused before it is sent', '99', 'Enter a quantity, no more than is missing.'],
+    ['fails', '2', 'Something went wrong. Please try again.'],
+  ])('the last part\'s success text goes when the next one %s', async (_name, value, problem) => {
+    let sent = 0;
+    const less = short({ lines: [{ ...line, receivedQty: '7', shortQty: '3', shortValue: '60.00' }, full] });
+    open({ '/transfers/t1': get(short()), [REST]: () => { sent += 1; return sent === 1 ? reply(201, less) : reply(500, { code: 'INTERNAL' }); } });
+    fireEvent.change(await qty(), { target: { value: '1' } });
+    await send();
+    expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
+    fireEvent.change(await qty(), { target: { value } });
+    await send();
+    expect(await screen.findByText(problem)).toBeInTheDocument();
+    expect(screen.queryByText('The stock was received.')).not.toBeInTheDocument();
+  });
+
+  it('says why there is no form when the destination is archived, and only while something is missing', async () => {
+    open({ '/transfers/t1': get(short({ canReceiveRest: false, toArchived: true })) });
+    expect(await screen.findByText(/Karen.* is archived\. Once it is restored, the rest can be received here\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Receive the rest' })).not.toBeInTheDocument();
+  });
+
+  it('a received transfer says nothing about an archived destination', async () => {
+    open({ '/transfers/t1': get(short({ status: 'RECEIVED', canReceiveRest: false, toArchived: true })) });
+    await screen.findByText('CEM-01');
+    expect(screen.queryByText(/is archived/)).not.toBeInTheDocument();
+  });
+
+  it('another short transfer, opened from this one, starts with nothing of this one', async () => {
+    const other = short({ id: 't2', docNo: 'DN-8', lines: [{ ...line, id: L2, shortQty: '2', receivedQty: '8' }] });
+    stubApi({ '/auth/refresh': session, '/transfers/t1': get(short()), '/transfers/t2': get(other), [REST]: reply(500, { code: 'INTERNAL' }) });
+    const router = createMemoryRouter([{ path: '/transfers/:id', element: <TransferDetail /> }], { initialEntries: ['/transfers/t1'] });
+    render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+    await qty();
+    const date = () => screen.getByLabelText(/^Date/) as HTMLInputElement;
+    const today = date().value;
+    fireEvent.change(date(), { target: { value: '2026-11-20' } });
+    await send();
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+
+    await act(() => router.navigate('/transfers/t2'));
+    expect(await screen.findByText('DN-8')).toBeInTheDocument();
+    expect(await qty()).toHaveValue('2');
+    expect(date()).toHaveValue(today);
+    expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Part of this transfer has just been received/)).not.toBeInTheDocument();
   });
 
   it('refuses more than is missing, nothing at all, and a day before the first receipt, without calling the server', async () => {

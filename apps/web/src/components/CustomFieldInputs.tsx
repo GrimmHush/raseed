@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { i18n as I18n } from 'i18next';
 import {
   CustomFieldType,
+  ownField,
   type CustomFieldEntityValue,
   type FieldDefinitionDto,
   type LocaleValue,
@@ -77,10 +78,10 @@ export function customFieldsBody(
   const out: Record<string, string | null> = {};
   let changed = false;
   for (const def of definitions) {
-    const raw = values[def.key] ?? '';
+    const raw = ownField(values, def.key) ?? '';
     const text = (def.type === CustomFieldType.NUMBER ? normaliseNumber(raw) : raw).trim();
     if (mode === 'update') {
-      if (text !== (initial[def.key] ?? '').trim()) changed = true;
+      if (text !== (ownField(initial, def.key) ?? '').trim()) changed = true;
       out[def.key] = text || null;
     } else if (text) out[def.key] = text;
   }
@@ -115,7 +116,7 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
         const label = fieldLabel(def, locale);
         const issue = errors.find((e) => e.key === def.key);
         const error = issue ? customFieldReasonText(i18n, issue.reason) : undefined;
-        const value = values[def.key] ?? '';
+        const value = ownField(values, def.key) ?? '';
         if (def.type === CustomFieldType.SELECT) {
           return (
             <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} required={def.required} onChange={(event) => set(def.key, event.target.value)}>
@@ -156,7 +157,7 @@ export function customFieldPairs(
   locale: LocaleValue,
 ): { key: string; label: string; value: string }[] {
   return definitions.flatMap((def) => {
-    const value = values?.[def.key];
+    const value = ownField(values, def.key);
     return value === null || value === undefined || String(value) === '' ? [] : [{ key: def.key, label: fieldLabel(def, locale), value: String(value) }];
   });
 }

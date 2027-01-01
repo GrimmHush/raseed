@@ -6,7 +6,7 @@ A movement is one line in an item's record: stock coming in, going out, or being
 
 Choose the **Movement type** at the top of the screen.
 
-- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card, with anything you enter in your company's own fields. Supplier names already used in the project are suggested as you type: choosing one keeps the [Purchases by supplier](/reports?report=PURCHASES) report tidy.
+- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card, with anything you enter in your company's own fields. Supplier names already used in the project are suggested as you type: choosing one keeps the [Purchases by supplier](/reports?report=PURCHASES) report tidy. That report counts receipt lines: a delivery of three items counts as three.
 - **Issue**: goods leaving the store for use on site. The screen shows the quantity available.
 - **Return from site**: unused goods coming back. You can name the issue they came from. A project can't return more of an item than it issued. If the material was issued before you used Raseed Stock, a stores manager adds it with an adjustment.
 - **Return to supplier**: goods sent back to the supplier, with the supplier and the delivery note number if you have them. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.
@@ -57,11 +57,15 @@ A void or correction can be refused if later entries depend on the movement, for
 A [stock count](/stock-counts) compares what is on the shelves with the books of one project and puts the difference right. It needs a connection.
 
 1. A stores manager chooses **Start a count** and the project. The sheet lists every item the project has had in stock. A project has one open count at a time.
-2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. Use **Add an item** for something on the shelf that is not on the sheet.
+2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. When you type it in, tick **I am typing in a paper sheet** and enter when the paper was counted. Use **Add an item** for something on the shelf that is not on the sheet.
 3. The stores manager opens **Review**: what the books held, what was counted, the difference and its value.
 4. **Post count** writes one adjustment for each difference and closes the count. An item nobody counted stays as it is.
 
-You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If more has gone out since than the count allows, posting is refused and names the items to count again.
+You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If the number is still the same, press **Counted again** beside it, or type the same number again on the sheet.
+
+Without a connection, keep the sheet open and go on typing. Each count that is not saved yet says so beside its box, and is saved when the connection returns. Do not close the page before then. While a large count is being posted, entries for its items may have to wait a moment.
+
+If more has gone out since than the count allows, posting is refused and names the items to count again.
 
 To undo one adjustment, void it on the item's card. A count that is cancelled changes no stock. When a project is archived, its open count can only be cancelled.
 

@@ -46,6 +46,8 @@ export function StockCountDetail() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  // Kept here, so that going to the review and back does not date the rest of the paper now.
+  const [paper, setPaper] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -148,12 +150,15 @@ export function StockCountDetail() {
               </Card>
             )}
             {view.status !== StockCountStatus.POSTED && !reviewing && (
-              <CountSheet view={view} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
+              <CountSheet view={view} paper={paper} onPaper={setPaper} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
             )}
             {reviewing && (
               <CountReview
                 view={view}
-                onBack={() => setReviewing(false)}
+                onLines={onLines}
+                // Read again first: others may have counted meanwhile, and lines that arrived under a typed count would undo
+                // it on screen, or let it go over theirs unasked.
+                onBack={async () => { await load(); setReviewing(false); }}
                 onPosted={(next) => { setView(next); setReviewing(false); setError(null); setNotice(t('post.done')); }}
                 onClosed={onClosed}
               />

@@ -23,10 +23,21 @@ export type StockCountListQuery = z.infer<typeof stockCountListQuerySchema>;
 export const addStockCountItemSchema = z.object({ itemId: z.string().uuid() });
 export type AddStockCountItemInput = z.infer<typeof addStockCountItemSchema>;
 
-/** `countedQty: null` clears a count. `version` is the line's as last read (409 STALE_WRITE when someone saved it since). */
+/**
+ * `countedQty: null` clears a count. `version` is the line's as last read (409 STALE_WRITE when someone saved it since).
+ * `countedAgoMs` is how long ago it was counted, for one sent later than it was made (typed without signal, or on paper):
+ * a span, not a time of day, so that a wrong clock on the device does not matter. Left out, it was counted just now.
+ */
 export const saveStockCountLinesSchema = z.object({
   lines: z
-    .array(z.object({ lineId: z.string().uuid(), version: z.number().int().nonnegative(), countedQty: countedQtySchema.nullable() }))
+    .array(
+      z.object({
+        lineId: z.string().uuid(),
+        version: z.number().int().nonnegative(),
+        countedQty: countedQtySchema.nullable(),
+        countedAgoMs: z.number().int().nonnegative().optional(),
+      }),
+    )
     .min(1)
     .max(STOCK_COUNT_SAVE_MAX)
     .refine((lines) => new Set(lines.map((l) => l.lineId)).size === lines.length, { message: 'Each line may appear only once' }),
@@ -107,8 +118,9 @@ export const stockCountReviewLineSchema = z
     item,
     bookQty: z.string(),
     countedQty: z.string(),
+    countedAt: instant,
     difference: z.string(),
-    /** The difference at the item's average cost today. */
+    /** What the posting writes for it: the difference at the average cost where the adjustment goes in. */
     value: z.string(),
     /** Something was entered for the item after it was counted; it may belong before the count. */
     enteredSince: z.boolean(),

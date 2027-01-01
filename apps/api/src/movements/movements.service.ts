@@ -741,7 +741,8 @@ export class MovementsService {
   }
 
   /**
-   * D-043: the MOVEMENTS and OPENING_BALANCES imports' bulk write. Each row is mapped by the pure
+   * D-043: the MOVEMENTS and OPENING_BALANCES imports' bulk write, and a posted stock count's (D-243, with no job: it
+   * holds its items only as long as it must). Each row is mapped by the pure
    * `entryFor` and built by `movementRow`, the very builder `insertMovement` uses, so an imported row
    * equals, column for column, what `create` writes for the same input (A4): `direction`,
    * `pricePending`, the per-type columns, `customFields`, `createdById` (the caller), and
@@ -756,7 +757,7 @@ export class MovementsService {
    * caller recomputes every touched ledger once afterwards (`recompute`, or `assertNoNewNegatives`
    * with the written ids), then writes its own audit row.
    */
-  async insertImportedMovements(rows: readonly ImportedMovement[], importJobId: string): Promise<number> {
+  async insertImportedMovements(rows: readonly ImportedMovement[], importJobId: string | null): Promise<number> {
     const userId = requireUserId();
     let written = 0;
     for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {

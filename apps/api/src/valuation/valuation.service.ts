@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec } from '@raseed/shared';
+import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec, type MovementDirectionValue } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -71,11 +71,18 @@ const LIVE_MOVEMENT = Prisma.sql`(NOT m."voided" AND m."type" <> 'VOID')`;
 export interface LedgerPosition {
   /** Everything that had happened by then. */
   qty: Decimal;
+  /** The latest date among what `qty` counts, which a fast phone clock may put after the moment; null when it is empty. */
+  last: Date | null;
   /** The whole ledger, as it is now. */
   now: Decimal;
   /** A row (a void included) was entered after that moment, whatever its date. */
   enteredSince: boolean;
 }
+
+/** `adjustmentValues`: the planned row's id, a date after every other row's entry, and the ledgers read at once. */
+const PLANNED_ID = 'planned';
+const LAST_INSTANT = new Date(8.64e15);
+const VALUED_PER_READ = 200;
 
 /** One (projectId, itemId) ledger. */
 export interface LedgerKey {
@@ -85,7 +92,8 @@ export interface LedgerKey {
 
 /** The map key every multi-ledger method uses: `${projectId}:${itemId}`. */
 export function ledgerKey({ projectId, itemId }: LedgerKey): string {
-  return `${projectId}:${itemId}`;
+  // One ledger, one key, whatever letter case its ids came in.
+  return `${projectId}:${itemId}`.toLowerCase();
 }
 
 /** The inverse of `ledgerKey`. UUIDs contain no colon, so the first one is the separator. */
@@ -356,14 +364,14 @@ export class ValuationService {
    * every project (a transfer's two sides are one lock); and one global order is what stops two
    * requests that touch the same items from each holding the lock the other is waiting for. A
    * caller that sorted for itself would be one forgotten sort away from a deadlock, so the
-   * method sorts.
+   * method sorts, in lower case: an id in capitals would sort before the others, and is the same row.
    *
    * Every balance is read after the LAST lock, never between them: until then a concurrent
    * writer on a later item can still change what an earlier read returned for it.
    */
   async lockLedgers(keys: readonly LedgerKey[]): Promise<Map<string, Decimal>> {
     const ledgers = distinct(keys);
-    const itemIds = [...new Set(ledgers.map((key) => key.itemId))].sort();
+    const itemIds = [...new Set(ledgers.map((key) => key.itemId.toLowerCase()))].sort();
     for (const itemId of itemIds) await this.takeLock(itemId);
 
     const available = new Map<string, Decimal>();
@@ -455,16 +463,53 @@ export class ValuationService {
     const itemIds = points.map((p) => p.itemId);
     const moments = points.map((p) => p.at.toISOString());
     const signed = Prisma.sql`CASE WHEN m."direction" = 'IN' THEN m."qty" ELSE -m."qty" END`;
-    const rows = await this.prisma.db.$queryRaw<{ itemId: string; qty: string; now: string; enteredSince: boolean }[]>`
+    const counts = Prisma.sql`${LIVE_MOVEMENT} AND (m."occurredAt" <= p.at OR m."createdAt" <= p.at)`;
+    const rows = await this.prisma.db.$queryRaw<{ itemId: string; qty: string; last: Date | null; now: string; enteredSince: boolean }[]>`
       SELECT p."itemId"::text AS "itemId",
-        COALESCE(SUM(${signed}) FILTER (WHERE ${LIVE_MOVEMENT} AND (m."occurredAt" <= p.at OR m."createdAt" <= p.at)), 0)::text AS qty,
+        COALESCE(SUM(${signed}) FILTER (WHERE ${counts}), 0)::text AS qty,
+        MAX(m."occurredAt") FILTER (WHERE ${counts}) AS last,
         COALESCE(SUM(${signed}) FILTER (WHERE ${LIVE_MOVEMENT}), 0)::text AS now,
         COALESCE(bool_or(m."createdAt" > p.at), false) AS "enteredSince"
       FROM unnest(${itemIds}::uuid[], ${moments}::timestamp(3)[]) AS p("itemId", at)
       LEFT JOIN "movements" m
         ON m."companyId" = ${companyId}::uuid AND m."projectId" = ${projectId}::uuid AND m."itemId" = p."itemId"
       GROUP BY p."itemId"`;
-    return new Map(rows.map((r) => [r.itemId, { qty: dec(r.qty), now: dec(r.now), enteredSince: r.enteredSince }]));
+    return new Map(rows.map((r) => [r.itemId, { qty: dec(r.qty), last: r.last, now: dec(r.now), enteredSince: r.enteredSince }]));
+  }
+
+  /**
+   * D-243: what each adjustment would be worth, by the engine that values it once it is written: the ledger replayed with
+   * the adjustment in its place, after everything of the same date. One per item. Read-only; takes no lock, so a caller
+   * that writes on the answer holds the items' locks.
+   */
+  async adjustmentValues(
+    projectId: string,
+    adjustments: readonly { itemId: string; direction: MovementDirectionValue; qty: Decimal; occurredAt: Date }[],
+  ): Promise<Map<string, Decimal>> {
+    const values = new Map<string, Decimal>();
+    for (let i = 0; i < adjustments.length; i += VALUED_PER_READ) {
+      const chunk = adjustments.slice(i, i + VALUED_PER_READ);
+      const ledgers = await this.readLedgers(chunk.map(({ itemId }) => ({ projectId, itemId })));
+      for (const { itemId, direction, qty, occurredAt } of chunk) {
+        const planned: LedgerMovement = {
+          id: PLANNED_ID,
+          type: MovementType.ADJUSTMENT,
+          direction,
+          qty: qty.toString(),
+          unitPrice: null,
+          pricePending: false,
+          sourceUnitCost: null,
+          voided: false,
+          voidsMovementId: null,
+          sourceMovementId: null,
+          occurredAt,
+          createdAt: LAST_INSTANT,
+        };
+        const { movements } = replay([...toEngine(ledgers.get(ledgerKey({ projectId, itemId }))!), planned]);
+        values.set(itemId, movements.find((m) => m.id === PLANNED_ID)!.totalValue);
+      }
+    }
+    return values;
   }
 
   /**

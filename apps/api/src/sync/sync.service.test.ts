@@ -271,6 +271,45 @@ describe('SyncService.run: a session failure inside the loop aborts the batch (M
   });
 });
 
+describe('SyncService.run: a command that waited too long for a lock (D-243)', () => {
+  afterEach(() => jest.restoreAllMocks());
+  const auth = { sub: '10000000-0000-4000-8000-000000000001', cid: '20000000-0000-4000-8000-000000000001', role: 'STOREKEEPER', did: 'device-a' } as unknown as AccessPayload;
+  const commands = ['1', '2'].map((n) => ({ id: `a0000000-0000-4000-8000-00000000000${n}`, type: 'RECEIPT', payload: {} })) as unknown as SyncCommand[];
+  const busy = Object.assign(new Error('Raw query failed. Code: `55P03`.'), { code: 'P2010', meta: { code: '55P03' } });
+  const run = (...outcomes: unknown[]) => {
+    const runInTenant = jest.fn().mockResolvedValue(undefined).mockResolvedValueOnce(undefined); // the session check, and the counters at the end
+    for (const outcome of outcomes) {
+      if (outcome instanceof Error) runInTenant.mockRejectedValueOnce(outcome);
+      else runInTenant.mockResolvedValueOnce(outcome);
+    }
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new SyncService(
+      { runInTenant } as unknown as PrismaService,
+      {} as SyncCommandLedger,
+      {} as MovementsService,
+      {} as TransfersService,
+      new Reflector(),
+      {} as SubscriptionService,
+      new Clock(),
+    );
+    return service.run(commands, { requestId: 'req-1' } as unknown as Request, auth);
+  };
+
+  it('at the head of the batch, the request is refused as a whole, so the entry is not counted as stuck', async () => {
+    await expect(run(busy)).rejects.toBe(busy);
+  });
+
+  it('after one that was applied, the batch stops there and answers what it did', async () => {
+    expect(await run({ duplicate: false, resultId: 'r1' }, busy)).toEqual([{ id: commands[0]!.id, status: 'APPLIED', resultId: 'r1' }]);
+  });
+
+  it('a command that ran out of its own time is left unanswered: it may be its own fault', async () => {
+    const late = Object.assign(new Error('Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.'), { code: 'P2028' });
+    expect(await run(late)).toEqual([]);
+  });
+});
+
 describe('SyncService.run: the sync counters (M26, D-197)', () => {
   const auth = { sub: '10000000-0000-4000-8000-000000000001', cid: '20000000-0000-4000-8000-000000000001', role: 'STOREKEEPER', did: 'device-a' } as unknown as AccessPayload;
   const commands = [

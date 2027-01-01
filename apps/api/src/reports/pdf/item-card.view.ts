@@ -1,4 +1,4 @@
-import { dayInZone, formatMoney, formatQty, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, ownField, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
 import { localName, reportLabels } from '../report-labels';
 import type { ReportColumn, ReportFilters } from '../report.types';
 import { isolated, isolatedLtr, type PrintableReport } from './report.template';
@@ -57,17 +57,20 @@ export interface CardPrintInput {
 function detailsOf(row: CardForPrint['rows'][number], input: CardPrintInput, separator: string): string | null {
   const labels = reportLabels(input.locale).card.details;
   const custom = (row.customFields ?? {}) as Record<string, unknown>;
-  // Isolated in Arabic, where a Latin value such as "2 / Slab" would otherwise be reordered by the label before it.
-  const labelled = (label: string, value: string | null) => (value ? `${label}: ${input.locale === 'ar' ? isolated(value) : value}` : null);
+  const line = (label: string, value: string | null) => (value ? `${label}: ${value}` : null);
+  // Isolated in both languages: a number straight after an Arabic value would otherwise be printed before it.
+  const labelled = (label: string, value: string | null) => line(label, value && isolated(value));
   const parts = [
     labelled(labels.supplier, row.supplier),
     labelled(labels.docNo, row.docNo),
-    labelled(labels.place, [row.block, row.floor, row.apartment, row.element].filter(Boolean).join(' / ')),
+    line(labels.place, [row.block, row.floor, row.apartment, row.element].filter((p): p is string => !!p).map(isolated).join(' / ')),
     labelled(labels.supervisor, row.supervisor),
     ...input.customFields.map((def) => {
-      const value = custom[def.key];
+      const value = ownField(custom, def.key);
       const label = (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key;
-      return labelled(label, value === null || value === undefined ? null : String(value));
+      const part = labelled(label, value === null || value === undefined ? null : String(value));
+      // The whole part too: two labels in the other language side by side would otherwise run together, and a value with the wrong one.
+      return part && isolated(part);
     }),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(separator) : null;

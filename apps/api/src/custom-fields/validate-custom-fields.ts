@@ -1,4 +1,4 @@
-import { CustomFieldType, calendarDay, type FieldDefinitionDto } from '@raseed/shared';
+import { CustomFieldType, calendarDay, ownField, type FieldDefinitionDto } from '@raseed/shared';
 
 export type CustomFieldReason = 'UNKNOWN' | 'REQUIRED' | 'TYPE' | 'OPTION';
 export interface CustomFieldError {
@@ -57,7 +57,7 @@ export function validateCustomFields(
     else cleaned[key] = value;
   }
   for (const def of defs) {
-    if (def.required && cleaned[def.key] === undefined && !errors.some((e) => e.key === def.key)) {
+    if (def.required && ownField(cleaned, def.key) === undefined && !errors.some((e) => e.key === def.key)) {
       errors.push({ key: def.key, reason: 'REQUIRED' });
     }
   }

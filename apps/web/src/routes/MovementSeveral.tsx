@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -30,7 +30,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { Field } from '../components/ui/Field';
 import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
-import { Input } from '../components/ui/Input';
+import { EnterKeyHint, Input } from '../components/ui/Input';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Page } from '../components/ui/Page';
@@ -185,6 +185,8 @@ function stillWrong(shown: Errors, fresh: Errors): Errors {
 interface Recorded { type: SeveralType; projectId: string; lines: { item: ItemSummary; qty: string }[]; movementId?: string }
 
 const RECORD_ANOTHER_ID = 'several-record-another';
+const ADD_ID = 'several-add';
+const SUBMIT_ID = 'several-submit';
 const SHARED_IDS = { project: 'movement-project', future: 'movement-date', date: 'movement-date' } as const;
 const TAG_FIELDS = ['block', 'floor', 'apartment', 'element', 'supervisor'] as const;
 
@@ -275,6 +277,33 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     document.getElementById(focusNext.current)?.focus();
     focusNext.current = null;
   }, [lines, recorded]);
+
+  // The form is off while it is saved, and that took the focus from the button: it goes back there, unless the summary or the confirmation has it.
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !saving && document.activeElement === document.body) document.getElementById(SUBMIT_ID)?.focus({ preventScroll: true });
+    wasSaving.current = saving;
+  }, [saving]);
+
+  /**
+   * Enter goes on to the next field, and from the last one to Add item: typing down a delivery note must not record it after the
+   * first item. Only the button records (it is no submit button, so the browser has nothing to submit by itself).
+   */
+  function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // The item search uses Enter itself while its list is open, and so does an input method for what it composes.
+    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const from = event.target as HTMLElement;
+    // A key held down goes one step, not through the form and into a button.
+    if (event.repeat) event.preventDefault();
+    if (event.repeat || !from.matches('input, select')) return;
+    event.preventDefault();
+    // A search still waiting for its list keeps the focus: going on would leave the words behind and no item chosen.
+    if (from.matches('[role="combobox"]') && (from as HTMLInputElement).value.trim() !== '') return;
+    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(`input, select, #${ADD_ID}:enabled`)];
+    // Add item is off while a line has no item: on to that line's search.
+    const open = lines.find((l) => l.item === null);
+    (stops[stops.indexOf(from) + 1] ?? (open && document.getElementById(lineIds(open.key).item)))?.focus();
+  }
 
   /** The lines a submit sends: a line left blank is not one, unless it is all there is. */
   const sent = lines.some(begun) ? lines.filter(begun) : lines.slice(0, 1);
@@ -444,8 +473,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     }
   }
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function record() {
     refusedByServer.current = false;
     setErrors(NO_ERRORS);
     setRefused({});
@@ -499,7 +527,11 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     }
     remember(body.projectId);
     // The next one is another delivery or another trip: the type, project, day and place stay, the paper and the items go.
-    setLines([emptyLine()]);
+    // A line that was not sent stays: an item picked just before the press may arrive only now.
+    setLines((all) => {
+      const unsent = all.filter((l) => begun(l) && !sent.some((s) => s.key === l.key));
+      return unsent.length > 0 ? unsent : [emptyLine()];
+    });
     setSupplier('');
     setDocNo('');
     setTags((current) => ({ ...current, apartment: '' }));
@@ -540,7 +572,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
         <Button
           id={RECORD_ANOTHER_ID}
           className="min-h-11"
-          onClick={() => { setRecorded(null); focusNext.current = lineIds(lines[0]!.key).item; }}
+          onClick={() => { setRecorded(null); focusNext.current = lineIds(lines[0]!.key)[lines[0]!.item ? 'qty' : 'item']; }}
         >
           {t('movements:entry.confirm.recordAnother')}
         </Button>
@@ -584,8 +616,9 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const full = lines.length >= MOVEMENT_LINES_MAX;
 
   return (
-    <>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
+    <EnterKeyHint.Provider value="next">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
+      <form onSubmit={(event) => event.preventDefault()} onKeyDown={onKeyDown} noValidate className="entry-form space-y-5">
         <ErrorSummary id="several-form-errors" errors={summary} focusKey={submitCount} />
         {queued && (
           <div role="status" className="space-y-1 animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
@@ -594,107 +627,110 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
             {queued.backdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
           </div>
         )}
-        <SegmentedControl
-          name="several-type"
-          label={t('movements:entry.type')}
-          value={type}
-          options={(retry ? [type] : [MovementType.ISSUE, MovementType.RECEIPT]).map((value) => ({ value, label: t(`movements:types.${value}`) }))}
-          onChange={(value) => {
-            if (value === type) return;
-            setType(value as SeveralType);
-            setSupplier('');
-            setDocNo('');
-            setRefused({});
-            setBlocked({});
-            setRefusedTags({});
-            setSummaryShown(false);
-            edited();
-          }}
-        />
-        <SelectField
-          id="movement-project"
-          label={t('movements:entry.project')}
-          className="min-h-11"
-          value={projectId}
-          required
-          error={sharedError('project')}
-          onChange={(event) => { setProjectId(event.target.value); setTags(NO_TAGS); setRefusedTags({}); setRefused({}); setBlocked({}); edited(); }}
-        >
-          <option value="">{t('movements:entry.projectPlaceholder')}</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </SelectField>
-        {issuing && projectLists && (
-          <IssueFields
-            lists={projectLists}
-            tags={tags}
-            onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
-            refused={refusedTags}
-            hiddenIssueFields={hiddenIssueFields}
+        {/* Nothing changes while it is saved: what was typed meanwhile would be neither in the entry nor on the form after it. */}
+        <fieldset disabled={saving} className="min-w-0 space-y-5">
+          <SegmentedControl
+            name="several-type"
+            label={t('movements:entry.type')}
+            value={type}
+            options={(retry ? [type] : [MovementType.ISSUE, MovementType.RECEIPT]).map((value) => ({ value, label: t(`movements:types.${value}`) }))}
+            onChange={(value) => {
+              if (value === type) return;
+              setType(value as SeveralType);
+              setSupplier('');
+              setDocNo('');
+              setRefused({});
+              setBlocked({});
+              setRefusedTags({});
+              setSummaryShown(false);
+              edited();
+            }}
           />
-        )}
-        {!issuing && (
-          <SupplierFields
-            projectId={projectId}
-            supplier={supplier}
-            docNo={docNo}
-            onSupplier={(value) => { setSupplier(value); edited(); }}
-            onDocNo={(value) => { setDocNo(value); edited(); }}
-          />
-        )}
-        <CustomFieldInputs
-          entity={CustomFieldEntity.MOVEMENT}
-          definitions={customDefs}
-          values={customValues}
-          onChange={(values) => { setCustomValues(values); setCustomErrors([]); edited(); }}
-          errors={customErrors}
-        />
-        <Field
-          id="movement-date"
-          label={t('movements:entry.date')}
-          required
-          hint={date !== '' && date < today ? t('movements:entry.backdated') : undefined}
-          error={sharedError('future') ?? sharedError('date')}
-        >
-          <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
-        </Field>
-
-        <fieldset className="space-y-4">
-          <legend className="text-sm font-semibold text-ink">{t('movements:entry.several.lines')}</legend>
-          {lines.map((line, i) => (
-            <SeveralLine
-              key={line.key}
-              n={i + 1}
-              line={line}
-              projectId={projectId}
-              leavesStock={issuing}
-              priceLabel={priceLabel}
-              priceHint={i === 0 ? t('movements:entry.priceHint') : undefined}
-              errors={errors.lines[line.key]}
-              message={messageOf(line)}
-              blocked={blocked[line.key]}
-              refresh={refresh}
-              canRemove={lines.length > 1}
-              onChange={(change) => patch(line.key, change)}
-              onQtyBlur={(event) => onQtyBlur(line.key, event)}
-              onRemove={() => removeLine(line.key)}
+          <SelectField
+            id="movement-project"
+            label={t('movements:entry.project')}
+            className="min-h-11"
+            value={projectId}
+            required
+            error={sharedError('project')}
+            onChange={(event) => { setProjectId(event.target.value); setTags(NO_TAGS); setRefusedTags({}); setRefused({}); setBlocked({}); edited(); }}
+          >
+            <option value="">{t('movements:entry.projectPlaceholder')}</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </SelectField>
+          {issuing && projectLists && (
+            <IssueFields
+              lists={projectLists}
+              tags={tags}
+              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+              refused={refusedTags}
+              hiddenIssueFields={hiddenIssueFields}
             />
-          ))}
-          {full && <p className="text-sm text-ink-muted">{t('movements:entry.several.full', { max: MOVEMENT_LINES_MAX })}</p>}
-          {/* One empty line at a time: its picker is the only search box on the page. */}
-          <Button variant="secondary" className="min-h-11" disabled={full || lines.some((l) => l.item === null)} onClick={addLine}>
-            {t('movements:entry.several.add')}
-          </Button>
+          )}
+          {!issuing && (
+            <SupplierFields
+              projectId={projectId}
+              supplier={supplier}
+              docNo={docNo}
+              onSupplier={(value) => { setSupplier(value); edited(); }}
+              onDocNo={(value) => { setDocNo(value); edited(); }}
+            />
+          )}
+          <CustomFieldInputs
+            entity={CustomFieldEntity.MOVEMENT}
+            definitions={customDefs}
+            values={customValues}
+            onChange={(values) => { setCustomValues(values); setCustomErrors([]); edited(); }}
+            errors={customErrors}
+          />
+          <Field
+            id="movement-date"
+            label={t('movements:entry.date')}
+            required
+            hint={date !== '' && date < today ? t('movements:entry.backdated') : undefined}
+            error={sharedError('future') ?? sharedError('date')}
+          >
+            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
+          </Field>
+
+          <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-ink">{t('movements:entry.several.lines')}</legend>
+            {lines.map((line, i) => (
+              <SeveralLine
+                key={line.key}
+                n={i + 1}
+                line={line}
+                projectId={projectId}
+                leavesStock={issuing}
+                priceLabel={priceLabel}
+                priceHint={i === 0 ? t('movements:entry.priceHint') : undefined}
+                errors={errors.lines[line.key]}
+                message={messageOf(line)}
+                blocked={blocked[line.key]}
+                refresh={refresh}
+                canRemove={lines.length > 1}
+                onChange={(change) => patch(line.key, change)}
+                onQtyBlur={(event) => onQtyBlur(line.key, event)}
+                onRemove={() => removeLine(line.key)}
+              />
+            ))}
+            {full && <p className="text-sm text-ink-muted">{t('movements:entry.several.full', { max: MOVEMENT_LINES_MAX })}</p>}
+            {/* One empty line at a time: its picker is the only search box on the page. */}
+            <Button id={ADD_ID} variant="secondary" className="min-h-11" disabled={full || lines.some((l) => l.item === null)} onClick={addLine}>
+              {t('movements:entry.several.add')}
+            </Button>
+          </fieldset>
         </fieldset>
 
         <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-card/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
           {formError && <Alert>{formError}</Alert>}
           <ReadOnlyReason />
-          <Button type="submit" writes loading={saving} className="!min-h-14 w-full !text-lg">
+          <Button id={SUBMIT_ID} data-submit writes loading={saving} onClick={() => void record()} className="!min-h-14 w-full !text-lg">
             {t(retry ? 'offline:retry.submit' : 'movements:entry.several.submit')}
           </Button>
         </div>
       </form>
       {guard}
-    </>
+    </EnterKeyHint.Provider>
   );
 }

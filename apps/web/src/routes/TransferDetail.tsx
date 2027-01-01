@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, noteReference, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, noteReference, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, TransferStatus, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -55,10 +55,16 @@ function isAbove(typed: string, sent: string): boolean {
  * Offline (D-046): in offline mode, or when the read fails with NETWORK, an incoming DISPATCHED transfer opens from
  * the reference cache, its cached `canReceive` trusted. A receipt is then queued as TRANSFER_RECEIVE, and once one is
  * queued for this transfer the form is not offered again. Cancelling, and receiving the rest
- * of a short transfer (D-239), need the server and are not offered offline.
+ * of a short transfer (D-239), need the server. A transfer the server sent stays on the page when the signal goes, and so
+ * does what was typed under it: never replaced by the phone's copy, which may be older.
  */
 export function TransferDetail() {
   const { id = '' } = useParams();
+  // The search opens another transfer from here: a page of its own, so what was typed or said on this one does not go with it.
+  return <TransferPage key={id} id={id} />;
+}
+
+function TransferPage({ id }: { id: string }) {
   const { t, i18n } = useTranslation(['transfers', 'common', 'offline']);
   const api = useApi();
   const { forError } = useErrorText();
@@ -72,18 +78,44 @@ export function TransferDetail() {
   const [queuedBackdate, setQueuedBackdate] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // D-239: why the rest was refused because the transfer had changed; it outlives the form, which starts over on the new figures.
+  // D-239: the transfer had changed: why a send was refused, or that something else is missing now. It outlives the form.
   const [changed, setChanged] = useState<string | null>(null);
+  /** The parts received here: each starts the form of D-239 afresh. Nothing else may, or a typed quantity is lost. */
+  const [parts, setParts] = useState(0);
   const [cancelling, setCancelling] = useState(false);
 
+  /** What is on the page came from the server. */
+  const fromServer = useRef(false);
+  /** Reads and answers in order: a read begun before a receipt made here, and answered after it, must not put the old figures back. */
+  const order = useRef({ last: 0, shown: 0 });
+  const show = useCallback((next: TransferView, turn = (order.current.last += 1)) => {
+    if (turn < order.current.shown) return;
+    order.current.shown = turn;
+    setView(next);
+    setLoadError(null);
+  }, []);
   const load = useCallback(async () => {
+    const turn = (order.current.last += 1);
     try {
-      setView(await read(() => api.getTransfer(id), (reference) => transferFromCache(reference, id)));
-      setLoadError(null);
+      let answered = false;
+      const next = await read(
+        async () => {
+          const answer = await api.getTransfer(id);
+          answered = true;
+          return answer;
+        },
+        (reference) => (fromServer.current ? null : transferFromCache(reference, id)),
+      );
+      if (answered) fromServer.current = true;
+      show(next, turn);
     } catch (failure) {
-      setLoadError(isNetworkFailure(failure) ? t('offline:transfer.notCached') : forError(failure));
+      if (turn < order.current.last) return;
+      if (!isNetworkFailure(failure)) setLoadError(forError(failure));
+      else if (!fromServer.current) setLoadError(t('offline:transfer.notCached'));
+      // Still on the page. Offline the app says so itself; online, it may be out of date, and can be read again.
+      else setLoadError(offline ? null : forError(failure));
     }
-  }, [api, forError, id, read, t]);
+  }, [api, forError, id, offline, read, show, t]);
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
@@ -135,19 +167,25 @@ export function TransferDetail() {
             {view.canReceive && !queued && (
               <ReceiveForm
                 view={view}
-                onReceived={(next) => { setView(next); setNotice(t('transfers:receive.done')); }}
+                onReceived={(next) => { show(next); setNotice(t('transfers:receive.done')); }}
                 onQueued={(backdate) => { setQueuedBackdate(backdate); setQueued(true); }}
                 onStale={() => void load()}
               />
             )}
             {changed && <Alert>{changed}</Alert>}
-            {view.canReceiveRest && !offline && (
+            {view.canReceiveRest && (
               <RestForm
-                key={view.lines.map((l) => l.shortQty).join()}
+                key={parts}
                 view={view}
-                onReceived={(next) => { setView(next); setChanged(null); setNotice(t('transfers:rest.done')); }}
-                onStale={(why) => { setChanged(why); setNotice(null); void load(); }}
+                offline={offline}
+                onAttempt={() => { setChanged(null); setNotice(null); }}
+                onReceived={(next) => { show(next); setParts((n) => n + 1); setChanged(null); setNotice(t('transfers:rest.done')); }}
+                onMoved={() => { setChanged(t('transfers:rest.changed')); setNotice(null); }}
+                onStale={(why) => { setChanged(why); void load(); }}
               />
+            )}
+            {view.toArchived && view.status === TransferStatus.PARTIALLY_RECEIVED && (
+              <p className="text-sm text-ink-muted">{t('transfers:rest.archived', { project: `\u2068${view.to.name}\u2069` })}</p>
             )}
             {view.canCancel && !offline && (
               <Button variant="secondary" writes className="min-h-11 !text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
@@ -156,7 +194,7 @@ export function TransferDetail() {
               <CancelDialog
                 transferId={view.id}
                 onClose={() => setCancelling(false)}
-                onCancelled={(next) => { setCancelling(false); setView(next); }}
+                onCancelled={(next) => { setCancelling(false); show(next); }}
                 onStale={() => { setCancelling(false); void load(); }}
               />
             )}
@@ -395,11 +433,17 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
 
 /**
  * D-239: what has arrived since a short receipt. Only the short lines, each filled with what is missing; a line left at 0
- * is not sent. Online only: the phone's copy holds transfers in transit, not short ones.
+ * is not sent. Received online only: without a signal the form stays, with its button off. When the transfer is read again
+ * and something else is missing, what was typed stays and the rest follows the new figures.
  */
-function RestForm({ view, onReceived, onStale }: {
+function RestForm({ view, offline, onAttempt, onReceived, onMoved, onStale }: {
   view: TransferView;
+  offline: boolean;
+  /** Before each send, refused ones too: what an earlier send said no longer stands. */
+  onAttempt: () => void;
   onReceived: (next: TransferView) => void;
+  /** The transfer was read again, and something else is missing than the form showed. */
+  onMoved: () => void;
   /** The transfer is no longer what the form shows: says why, and has the page read again. */
   onStale: (why: string) => void;
 }) {
@@ -410,7 +454,8 @@ function RestForm({ view, onReceived, onStale }: {
   const locale = i18n.language as LocaleValue;
   const timeZone = useCompanyTimeZone();
   const short = view.lines.filter((l) => l.shortQty !== null && dec(l.shortQty).greaterThan(0));
-  const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(short.map((l) => [l.id, l.shortQty!])));
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const qtyOf = (l: TransferLineView) => typed[l.id] ?? l.shortQty!;
   const [date, setDate] = useState(() => dayInZone(new Date(), timeZone));
   /** As in ReceiveForm: kept until the form is edited, so sending it again after a lost answer is one receipt. */
   const commandId = useRef<string | null>(null);
@@ -418,19 +463,29 @@ function RestForm({ view, onReceived, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { guard } = useUnsavedChanges(short.some((l) => qtys[l.id] !== l.shortQty));
+  const { guard } = useUnsavedChanges(short.some((l) => qtyOf(l) !== l.shortQty));
+
+  const missing = view.lines.map((l) => l.shortQty).join();
+  const shown = useRef(missing);
+  useEffect(() => {
+    if (shown.current === missing) return;
+    shown.current = missing;
+    onMoved();
+  }, [missing, onMoved]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (offline) return;
+    onAttempt();
     setFailure(null);
-    const arrived = short.filter((l) => !/^0*(\.0*)?$/.test((qtys[l.id] ?? '').trim()));
+    const arrived = short.filter((l) => !/^0*(\.0*)?$/.test(qtyOf(l).trim()));
     const body = {
       occurredAt: instantFor(date, new Date(), timeZone),
       // With the figure shown: a send edited after a lost answer must not be added to the one that did land.
-      lines: arrived.map((l) => ({ lineId: l.id, qty: (qtys[l.id] ?? '').trim(), missingQty: l.shortQty! })),
+      lines: arrived.map((l) => ({ lineId: l.id, qty: qtyOf(l).trim(), missingQty: l.shortQty! })),
     };
     const issues = receiveRestSchema.safeParse(body).error?.issues ?? [];
-    const invalid = new Set(arrived.filter((l, i) => isAbove(qtys[l.id] ?? '', l.shortQty!) || issues.some((s) => s.path[0] === 'lines' && s.path[1] === i)).map((l) => l.id));
+    const invalid = new Set(arrived.filter((l, i) => isAbove(qtyOf(l), l.shortQty!) || issues.some((s) => s.path[0] === 'lines' && s.path[1] === i)).map((l) => l.id));
     const early = view.receivedAt !== null && date < dayInZone(view.receivedAt, timeZone);
     const invalidDate = early || issues.some((s) => s.path[0] === 'occurredAt');
     setBad(invalid);
@@ -470,8 +525,8 @@ function RestForm({ view, onReceived, onStale }: {
               ltr
               className="min-h-11"
               inputMode="decimal"
-              value={qtys[line.id] ?? ''}
-              onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+              value={qtyOf(line)}
+              onChange={(event) => { commandId.current = null; setTyped((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
             />
           </Field>
         ))}
@@ -487,7 +542,8 @@ function RestForm({ view, onReceived, onStale }: {
           />
         </Field>
         <ReadOnlyReason />
-        <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
+        {offline && <p role="status" className="text-sm text-warning-700">{t('transfers:rest.offline')}</p>}
+        <Button type="submit" writes loading={saving} disabled={offline} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
       </form>
       {guard}
     </Card>
