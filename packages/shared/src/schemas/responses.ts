@@ -234,7 +234,7 @@ export const transferLineViewSchema = z
   })
   .strict();
 
-/** `GET /transfers/:id`, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+/** `GET /transfers/:id`, and what dispatch, receive, receive-rest and cancel answer. `canReceive`, `canReceiveRest` and `canCancel` are the server's verdicts. */
 export const transferViewSchema = z
   .object({
     id: uuid,
@@ -256,10 +256,54 @@ export const transferViewSchema = z
     discrepancyValue: decimal,
     canReceive: z.boolean(),
     canCancel: z.boolean(),
+    /** D-239: short, and this reader may receive what has arrived since. */
+    canReceiveRest: z.boolean(),
     lines: z.array(transferLineViewSchema),
   })
   .strict();
 export type TransferViewResponse = z.infer<typeof transferViewSchema>;
+
+// ---------------------------------------------------------------- all movements (M38)
+
+/**
+ * One row of `GET /movements` (D-241): a movement with its item and project named. The marks are the item card's; there
+ * is no running balance, which has no meaning across items, and no row action: those stay on the card.
+ */
+export const movementListRowSchema = z
+  .object({
+    id: uuid,
+    type: z.string(),
+    direction: z.nativeEnum(MovementDirection),
+    occurredAt: instant,
+    project: ref,
+    item: z.object({ id: uuid, code: z.string(), nameEn: z.string().nullable(), nameAr: z.string().nullable(), unit: z.string() }).strict(),
+    qty: decimal,
+    unitPrice: decimal.nullable(),
+    unitCost: decimal.nullable(),
+    totalValue: decimal.nullable(),
+    pricePending: z.boolean(),
+    supplier: z.string().nullable(),
+    docNo: z.string().nullable(),
+    block: z.string().nullable(),
+    floor: z.string().nullable(),
+    apartment: z.string().nullable(),
+    element: z.string().nullable(),
+    supervisor: z.string().nullable(),
+    customFields: z.record(z.string(), z.string().nullable()).nullable(),
+    voided: z.boolean(),
+    voidReason: z.string().nullable(),
+    /** Null for a VOID, whose reason is on the row it reverses. */
+    reason: z.string().nullable(),
+    returnReason: z.nativeEnum(ReturnReason).nullable(),
+    returnNote: z.string().nullable(),
+    transferId: uuid.nullable(),
+  })
+  .strict();
+export type MovementListRow = z.infer<typeof movementListRowSchema>;
+
+/** `GET /movements`, newest first. */
+export const movementListSchema = z.object({ rows: z.array(movementListRowSchema), nextCursor: nextCursorSchema }).strict();
+export type MovementListResponse = z.infer<typeof movementListSchema>;
 
 // ---------------------------------------------------------------- global search (M23-b)
 

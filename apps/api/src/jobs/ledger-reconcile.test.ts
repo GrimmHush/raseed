@@ -85,7 +85,7 @@ const line = (overrides: Partial<TransferLineCopy> = {}): TransferLineCopy => ({
   lineUnitCost: '820',
   outMovementId: 'out',
   outUnitCost: '820',
-  inMovementId: 'in',
+  inMovementIds: ['in'],
   ...overrides,
 });
 
@@ -160,6 +160,17 @@ describe('compareLedger (C7, D-122)', () => {
     ]);
   });
 
+  it('a line received in parts has every TRANSFER_IN checked: a drift on the second alone is reported (D-239)', () => {
+    const second: Spec = { id: 'in2', type: 'TRANSFER_IN', direction: MovementDirection.IN, qty: '5', sourceUnitCost: '820', occurredAt: day(6) };
+    const both = line({ inMovementIds: ['in', 'in2'] });
+    const clean = healthy([...destination, second]);
+    expect(compareLedger(clean.rows, clean.balance, clean.replayed, [both], NO_CHECKPOINTS)).toEqual([]);
+    const drifted = healthy([...destination, { ...second, sourceUnitCost: '800' }]);
+    expect(compareLedger(drifted.rows, drifted.balance, drifted.replayed, [both], NO_CHECKPOINTS)).toEqual([
+      { field: 'movement.sourceUnitCost', movementId: 'in2', stored: '800', expected: '820' },
+    ]);
+  });
+
   it('a stale TransferLine.unitCost is reported on the source ledger, with the line id', () => {
     const src = healthy(source);
     expect(compareLedger(src.rows, src.balance, src.replayed, [line({ lineUnitCost: '810' })], NO_CHECKPOINTS)).toEqual([
@@ -173,7 +184,7 @@ describe('compareLedger (C7, D-122)', () => {
   it('a line whose TRANSFER_OUT is not live in this ledger, or with no TRANSFER_IN, checks nothing it cannot see', () => {
     const src = healthy(source);
     // In transit: no TRANSFER_IN yet.
-    expect(compareLedger(src.rows, src.balance, src.replayed, [line({ inMovementId: null })], NO_CHECKPOINTS)).toEqual([]);
+    expect(compareLedger(src.rows, src.balance, src.replayed, [line({ inMovementIds: [] })], NO_CHECKPOINTS)).toEqual([]);
     // Another ledger's line.
     expect(compareLedger(src.rows, src.balance, src.replayed, [line({ outMovementId: 'elsewhere', lineUnitCost: '1' })], NO_CHECKPOINTS)).toEqual([]);
   });

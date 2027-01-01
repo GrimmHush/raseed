@@ -10,9 +10,10 @@ import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { isolateName, isolateValues } from '../components/isolateName';
-import { displayName } from '../components/itemName';
+import { displayName, isolatedItemName } from '../components/itemName';
 import { formatInstant, formatRelative } from '../components/relativeTime';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
+import { refusedLineOf, severalFieldErrors } from '../components/severalBody';
 import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../components/ui/Button';
@@ -212,9 +213,14 @@ interface EntryFacts {
   route: { from: string; to: string } | null;
   /** The entry's own reason (a return's or an adjustment's), if any. */
   entryReason: string | null;
+  /** An entry of several items (D-240), line by line: the item's name for a plain sentence, its unit, and what to show of it. */
+  lines: { name: string; unit: string | null; qty: string | null; detail: string }[];
   /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
   extra: [label: string, value: string][];
 }
+
+/** The commands of several items, by the single entry each is made of. */
+const LINES_OF: Partial<Record<string, string>> = { [SyncCommandType.RECEIPT_LINES]: SyncCommandType.RECEIPT, [SyncCommandType.ISSUE_LINES]: SyncCommandType.ISSUE };
 
 const itemSeparator = (locale: LocaleValue) => (locale === 'ar' ? '، ' : ', ');
 
@@ -223,7 +229,7 @@ function useEntryFacts() {
   const timeZone = useCompanyTimeZone();
   const sessionCurrency = useAuth().session?.company.currency;
   const locale = i18n.language as LocaleValue;
-  return useCallback((command: Pick<OutboxCommand, 'type' | 'payload' | 'item'>, reference: CachedReference | null): EntryFacts => {
+  return useCallback((command: Pick<OutboxCommand, 'type' | 'payload' | 'item' | 'items'>, reference: CachedReference | null): EntryFacts => {
     const p = (command.payload ?? {}) as Record<string, unknown>;
     // A queued entry shows the company's current label: it is a label, never converted.
     const currency = t(`common:currency.${sessionCurrency ?? reference?.data.company.currency ?? DEFAULT_CURRENCY}`);
@@ -243,14 +249,35 @@ function useEntryFacts() {
         project: transfer ? t('offline:sync.fromTo', { from: transfer.from.name, to: transfer.to.name }) : t('offline:sync.unknownProject'),
         route: transfer ? { from: transfer.from.name, to: transfer.to.name } : null,
         entryReason: null,
+        lines: [],
         extra: [],
       };
     }
+    const singleType = LINES_OF[command.type];
+    const rawLines = singleType && Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [];
+    const lines = rawLines.map((line, i) => {
+      const own = reference?.data.items.find((x) => x.id === line.itemId) ?? command.items?.[i];
+      const amount = str(line.qty);
+      const qty = amount ? (own ? formatQtyUnit(amount, own.unit, locale) : formatQty(amount, locale)) : null;
+      const price = str(line.unitPrice);
+      const expiry = str(line.expiryDate);
+      return {
+        name: own ? isolatedItemName(own, locale) : t('offline:sync.unknownItem'),
+        unit: own?.unit ?? null,
+        qty,
+        detail: [
+          qty,
+          price && t('offline:sync.facts.other', { label: t('movements:entry.price', { currency }), value: price }),
+          expiry && t('offline:sync.facts.other', { label: t('movements:entry.expiry'), value: expiry }),
+        ].filter(Boolean).join(itemSeparator(locale)),
+      };
+    });
     const item = reference?.data.items.find((i) => i.id === p.itemId) ?? command.item;
     const project = reference?.data.projects.find((x) => x.id === p.projectId);
     const qtyNumber = str(p.qty);
     const unit = item?.unit ?? null;
-    const typeLabel = ENTRY_TYPES.has(command.type) ? t(`movements:types.${command.type}`) : command.type;
+    const shownType = singleType ?? command.type;
+    const typeLabel = ENTRY_TYPES.has(shownType) ? t(`movements:types.${shownType}`) : command.type;
     const reasonKey = str(p.returnReason);
     const entryReason = reasonKey
       ? [t(`movements:entry.returnReasons.${reasonKey}`, { defaultValue: reasonKey }), str(p.returnNote)].filter(Boolean).join(' — ')
@@ -267,9 +294,11 @@ function useEntryFacts() {
       const value = str(p[tag]);
       if (value) extra.push([t(`movements:entry.tags.${tag}`), value]);
     }
+    // Each line with its own figures: a stores manager records a refused entry from the copied text.
+    for (const line of lines) extra.push([line.name, line.detail]);
     return {
       typeLabel,
-      item: item ? `${item.code} ${displayName(item, locale)}` : t('offline:sync.unknownItem'),
+      item: singleType ? t('offline:sync.items', { count: lines.length }) : item ? `${item.code} ${displayName(item, locale)}` : t('offline:sync.unknownItem'),
       itemParts: item ? [{ code: item.code, name: displayName(item, locale) }] : [],
       qty: qtyNumber ? (unit ? formatQtyUnit(qtyNumber, unit, locale) : formatQty(qtyNumber, locale)) : null,
       qtyNumber, unit,
@@ -277,12 +306,13 @@ function useEntryFacts() {
       project: project?.name ?? t('offline:sync.unknownProject'),
       route: null,
       entryReason,
+      lines,
       extra,
     };
   }, [t, timeZone, locale, sessionCurrency]);
 }
 
-function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload' | 'item'>; reference: CachedReference | null }) {
+function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload' | 'item' | 'items'>; reference: CachedReference | null }) {
   const { t, i18n } = useTranslation('offline');
   const facts = useEntryFacts()(command, reference);
   const route = facts.route
@@ -295,6 +325,11 @@ function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'ty
   return (
     <div className="space-y-0.5">
       <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item }, { type: facts.typeLabel })}</p>
+      {facts.lines.length > 0 && (
+        <ul className="text-ink" data-testid="entry-lines">
+          {facts.lines.map((line, i) => <li key={i}>{t('sync.facts.other', { label: line.name, value: line.qty ?? '' })}</li>)}
+        </ul>
+      )}
       <p className="text-ink-muted">
         {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi>{facts.qty}</bdi> })}</span>{' · '}</>}
         {facts.date && <><span>{isolateValues(t, 'sync.facts.date', { value: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi> })}</span>{' · '}</>}
@@ -330,9 +365,12 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   // Ruling F-3: an id the server already holds may be this very entry, recorded; it is retried only after
   // the user confirms, and never edited into a new one from here.
   const idConflict = code === ERROR_CODES.SYNC_ID_CONFLICT;
-  const isMovement = ENTRY_TYPES.has(issue.command.type) && !idConflict;
+  const several = LINES_OF[issue.command.type] !== undefined;
+  const isMovement = (several || ENTRY_TYPES.has(issue.command.type)) && !idConflict;
+  // D-240: the whole entry is refused for one of its lines; the refusal says which.
+  const refusedLine = several ? facts.lines[refusedLineOf(code, details) ?? -1] : undefined;
   const canRequestApproval = code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && issue.command.type === SyncCommandType.ISSUE;
-  const reasonText = reasonFor();
+  const reasonText = refusedLine ? t('offline:sync.facts.other', { label: refusedLine.name, value: reasonFor() }) : reasonFor();
 
   /** The reason in words: the errors.json text, with the figures or guidance the code calls for (B6, B8). */
   function reasonFor(): string {
@@ -340,13 +378,15 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
       const available = asString(details.available);
       const requested = asString(details.requested);
       if (available !== null && requested !== null) {
-        const withUnit = (qty: string) => (facts.unit ? formatQtyUnit(qty, facts.unit, locale) : formatQty(qty, locale));
+        const unit = refusedLine?.unit ?? facts.unit;
+        const withUnit = (qty: string) => (unit ? formatQtyUnit(qty, unit, locale) : formatQty(qty, locale));
         return t('offline:reasons.insufficient', {
           available: withUnit(available), requested: withUnit(requested),
         });
       }
       if (Array.isArray(details.addedAt)) return t('offline:reasons.insufficientLater', { date: facts.date ?? '' });
     }
+    if (several && code === ERROR_CODES.PLAN_APPROVAL_REQUIRED) return `${forCode(code)} ${t('movements:entry.several.overPlan')}`;
     if (code === ERROR_CODES.BACKDATE_NOT_ALLOWED) return t('offline:reasons.BACKDATE_NOT_ALLOWED');
     if (code === ERROR_CODES.SYNC_WRONG_DEVICE) return t('offline:reasons.SYNC_WRONG_DEVICE');
     if (code === ERROR_CODES.SYNC_ID_CONFLICT) return t('offline:reasons.SYNC_ID_CONFLICT');
@@ -363,8 +403,20 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   // A VALIDATION_FAILED refusal names its fields; the entry form's words for them are reused.
-  const fieldTexts = Object.keys(movementFieldErrors(issue.fields ?? [])).map((key) => t(`movements:entry.errors.${key}`));
+  const fieldTexts = several ? severalTexts() : Object.keys(movementFieldErrors(issue.fields ?? [])).map((key) => t(`movements:entry.errors.${key}`));
   const overPlanLines = canRequestApproval && Array.isArray(details.lines) ? (details.lines as OverPlanLine[]) : [];
+
+  /** The same for several items: a line's problem is said with its item. */
+  function severalTexts(): string[] {
+    const found = severalFieldErrors(issue.fields ?? []);
+    return [
+      ...Object.keys(found.shared).map((key) => t(`movements:entry.errors.${key}`)),
+      ...Object.entries(found.lines).flatMap(([i, line]) => Object.keys(line).map((key) => t('offline:sync.facts.other', {
+        label: facts.lines[Number(i)]?.name ?? t('offline:sync.unknownItem'),
+        value: t(key === 'duplicate' ? 'movements:entry.several.duplicate' : `movements:entry.errors.${key}`),
+      }))),
+    ];
+  }
 
   async function retry() {
     setConfirming(null);
@@ -494,7 +546,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
           <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-ink-subtle">{t('offline:sync.editRetry')}</span>
         )}
         {isMovement && !busy && (
-          <Link to={`/movements/new?retry=${encodeURIComponent(issue.id)}`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 underline">
+          <Link to={`/movements/${several ? 'several' : 'new'}?retry=${encodeURIComponent(issue.id)}`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 underline">
             {t('offline:sync.editRetry')}
           </Link>
         )}

@@ -640,10 +640,11 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           await send('patch', `/movements/${aPendingMovementId}/price`, aMgr, { unitPrice: '150' }).expect(200);
         });
 
-        it('projects: A cannot rename, reconfigure or archive B project', async () => {
+        it('projects: A cannot rename, reconfigure, archive or restore B project', async () => {
           const before = await snapshot(b.companyId);
           await notFound(send('patch', `/projects/${b.projectId}`, aMgmt, { name: 'hijacked', extraSeats: 50 }));
           await notFound(send('post', `/projects/${b.projectId}/archive`, aMgmt));
+          await notFound(send('post', `/projects/${b.projectId}/restore`, aMgmt));
           expect(await snapshot(b.companyId)).toEqual(before);
           // Controls: the same two routes succeed on A's own project, so the 404s above are
           // about B's id and not about a route that answers 404 for everyone. Without them,

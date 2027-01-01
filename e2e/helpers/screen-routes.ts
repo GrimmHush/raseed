@@ -39,7 +39,9 @@ export const SCREEN_ROUTES: Route[] = [
   { name: 'items-new', path: () => '/items/new', roles: ['STORES_MANAGER'] },
   { name: 'items-edit', path: (s) => `/items/${s.item.id}/edit`, roles: ['STORES_MANAGER'] },
   { name: 'items-card', path: (s) => `/items/${s.item.id}/card`, roles: ALL_ROLES },
+  { name: 'movements', path: () => '/movements', roles: ALL_ROLES },
   { name: 'movements-new', path: () => '/movements/new', roles: ENTRY },
+  { name: 'movements-several', path: () => '/movements/several', roles: ENTRY },
   // The storekeeper has no row he may correct directly in the seed (his issue inside the window carries a pending
   // request; the older one is past the window), so his correction screen is the request one.
   {

@@ -59,6 +59,8 @@ export const ERROR_CODES = {
   ITEM_INACTIVE: 'ITEM_INACTIVE',
   INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
   PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
+  /** D-238: only an archived project can be restored. */
+  PROJECT_NOT_ARCHIVED: 'PROJECT_NOT_ARCHIVED',
   BACKDATE_NOT_ALLOWED: 'BACKDATE_NOT_ALLOWED',
   PRICE_NOT_ALLOWED: 'PRICE_NOT_ALLOWED',
   /**
@@ -95,6 +97,8 @@ export const ERROR_CODES = {
   TRANSFER_NOT_IN_TRANSIT: 'TRANSFER_NOT_IN_TRANSIT',
   /** The received lines do not match the transfer's dispatched lines (missing, unknown, or over-received). */
   TRANSFER_LINES_MISMATCH: 'TRANSFER_LINES_MISMATCH',
+  /** D-239: nothing is missing from the transfer: it was received in full, is still in transit, or was cancelled. */
+  TRANSFER_NOT_SHORT: 'TRANSFER_NOT_SHORT',
   /** The project cannot be archived while transfers to or from it are still in transit. */
   PROJECT_HAS_TRANSFERS_IN_TRANSIT: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT',
 
@@ -417,6 +421,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   ITEM_INACTIVE: [409],
   INSUFFICIENT_STOCK: [409],
   PROJECT_ARCHIVED: [409],
+  PROJECT_NOT_ARCHIVED: [409],
   BACKDATE_NOT_ALLOWED: [403],
   PRICE_NOT_ALLOWED: [403],
   PRICE_NOT_PENDING: [409],
@@ -435,6 +440,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   TRANSFER_SAME_PROJECT: [],
   TRANSFER_NOT_IN_TRANSIT: [409],
   TRANSFER_LINES_MISMATCH: [409],
+  TRANSFER_NOT_SHORT: [409],
   PROJECT_HAS_TRANSFERS_IN_TRANSIT: [409],
   CURRENCY_LOCKED: [409],
   INVALID_TIMEZONE: [422],

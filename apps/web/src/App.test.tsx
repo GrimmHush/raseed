@@ -41,6 +41,7 @@ describe('navigation targets', () => {
     expect(isRealRoute('/plan')).toBe(true);
     expect(isRealRoute('/assets')).toBe(true);
     expect(isRealRoute('/reports')).toBe(true);
+    expect(isRealRoute('/movements')).toBe(true); // M38: beside /movements/new
     expect(isRealRoute('/imports')).toBe(true);
     expect(isRealRoute('/imports/guide')).toBe(true);
     expect(isRealRoute('/assets/a1')).toBe(true);
@@ -66,8 +67,8 @@ describe('offline screens (M12 Task 2)', () => {
       .map((route) => route.element)
       .filter((element) => isValidElement<{ offlineOk?: boolean }>(element) && element.type === RequireAuth && element.props.offlineOk === true)
       .map(screenOf);
-    // Control: the walk finds the five screens D-046 and M8 mark, not an empty list.
-    expect(offlineOk).toHaveLength(5);
+    // Control: the walk finds the six screens D-046, M8 and D-240 mark, not an empty list.
+    expect(offlineOk).toHaveLength(6);
     expect(new Set(offlineOk)).toEqual(new Set(OFFLINE_SCREENS));
   });
 

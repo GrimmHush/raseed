@@ -54,6 +54,7 @@ export interface EnqueueInput {
   userName: string;
   deviceId: string;
   item?: OutboxItem;
+  items?: OutboxItem[];
 }
 
 /**
@@ -84,6 +85,7 @@ export async function enqueueCommand(input: EnqueueInput): Promise<OutboxCommand
       userName: input.userName,
       deviceId: input.deviceId,
       ...(input.item ? { item: input.item } : {}),
+      ...(input.items ? { items: input.items } : {}),
     };
     await db.outbox.put(row);
     return row;
@@ -217,6 +219,7 @@ export async function enqueueReplacingIssue(issueId: string, input: EnqueueInput
       userName: input.userName,
       deviceId: input.deviceId,
       ...(input.item ? { item: input.item } : {}),
+      ...(input.items ? { items: input.items } : {}),
     };
     await db.outbox.put(row);
     await db.issues.delete(issueId);
@@ -253,8 +256,8 @@ export interface CommandEffect {
   sign: 1 | -1;
 }
 
-const INBOUND = new Set<string>([SyncCommandType.RECEIPT, SyncCommandType.RETURN_FROM_SITE, SyncCommandType.OPENING_BALANCE]);
-const OUTBOUND = new Set<string>([SyncCommandType.ISSUE, SyncCommandType.RETURN_TO_SUPPLIER]);
+const INBOUND = new Set<string>([SyncCommandType.RECEIPT, SyncCommandType.RECEIPT_LINES, SyncCommandType.RETURN_FROM_SITE, SyncCommandType.OPENING_BALANCE]);
+const OUTBOUND = new Set<string>([SyncCommandType.ISSUE, SyncCommandType.ISSUE_LINES, SyncCommandType.RETURN_TO_SUPPLIER]);
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const isQty = (v: string | null): v is string => v !== null && /^\d+(\.\d+)?$/.test(v.trim());
@@ -263,6 +266,7 @@ const isQty = (v: string | null): v is string => v !== null && /^\d+(\.\d+)?$/.t
  * What a queued command does to stock. The movement types carry their project, item and qty;
  * ADJUSTMENT goes by `payload.direction`. TRANSFER_RECEIVE carries only line ids, so its lines are
  * looked up in the cached incoming transfers; a transfer the cache does not hold counts for nothing.
+ * RECEIPT_LINES and ISSUE_LINES (D-240) carry one project and an item and qty a line: one effect a line.
  */
 export function commandEffects(command: Pick<OutboxCommand, 'type' | 'payload'>, reference: CachedReference | null): CommandEffect[] {
   const p = (command.payload ?? {}) as Record<string, unknown>;
@@ -278,14 +282,19 @@ export function commandEffects(command: Pick<OutboxCommand, 'type' | 'payload'>,
     return effects;
   }
   const projectId = str(p.projectId);
-  const itemId = str(p.itemId);
-  const qty = str(p.qty);
-  if (!projectId || !itemId || !isQty(qty)) return [];
+  if (!projectId) return [];
   let sign: 1 | -1 | null = null;
   if (INBOUND.has(command.type)) sign = 1;
   else if (OUTBOUND.has(command.type)) sign = -1;
   else if (command.type === SyncCommandType.ADJUSTMENT) sign = p.direction === 'IN' ? 1 : p.direction === 'OUT' ? -1 : null;
-  return sign === null ? [] : [{ projectId, itemId, qty, sign }];
+  if (sign === null) return [];
+  const effects: CommandEffect[] = [];
+  for (const line of Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [p]) {
+    const itemId = str(line?.itemId);
+    const qty = str(line?.qty);
+    if (itemId && isQty(qty)) effects.push({ projectId, itemId, qty, sign });
+  }
+  return effects;
 }
 
 export type BalanceCheckStatus = 'ok' | 'warn' | 'block';

@@ -48,6 +48,11 @@ describe('what the next payment changes (D-229)', () => {
     expect(sameHolding(kept.now, kept.next)).toBe(true);
     expect(kept.now.extraProjects).toBe(3);
   });
+
+  it('fewer seats never goes below none: the project may have come back from the archive without them (D-238)', () => {
+    const none = { ...today, seats: { ...today.seats, a: 0 } };
+    expect(applyStep(none, none, { kind: 'FEWER_SEATS', projectId: 'a', qty: 2 }).next.seats).toMatchObject({ a: 0 });
+  });
 });
 
 describe('something lowered at once while other changes wait (D-229)', () => {

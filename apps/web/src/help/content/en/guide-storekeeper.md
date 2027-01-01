@@ -12,6 +12,8 @@ You keep the stock of one project. Record each thing when it happens, on your ph
 
 If you see a price box and do not know the price, leave it empty. The accountant enters it later.
 
+When one delivery brings several items, choose **Several items**: type the supplier and the delivery note once, then add each item. It works for an issue too.
+
 # 2. Goods go to the site: record an issue
 
 ![The same screen with Issue chosen: it shows the quantity available, and the box for the block](/guide/roles/en/storekeeper-issue.png "360x760")

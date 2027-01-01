@@ -275,6 +275,27 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       for (const field of ['transferLine.unitCost:1', 'movement.unitCost:1', 'balance.missing:1']) expect(event).toContain(field);
     });
 
+    it('a transfer received in parts is clean after a late price, and a stale cost on its second part alone is found (D-239)', async () => {
+      await seedBusyLedger();
+      const sm = f.tokens.storesManager;
+      const [projectP1, projectP2, item] = [f.ids.projectP1!, f.ids.projectP2!, f.ids.item!];
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      // The seed received 3 of the 5 sent to P1. A receipt at P2 dated before that dispatch then moves its cost.
+      await http().post(`/transfers/${f.ids.transferToP1}/receive-rest`).set('authorization', `Bearer ${sm}`)
+        .send({ occurredAt: ago(15), lines: [{ lineId: f.ids.transferToP1Line, qty: '1' }] }).expect(201);
+      await http().post('/movements/receipt').set('authorization', `Bearer ${sm}`)
+        .send({ projectId: projectP2, itemId: item, qty: '10', unitPrice: '5000', occurredAt: ago(90) }).expect(201);
+      const ins = await ctx.owner.movement.findMany({ where: { type: 'TRANSFER_IN', transferLineId: f.ids.transferToP1Line! }, orderBy: { createdAt: 'asc' } });
+      expect(ins).toHaveLength(2);
+      expect(ins[1]!.sourceUnitCost!.toString()).toBe(ins[0]!.sourceUnitCost!.toString());
+      expect(await runAll()).toEqual([{ job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: null }]);
+
+      await ctx.owner.$executeRaw`UPDATE movements SET "sourceUnitCost" = "sourceUnitCost" + 1 WHERE id = ${ins[1]!.id}::uuid`;
+      await runAll();
+      const found = lines.filter((l) => l.includes('field=movement.sourceUnitCost')).map((l) => JSON.parse(l).msg);
+      expect(found).toEqual([`reconcile mismatch company=${f.companyId} project=${projectP1} item=${item} field=movement.sourceUnitCost movement=${ins[1]!.id}`]);
+    });
+
     it('a drift that a write fixes before the re-check takes its locks is not reported (the re-check, D-122)', async () => {
       await seedBusyLedger();
       const [projectP2, item] = [f.ids.projectP2!, f.ids.item!];

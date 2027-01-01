@@ -69,6 +69,9 @@ import type {
   ItemDetailResponse,
   ItemPageResponse,
   ItemSummaryResponse,
+  MovementListResponse,
+  MovementListRow,
+  MovementTypeValue,
   ItemResponse,
   ProjectListResponse,
   ProjectResponse,
@@ -207,6 +210,10 @@ export type ItemPage = ItemPageResponse;
 export interface ItemListParams {
   /** Matched against code, English name and Arabic name at once; the server escapes % and _. */
   q?: string;
+  categoryId?: string;
+  active?: boolean;
+  /** D-237: only items the low-stock alerts name, in the projects the reader reaches. */
+  belowMin?: boolean;
   cursor?: string;
 }
 
@@ -225,6 +232,9 @@ export type IssueBody = MovementBody & {
   block?: string; floor?: string; apartment?: string; element?: string; supervisor?: string;
   customFields?: Record<string, string | null>;
 };
+/** D-240: several items on one receipt or issue; what is not on a line is shared by them all. */
+export type ReceiptLinesBody = Omit<ReceiptBody, 'itemId' | 'qty' | 'unitPrice' | 'expiryDate'> & { lines: Pick<ReceiptBody, 'itemId' | 'qty' | 'unitPrice' | 'expiryDate'>[] };
+export type IssueLinesBody = Omit<IssueBody, 'itemId' | 'qty'> & { lines: Pick<IssueBody, 'itemId' | 'qty'>[] };
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
 export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string; supplier?: string; docNo?: string };
@@ -493,6 +503,19 @@ export interface TransferPage {
   nextCursor: string | null;
 }
 
+export type { MovementListRow };
+
+/** `GET /movements` (M38, D-241). Without a project, a STOREKEEPER or ACCOUNTANT gets their own. */
+export interface MovementListParams {
+  projectId?: string;
+  itemId?: string;
+  type?: MovementTypeValue;
+  /** Company-zone days, YYYY-MM-DD, inclusive (D-024). */
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
 export interface TransferListParams {
   direction?: 'incoming' | 'outgoing';
   status?: TransferStatusValue;
@@ -502,7 +525,7 @@ export interface TransferListParams {
 
 export type TransferLineView = TransferView['lines'][number];
 
-/** GET /transfers/:id, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+/** GET /transfers/:id, and what dispatch, receive, receive-rest and cancel answer. `canReceive`, `canReceiveRest` and `canCancel` are the server's verdicts. */
 export type TransferView = TransferViewResponse;
 
 /** Wire shapes: instants are ISO strings (the shared schema parses them). */
@@ -520,6 +543,13 @@ export interface ReceiveTransferBody {
   occurredAt: string;
   lines: { lineId: string; receivedQty: string }[];
   /** D-044/D-046: the client command id of an online receipt, reused if it has to be queued. */
+  clientCommandId?: string;
+}
+
+/** D-239: what has arrived since of a short transfer. */
+export interface ReceiveRestBody {
+  occurredAt: string;
+  lines: { lineId: string; qty: string }[];
   clientCommandId?: string;
 }
 
@@ -598,6 +628,7 @@ export function createApi(fetcher: Fetcher) {
     createProject: (input: SchemaInput<typeof createProjectSchema>) => fetcher<Project>('/projects', json('POST', input)),
     updateProject: (id: string, input: UpdateProjectInput) => fetcher<Project>(`/projects/${id}`, json('PATCH', input)),
     archiveProject: (id: string) => fetcher<Project>(`/projects/${id}/archive`, { method: 'POST' }),
+    restoreProject: (id: string) => fetcher<Project>(`/projects/${id}/restore`, { method: 'POST' }),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
     createUser: (input: SchemaInput<typeof createUserSchema>) => fetcher<CreatedUser>('/users', json('POST', input)),
     updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
@@ -619,6 +650,8 @@ export function createApi(fetcher: Fetcher) {
     // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
     createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
     createIssue: (input: IssueBody, options?: FetchOptions) => fetcher<Movement>('/movements/issue', json('POST', input), options),
+    createReceiptLines: (input: ReceiptLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/receipts', json('POST', input), options),
+    createIssueLines: (input: IssueLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/issues', json('POST', input), options),
     createOpeningBalance: (input: OpeningBalanceBody, options?: FetchOptions) => fetcher<Movement>('/movements/opening-balance', json('POST', input), options),
     createReturnFromSite: (input: ReturnFromSiteBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-from-site', json('POST', input), options),
     createReturnToSupplier: (input: ReturnToSupplierBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input), options),
@@ -666,6 +699,7 @@ export function createApi(fetcher: Fetcher) {
     /** MANAGEMENT only (D-023). */
     listAuditLogs: (params: AuditListParams = {}) => fetcher<AuditPage>(`/audit-logs${qs({ ...params })}`),
     listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
+    listMovements: (params: MovementListParams = {}) => fetcher<MovementListResponse>(`/movements${qs({ ...params })}`),
     /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
@@ -674,6 +708,8 @@ export function createApi(fetcher: Fetcher) {
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
     receiveTransfer: (id: string, input: ReceiveTransferBody, options?: FetchOptions) =>
       fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input), options),
+    receiveRest: (id: string, input: ReceiveRestBody, options?: FetchOptions) =>
+      fetcher<TransferView>(`/transfers/${id}/receive-rest`, json('POST', input), options),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     /** Stock counts (D-243). Starting, the review, posting and cancelling are the stores manager's. */
     listStockCounts: (params: { cursor?: string } = {}) => fetcher<StockCountPage>(`/stock-counts${qs({ ...params })}`),

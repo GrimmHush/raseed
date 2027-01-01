@@ -178,7 +178,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M38 (D-243) adds the two stock count sheets (export).
       expect(counts.export).toBe(8);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
-      expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'GET /reports/:id.pdf']));
+      expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'POST /movements/receipts', 'POST /movements/issues', 'GET /reports/:id.pdf']));
     });
 
     it('classifies every file route (.pdf, .xlsx, .csv) as export, except the invoice PDF, which is read (P-b)', () => {

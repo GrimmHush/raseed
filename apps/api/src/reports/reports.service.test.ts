@@ -7,7 +7,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { reportLabels } from './report-labels';
 import { ReportLimits } from './report-limits';
-import { ReportsService, assertWithinLimit, rankMovers, withCategorySubtotals, withRunSubtotals } from './reports.service';
+import { ReportsService, assertWithinLimit, joinedSpellings, rankMovers, withCategorySubtotals, withRunSubtotals } from './reports.service';
 
 const mover = (code: string, issues: number, issuedQty = issues) => ({
   itemId: code,
@@ -91,6 +91,25 @@ describe('withRunSubtotals', () => {
     );
     expect(out).toEqual(['a1', 'a2', 'sub a=3', 'b3', 'sub b=3', 'a4', 'sub a=4']);
     expect(withRunSubtotals([], String, String, () => 'x')).toEqual([]);
+  });
+});
+
+describe('joinedSpellings (D-242)', () => {
+  const plain = (text: string | null) => text?.replace(/[\u2068\u2069]/g, '') ?? null;
+
+  it('names only the suppliers written in more than one way, each name isolated', () => {
+    expect(joinedSpellings([])).toBeNull();
+    expect(joinedSpellings([{ name: 'Simba', others: [] }])).toBeNull();
+    expect(joinedSpellings([{ name: 'Simba', others: [] }, { name: 'الأمل', others: ['الامل', 'الأمل.'] }])).toBe(
+      '\u2068الأمل\u2069 (\u2068الامل\u2069 | \u2068الأمل.\u2069)',
+    );
+  });
+
+  it('stays short: five suppliers, three other spellings of each, forty letters of a name', () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ name: `S${i}`, others: ['a', 'b', 'c', 'd'] }));
+    const text = plain(joinedSpellings(many))!;
+    expect(text.split(' · ')).toEqual(['S0', 'S1', 'S2', 'S3', 'S4'].map((s) => `${s} (a | b | c | …)`).concat('…'));
+    expect(plain(joinedSpellings([{ name: 'x'.repeat(200), others: ['y'] }]))).toBe(`${'x'.repeat(40)}… (y)`);
   });
 });
 

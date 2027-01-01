@@ -61,6 +61,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'GET /projects/:id:id': 'projectP2',
   'PATCH /projects/:id:id': 'projectP2',
   'POST /projects/:id/archive:id': 'projectP2',
+  'POST /projects/:id/restore:id': 'projectP2',
   'GET /reports/:id:id': 'reportKind',
   'GET /reports/:id.pdf:id': 'reportKind',
   'GET /reports/:id.xlsx:id': 'reportKind',
@@ -74,6 +75,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'POST /stock-counts/:id/cancel:id': 'stockCount',
   'GET /transfers/:id:id': 'transfer',
   'POST /transfers/:id/receive:id': 'transfer',
+  'POST /transfers/:id/receive-rest:id': 'transfer',
   'POST /transfers/:id/cancel:id': 'transfer',
   'PATCH /users/:id:id': 'user',
   'POST /users/:id/deactivate:id': 'user',
@@ -126,6 +128,7 @@ const bodies = (ids: Record<string, string>): Record<string, object> => {
       replacement: { projectId: ids.projectP2, itemId: ids.item, qty: '1', unitPrice: '800', occurredAt: anHourAgo },
     },
     'POST /transfers/:id/receive': { occurredAt: anHourAgo, lines: [{ lineId: ids.transferLine, receivedQty: '1' }] },
+    'POST /transfers/:id/receive-rest': { occurredAt: anHourAgo, lines: [{ lineId: ids.transferLine, qty: '1' }] },
     'POST /transfers/:id/cancel': { reason: 'tenancy probe' },
     'POST /stock-counts/:id/items': { itemId: ids.item },
     'PATCH /stock-counts/:id/lines': { lines: [{ lineId: ids.stockCountLine, version: 1, countedQty: '1' }] },
@@ -208,6 +211,8 @@ const movementBody = (ids: Record<string, string>, extra: object = {}) => ({
   ...extra,
 });
 const PROJECT_AND_ITEM = { projectId: 'projectP1', itemId: 'item' };
+const linesBody = (ids: Record<string, string>) => ({ projectId: ids.projectP1, occurredAt: anHourAgoIso(), lines: [{ itemId: ids.item, qty: '1' }] });
+const PROJECT_AND_LINE = { projectId: 'projectP1', 'lines[].itemId': 'item' };
 /** A return from site of P1 against its issue: a correction's replacement for a return target. */
 const returnBody = (ids: Record<string, string>) => movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 });
 
@@ -235,6 +240,9 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
   'POST /movements/opening-balance': { cases: [{ body: (ids) => movementBody(ids, { unitCost: '5' }), ids: PROJECT_AND_ITEM }] },
   'POST /movements/receipt': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
   'POST /movements/issue': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
+  // D-240: several items.
+  'POST /movements/receipts': { cases: [{ body: (ids) => linesBody(ids), ids: PROJECT_AND_LINE }] },
+  'POST /movements/issues': { cases: [{ body: (ids) => linesBody(ids), ids: PROJECT_AND_LINE }] },
   'POST /movements/return-from-site': {
     cases: [
       {
@@ -303,6 +311,11 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
   'PATCH /stock-counts/:id/lines': {
     cases: [{ body: (ids) => ({ lines: [{ lineId: ids.stockCountLine, version: 1, countedQty: '1' }] }), ids: { 'lines[].lineId': 'stockCountLine' } }],
   },
+  // D-239: the lines are checked before the state, and the control above has just received 1 of this transfer's 5.
+  'POST /transfers/:id/receive-rest': {
+    cases: [{ body: (ids) => ({ occurredAt: anHourAgoIso(), lines: [{ lineId: ids.transferLine, qty: '1' }] }), ids: { 'lines[].lineId': 'transferLine' } }],
+    refusedWith: { 'lines[].lineId': LINES_MISMATCH },
+  },
   'POST /imports': {
     multipart: true,
     ownAnswer: { code: 'IMPORT_NO_ROWS', why: 'the template has no rows; the project is checked before the rows are (ImportsService.upload)' },
@@ -316,6 +329,7 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
     refusedWith: { 'commands[].payload.sourceMovementId': RETURN_SOURCE, 'commands[].payload.lines[].lineId': LINES_MISMATCH },
     cases: [
       { body: (ids) => syncCommand('RECEIPT', movementBody(ids)), ids: { 'commands[].payload.projectId': 'projectP1', 'commands[].payload.itemId': 'item' } },
+      { body: (ids) => syncCommand('ISSUE_LINES', linesBody(ids)), ids: { 'commands[].payload.projectId': 'projectP1', 'commands[].payload.lines[].itemId': 'item' } },
       {
         body: (ids) => syncCommand('RETURN_FROM_SITE', movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 })),
         ids: { 'commands[].payload.sourceMovementId': 'issueP1' },
@@ -364,6 +378,7 @@ export const NO_BODY_IDS = new Set([
   'POST /projects',
   'PATCH /projects/:id',
   'POST /projects/:id/archive',
+  'POST /projects/:id/restore',
   'POST /projects/:projectId/lists',
   'DELETE /projects/:projectId/lists/:id',
   'PATCH /plans/:id',
@@ -468,6 +483,7 @@ const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: stri
     'GET /users': `projectId=${ownProjectId}`,
     'GET /stock/balance': `itemId=${ids.item}&projectId=${ownProjectId}`,
     'GET /movements/returnable-issues': `projectId=${ownProjectId}&itemId=${ids.item}`,
+    'GET /movements/suppliers': `projectId=${ownProjectId}`,
     'GET /transfers/destinations': `fromProjectId=${ownProjectId}`,
     'GET /custom-fields': 'entity=ITEM',
     'GET /catalog/items/code-suggestion': `categoryId=${ids.category}`,

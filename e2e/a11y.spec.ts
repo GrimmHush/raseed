@@ -884,6 +884,11 @@ for (const lang of ['en', 'ar'] as const) {
       }
     });
 
+    test('all movements (M38)', async () => {
+      await page.goto('/movements');
+      await visit(page, `movements-${lang}`, { url: /\/movements$/, h1: common.nav.allMovements, loaded: tableRegion(page, copy, movements.card.ledger) });
+    });
+
     test('alerts', async () => {
       await page.goto('/alerts');
       await visit(page, `alerts-${lang}`, { url: /\/alerts$/, h1: alerts.title, loaded: page.getByTestId('alert-group').or(page.getByText(alerts.empty)) });
@@ -1051,7 +1056,7 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
       await settle(page);
       await axe(page, `dark-account-menu-${lang}`, { within: '[data-testid="account-panel"]' });
-      for (const path of ['/', '/items', '/movements/new', `/items/${seeded.item.id}/card`, '/alerts', '/reports', '/settings/users']) {
+      for (const path of ['/', '/items', '/movements', '/movements/new', `/items/${seeded.item.id}/card`, '/alerts', '/reports', '/settings/users']) {
         await page.goto(path);
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

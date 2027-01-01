@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -48,12 +48,13 @@ function isAbove(typed: string, sent: string): boolean {
 }
 
 /**
- * One transfer: header, lines, and what the reader may do (`canReceive`, `canCancel`: the server's verdicts, never
+ * One transfer: header, lines, and what the reader may do (`canReceive`, `canReceiveRest`, `canCancel`: the server's verdicts, never
  * re-derived here). Every value, including the short quantity and its value, is shown as the server sent it.
  *
  * Offline (D-046): in offline mode, or when the read fails with NETWORK, an incoming DISPATCHED transfer opens from
  * the reference cache, its cached `canReceive` trusted. A receipt is then queued as TRANSFER_RECEIVE, and once one is
- * queued for this transfer the form is not offered again. Cancelling needs the server and is not offered offline.
+ * queued for this transfer the form is not offered again. Cancelling, and receiving the rest
+ * of a short transfer (D-239), need the server and are not offered offline.
  */
 export function TransferDetail() {
   const { id = '' } = useParams();
@@ -70,6 +71,8 @@ export function TransferDetail() {
   const [queuedBackdate, setQueuedBackdate] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // D-239: why the rest was refused because the transfer had changed; it outlives the form, which starts over on the new figures.
+  const [changed, setChanged] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
@@ -134,6 +137,15 @@ export function TransferDetail() {
                 onReceived={(next) => { setView(next); setNotice(t('transfers:receive.done')); }}
                 onQueued={(backdate) => { setQueuedBackdate(backdate); setQueued(true); }}
                 onStale={() => void load()}
+              />
+            )}
+            {changed && <Alert>{changed}</Alert>}
+            {view.canReceiveRest && !offline && (
+              <RestForm
+                key={view.lines.map((l) => l.shortQty).join()}
+                view={view}
+                onReceived={(next) => { setView(next); setChanged(null); setNotice(t('transfers:rest.done')); }}
+                onStale={(why) => { setChanged(why); setNotice(null); void load(); }}
               />
             )}
             {view.canCancel && !offline && (
@@ -372,6 +384,106 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
         </Field>
         <ReadOnlyReason />
         <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+      </form>
+      {guard}
+    </Card>
+  );
+}
+
+/**
+ * D-239: what has arrived since a short receipt. Only the short lines, each filled with what is missing; a line left at 0
+ * is not sent. Online only: the phone's copy holds transfers in transit, not short ones.
+ */
+function RestForm({ view, onReceived, onStale }: {
+  view: TransferView;
+  onReceived: (next: TransferView) => void;
+  /** The transfer is no longer what the form shows: says why, and has the page read again. */
+  onStale: (why: string) => void;
+}) {
+  const { t, i18n } = useTranslation(['transfers', 'common']);
+  const api = useApi();
+  const userId = useAuth().session?.user.id;
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+  const timeZone = useCompanyTimeZone();
+  const short = view.lines.filter((l) => l.shortQty !== null && dec(l.shortQty).greaterThan(0));
+  const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(short.map((l) => [l.id, l.shortQty!])));
+  const [date, setDate] = useState(() => dayInZone(new Date(), timeZone));
+  /** As in ReceiveForm: kept until the form is edited, so sending it again after a lost answer is one receipt. */
+  const commandId = useRef<string | null>(null);
+  const [bad, setBad] = useState<Set<string>>(new Set());
+  const [dateBad, setDateBad] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { guard } = useUnsavedChanges(short.some((l) => qtys[l.id] !== l.shortQty));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFailure(null);
+    const arrived = short.filter((l) => !/^0*(\.0*)?$/.test((qtys[l.id] ?? '').trim()));
+    const body = {
+      occurredAt: instantFor(date, new Date(), timeZone),
+      lines: arrived.map((l) => ({ lineId: l.id, qty: (qtys[l.id] ?? '').trim() })),
+    };
+    const issues = receiveRestSchema.safeParse(body).error?.issues ?? [];
+    const invalid = new Set(arrived.filter((l, i) => isAbove(qtys[l.id] ?? '', l.shortQty!) || issues.some((s) => s.path[0] === 'lines' && s.path[1] === i)).map((l) => l.id));
+    const early = view.receivedAt !== null && date < dayInZone(view.receivedAt, timeZone);
+    const invalidDate = early || issues.some((s) => s.path[0] === 'occurredAt');
+    setBad(invalid);
+    setDateBad(invalidDate);
+    if (arrived.length === 0) setFailure(t('transfers:rest.none'));
+    if (arrived.length === 0 || invalid.size > 0 || invalidDate) return;
+
+    setSaving(true);
+    commandId.current ??= newId();
+    try {
+      onReceived(await api.receiveRest(view.id, { ...body, clientCommandId: commandId.current }, userId ? { expectUserId: userId } : undefined));
+    } catch (error) {
+      const fields = serverFields(error);
+      const code = error instanceof ApiError ? error.code : null;
+      if (fields.some((f) => f.path.startsWith('lines.'))) onStale(t('transfers:rest.changed'));
+      else if (code === ERROR_CODES.TRANSFER_NOT_SHORT || code === ERROR_CODES.TRANSFER_LINES_MISMATCH) onStale(forError(error));
+      else if (fields.some((f) => f.path === 'occurredAt')) setDateBad(true);
+      else setFailure(forError(error));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card title={t('transfers:rest.title')}>
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+        <p className="text-sm text-ink-muted">{t('transfers:rest.hint')}</p>
+        {failure && <Alert>{failure}</Alert>}
+        {short.map((line) => (
+          <Field
+            key={line.id}
+            id={`rest-${line.id}`}
+            label={t('transfers:rest.qty', { name: `\u2068${displayName(line.item, locale)}\u2069` })}
+            hint={t('transfers:rest.missing', { qty: formatQtyUnit(line.shortQty!, line.item.unit, locale) })}
+            error={bad.has(line.id) ? t('transfers:rest.errors.qty') : undefined}
+          >
+            <Input
+              ltr
+              className="min-h-11"
+              inputMode="decimal"
+              value={qtys[line.id] ?? ''}
+              onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+            />
+          </Field>
+        ))}
+        <Field id="rest-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:rest.errors.occurredAt') : undefined} required>
+          <Input
+            ltr
+            type="date"
+            className="min-h-11"
+            value={date}
+            min={view.receivedAt ? dayInZone(view.receivedAt, timeZone) : undefined}
+            max={dayInZone(new Date(), timeZone)}
+            onChange={(event) => { commandId.current = null; setDate(event.target.value); }}
+          />
+        </Field>
+        <ReadOnlyReason />
+        <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
       </form>
       {guard}
     </Card>

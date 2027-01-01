@@ -73,7 +73,8 @@ const utc = (at: Date) => Prisma.sql`(${at.toISOString()}::timestamptz AT TIME Z
  *   - Counts, recomputed every run: counted movements (`COUNTED_MOVEMENT_WHERE`) by server `createdAt`, the projects
  *     and users that recorded them (and of those users, the ones whose current role is STOREKEEPER), the ones that
  *     came through the offline queue (`movementsViaQueue`: a MOVEMENT_CREATED audit row, or for a TRANSFER_IN its
- *     transfer's TRANSFER_RECEIVED row, whose `requestId` is `<request>:<command>`, `sync.service.ts`), the
+ *     transfer's TRANSFER_RECEIVED row, whose `requestId` is `<request>:<command>`, `sync.service.ts`; a TRANSFER_IN
+ *     written after that row is a later part of a short transfer, received online only, D-239), the
  *     TRANSFER_DISPATCHED, TRANSFER_RECEIVED, IMPORT_COMMITTED and report-export audit rows, the refunded KES
  *     (`payment_refunds.at`), and the SUBSCRIPTION_CANCELLED rows (an undo is not subtracted) with the latest row's
  *     reason CODE (M18-a: the note is never read).
@@ -151,7 +152,7 @@ export class MetricsRollupJob implements JobRunner {
                      AND a."action" IN (${Prisma.join(actions)}))::int`;
     const [row] = await this.prisma.db.$queryRaw<WeekCountsRow[]>`
       WITH counted AS (
-        SELECT m."id", m."projectId", m."createdById", m."type", m."transferLineId"
+        SELECT m."id", m."projectId", m."createdById", m."type", m."transferLineId", m."createdAt"
         FROM "movements" m
         WHERE m."companyId" = ${companyId}::uuid AND m."createdAt" >= ${from} AND m."createdAt" < ${to} AND ${COUNTED_MOVEMENT_SQL}
       )
@@ -171,7 +172,8 @@ export class MetricsRollupJob implements JobRunner {
                      JOIN "audit_logs" a ON a."companyId" = ${companyId}::uuid AND a."entity" = 'Transfer'
                                         AND a."entityId" = tl."transferId"::text
                     WHERE tl."companyId" = ${companyId}::uuid AND tl."id" = c."transferLineId"
-                      AND a."action" = 'TRANSFER_RECEIVED' AND a."requestId" LIKE '%:%')))::int AS "movementsViaQueue",
+                      AND a."action" = 'TRANSFER_RECEIVED' AND a."requestId" LIKE '%:%'
+                      AND c."createdAt" <= a."at")))::int AS "movementsViaQueue",
         ${audited(['TRANSFER_DISPATCHED'])} AS "transfersDispatched",
         ${audited(['TRANSFER_RECEIVED'])} AS "transfersReceived",
         ${audited(['IMPORT_COMMITTED'])} AS "importsCommitted",

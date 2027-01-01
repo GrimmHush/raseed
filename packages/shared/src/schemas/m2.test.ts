@@ -4,6 +4,7 @@ import {
   createEditRequestSchema,
   createReturnFromSiteSchema,
   dispatchTransferSchema,
+  receiveRestSchema,
   receiveTransferSchema,
 } from '../index';
 
@@ -89,6 +90,19 @@ describe('receiveTransferSchema', () => {
     expect(receiveTransferSchema.safeParse({ ...at, lines: lines(100) }).success).toBe(true);
     const over = receiveTransferSchema.safeParse({ ...at, lines: lines(101) });
     expect(over.error?.issues.map((i) => [i.code, i.path])).toEqual([['too_big', ['lines']]]);
+  });
+});
+
+describe('receiveRestSchema (D-239)', () => {
+  const at = '2026-01-01T00:00:00Z';
+  it('takes a quantity above zero per line, each line once', () => {
+    expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty: '0.5' }] }).success).toBe(true);
+    for (const qty of ['0', '-1', '1.0001', '']) {
+      expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty }] }).success).toBe(false);
+    }
+    expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [] }).success).toBe(false);
+    const twice = receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty: '1' }, { lineId: id(5), qty: '1' }] });
+    expect(paths(twice)).toContainEqual(['lines']);
   });
 });
 

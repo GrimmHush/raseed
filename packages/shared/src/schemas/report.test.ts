@@ -27,7 +27,7 @@ describe('report query schema', () => {
   });
   it('knows which reports are period-based', () => {
     expect([...PERIOD_REPORTS].sort()).toEqual(
-      ['ASSET_ASSIGNMENTS', 'AUDIT_LOG', 'CONSUMPTION', 'MOVERS', 'RETURNS', 'TRANSFERS'],
+      ['ASSET_ASSIGNMENTS', 'AUDIT_LOG', 'CONSUMPTION', 'MOVERS', 'PURCHASES', 'RETURNS', 'TRANSFERS'],
     );
     expect(isPeriodReport(ReportId.PLAN_VS_ACTUAL)).toBe(false);
     expect(isPeriodReport(ReportId.ASSETS)).toBe(false);
@@ -86,6 +86,7 @@ describe('REPORT_ROLES (D-031)', () => {
   it('hides the audit log from everyone but management, and valuation from storekeepers', () => {
     expect(reportsFor('STOREKEEPER')).toEqual(['STOCK_ON_HAND', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS']);
     expect(reportsFor('STORES_MANAGER')).not.toContain('AUDIT_LOG');
+    for (const role of ['ACCOUNTANT', 'STORES_MANAGER', 'MANAGEMENT'] as const) expect(reportsFor(role)).toContain('PURCHASES');
     expect(reportsFor('MANAGEMENT')).toContain('AUDIT_LOG');
   });
 });

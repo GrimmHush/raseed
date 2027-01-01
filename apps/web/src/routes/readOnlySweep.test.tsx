@@ -24,6 +24,7 @@ import { Imports } from './Imports';
 import { ItemCard } from './ItemCard';
 import { ItemForm } from './ItemForm';
 import { MovementEntry } from './MovementEntry';
+import { MovementSeveral } from './MovementSeveral';
 import { Plan } from './Plan';
 import { ProjectLists } from './ProjectLists';
 import { Projects } from './Projects';
@@ -102,6 +103,15 @@ describe('read-only sweep (D-054)', () => {
     await expectLocked(() => screen.getByRole('button', { name: 'Record movement' }));
   });
 
+  it('MovementSeveral: Record all', async () => {
+    mount(<MovementSeveral />, 'STOREKEEPER', {
+      '/projects': reply(200, { projects: [proj(P1, 'Westlands')] }),
+      '/company': reply(200, { hiddenIssueFields: [] }),
+      '/custom-fields?entity=MOVEMENT': reply(200, []),
+    });
+    await expectLocked(() => screen.getByRole('button', { name: 'Record all' }));
+  });
+
   it('Catalog: Add item and Edit are disabled links, with the reason', async () => {
     mount(<Catalog />, 'STORES_MANAGER', {
       '/catalog/items': reply(200, { items: [cement], nextCursor: null }),
@@ -163,6 +173,13 @@ describe('read-only sweep (D-054)', () => {
     });
     await expectLocked(() => screen.getByRole('button', { name: 'Add project' }));
     await expectLocked(() => screen.getByRole('checkbox', { name: 'Issues beyond plan need approval' }));
+  });
+
+  it('Projects: Restore (D-238)', async () => {
+    mount(<Projects />, 'MANAGEMENT', {
+      '/projects': reply(200, { projects: [{ ...proj(P1, 'Old Site'), status: 'ARCHIVED' }], usage: { used: 0, max: 3 } }),
+    });
+    await expectLocked(() => screen.getByRole('button', { name: 'Restore Old Site' }));
   });
 
   it('ProjectLists: Add and Remove', async () => {
@@ -251,6 +268,24 @@ describe('read-only sweep (D-054)', () => {
     );
     await expectLocked(() => screen.getByRole('button', { name: 'Confirm receipt' }));
     await expectLocked(() => screen.getByRole('button', { name: 'Cancel transfer' }));
+  });
+
+  it('TransferDetail: Receive the rest (D-239)', async () => {
+    const view = {
+      id: 't1', status: 'PARTIALLY_RECEIVED', from: { id: P1, name: 'Westlands' }, to: { id: P2, name: 'Karen' },
+      occurredAt: '2026-11-10T09:00:00.000Z', docNo: null, note: null, dispatchedBy: { id: 'u', name: 'Saif' },
+      receivedAt: '2026-11-11T09:00:00.000Z', receivedBy: { id: 'u', name: 'Saif' }, cancelledAt: null, cancelledBy: null, cancelReason: null,
+      createdAt: '2026-11-10T09:00:00.000Z', hasDiscrepancy: true, discrepancyValue: '80', canReceive: false, canCancel: false, canReceiveRest: true,
+      lines: [{
+        id: '55555555-5555-4555-8555-555555555555', item: { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' },
+        sentQty: '10', receivedQty: '6', shortQty: '4', shortValue: '80',
+      }],
+    };
+    mount(
+      <Routes><Route path="/transfers/:id" element={<TransferDetail />} /></Routes>, 'STORES_MANAGER',
+      { '/transfers/t1': reply(200, view) }, '/transfers/t1',
+    );
+    await expectLocked(() => screen.getByRole('button', { name: 'Receive the rest' }));
   });
 
   it('Imports: Upload', async () => {

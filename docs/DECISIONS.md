@@ -11,6 +11,156 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024.
+
+**Context.** Putting the books right after a count meant working out each difference by hand and entering an adjustment for it. Stock also keeps moving
+during a count, so one cut-off for the whole sheet would be wrong for most lines.
+
+**Decision.**
+- **A count belongs to one project, one open at a time** (a partial unique index). The sheet lists every item with a balance there, and any added by hand.
+  It does not show the book quantity, so nobody copies it.
+- **The moment is the server's time at the save.** The book is the live movements dated by then or already entered by then. It is worked out at the
+  review and again at the posting, and never stored. A line is marked when anything was entered for its item after it was counted.
+- **Posting carries a key of what was reviewed.** Anything that changes a difference answers `STOCK_COUNT_CHANGED` and writes nothing.
+- **One ADJUSTMENT per difference, dated at the count, all or none.** If an item would fall below zero, nothing is posted and every such item is named,
+  to be counted again. An item with no cost comes in at zero value.
+- **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
+- **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
+- **In an archived project an open count can only be cancelled.** Counting needs a connection.
+
+**Consequences.** Cost if wrong: a wrong moment or live rule would write wrong adjustments across a project. They are ordinary movements, so each can be
+voided and the ledger replays. Other people's counts appear on the sheet only on a reload, or when two saves clash.
+
+## D-242 — Purchases by supplier joins the spellings of one name, and the supplier field suggests names (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-031 and D-032.
+
+**Context.** A receipt could name its supplier, but nothing added up what was bought from whom. The name is free text, so one firm is written in
+several ways.
+
+**Decision.**
+- **`PURCHASES` is a period report** for the accountant, the stores manager and management: live receipts by supplier, then item. Returns to suppliers
+  are not taken off, and a note says so.
+- **Spellings are joined by a key** (`supplierKey`): the search fold, without spaces, punctuation and invisible marks. The most used spelling in the
+  report is shown, then the latest, and a note names what was joined. Nothing stored changes. Different words stay apart ("Bamburi" and "Bamburi Ltd").
+  Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
+- **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
+  elsewhere does.
+- **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
+- **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
+  says so.
+
+**Consequences.** The shown spelling can differ between two periods or projects. There is no supplier list to maintain.
+
+## D-241 — All movements in one list (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-024 and D-031.
+
+**Context.** A movement could be read only on its item's card, so "what came in this week" meant opening every card.
+
+**Decision.**
+- **`GET /movements` lists every movement in scope,** newest first by business date, then entry time, then id. Filters: project, type, item, and a
+  period in company days (D-024).
+- **Scope is the item card's (D-031).** A storekeeper or accountant who names no project gets the home project: each row names its project and nothing is
+  summed, so no total can be mislabelled.
+- **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
+  and marked as on the card. As on the card, the list does not say who entered a row.
+- **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
+- **No index of its own, on measurement.** An index in the list's order (for the company, or for a project) made the item card of 10,000 movements take
+  9 seconds instead of 0.1 in CI, whenever `movements` had no statistics yet: a new or a just-restored database. The planner then reads the card's ledger
+  through that index. The list sorts the movements in scope instead, which costs little at pilot size (1,983 rows when last counted). Cost if wrong: the
+  list slows as one company's movements grow into the hundreds of thousands. Add the index then, and prove the card first, with and without statistics.
+
+**Consequences.** Cost if the whole screen is wrong: low, as it only reads and can be removed.
+
+## D-240 — Several items on one receipt or issue (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends HANDOVER 7.2, D-044 and D-046.
+
+**Context.** A delivery or a trip to the site is often several items, and each had to be entered alone, with the supplier, delivery note or place typed
+again.
+
+**Decision.**
+- **1 to 50 lines, all recorded or none** (`POST /movements/receipts`, `/movements/issues`). Project, day, paper or place, and custom fields are shared; a
+  line has its item and quantity, and on a receipt its price and expiry. Cost if wrong: one bad line holds back the rest until it is changed or removed.
+- **No document table.** The lines share `movements.documentId`, set at insert and never changed; a correction's replacement keeps it. Cost if wrong: a
+  later document screen or number needs a table and a backfill from this column.
+- **An item appears once.** Each line is then alone in its ledger, so it is judged as it is written and a refusal names it (`details.line`). Cost if
+  wrong: one item at two prices needs two entries.
+- **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
+- **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+
+**Consequences.** Every line is an ordinary movement with its own audit row, and is corrected on its item card. An older API refuses the new routes and
+sync types, so the API is released before the web.
+
+## D-239 — The rest of a short transfer can be received (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-018, D-022 and D-126.
+
+**Context.** A transfer received short was final. Goods that came later could only be entered as an adjustment, without the sender's cost, and the
+shortfall stayed on the report.
+
+**Decision.**
+- **`POST /transfers/:id/receive-rest`** takes any of the short lines, each up to what is still missing, as often as needed. The transfer becomes
+  RECEIVED when nothing is missing, so the shortfall and its alert go by themselves. `receivedAt` and `receivedBy` stay the first receipt's. Cost if
+  wrong: who received a later part is on its movement and in the audit log only.
+- **Each part is one more TRANSFER_IN at the line's unit cost.** A later price at the sender re-costs every part, and `ledger-reconcile` checks every
+  part. The propagation bound stays "transfer lines plus one": a hop is a TRANSFER_OUT, and all its receipts are re-sourced in one step.
+- **Not dated before the first receipt,** to the instant. Cost if wrong: two phones whose clocks differ by minutes may see a refusal just after the
+  first receipt.
+- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`).
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+- New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
+
+**Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.
+
+## D-238 — An archived project can be restored (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Amends HANDOVER 5.5 and 5.6 in practice; extends D-049 and D-050.
+
+**Context.** Archiving was one way, and the screens said so. A project archived by mistake, or to fit a smaller plan for a while, was lost for new
+entries.
+
+**Decision.**
+- **Management restores,** not in read-only mode: unlike archiving, it adds usage.
+- **The plan's project limit and the project's seats must allow it,** today and from the next payment when a smaller plan is waiting (D-229).
+- **Extra seats return in the trial only.** After it they return as none: the card subscription was lowered at the archive, and a raise is bought
+  (D-050). The confirm says so. Cost if wrong: a company that archives by mistake buys its seats again for the rest of the period.
+- **Seats that waited for this project's next payment are forgotten,** or that payment would raise and charge for them.
+- **An open subscription quote is voided only when seats came back.** Invoices voided by the archive stay void.
+
+**Consequences.** ARCHIVED is no longer final: an unlocked read of it may refuse, and may never decide a write. An import refused because its project
+was archived stays refused; the file is uploaded again.
+
+## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-035 and D-222.
+
+**Context.** The API and the import took an item's dimensions, pieces and m² per box, picture link and notes, and a receipt's or issue's custom fields,
+but no screen showed them. Items had a search and no filters.
+
+**Decision.**
+- **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
+  with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
+  wants them as separate Excel columns has to split the text.
+- **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
+- **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
+  checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.
+- **Filters:** category, and below minimum, active only or inactive only, in the address and remembered. "Below minimum" is the server's
+  (`belowMin=true`), from the alert's own condition (`belowMinSql`), so the filter, the alert and the **Low** mark cannot disagree. Cost if wrong: an item
+  never received in a project is not listed, as it raises no alert.
+
+**Consequences.** `PATCH /catalog/items/:id` reads a blank `dimensions` or `notes` as "clear it"; it was stored as an empty text.
+
 ## D-236 — Late entries close their day, and six slips are caught (bug hunt, 2027-01-01)
 
 **Date:** 2027-01-01

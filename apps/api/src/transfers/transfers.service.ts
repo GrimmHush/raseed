@@ -14,6 +14,7 @@ import {
   type CancelTransferInput,
   type Decimal,
   type DispatchTransferInput,
+  type ReceiveRestInput,
   type ReceiveTransferInput,
   type RoleValue,
   type TransferListQuery,
@@ -43,7 +44,7 @@ const DETAIL_SELECT = {
   cancelReason: true,
   createdAt: true,
   fromProject: PROJECT_REF,
-  toProject: PROJECT_REF,
+  toProject: { select: { id: true, name: true, status: true } },
   dispatchedBy: USER_REF,
   receivedBy: USER_REF,
   cancelledBy: USER_REF,
@@ -72,13 +73,14 @@ const LIST_SELECT = {
 
 type DetailRow = Prisma.TransferGetPayload<{ select: typeof DETAIL_SELECT }>;
 
-/** What the transfer row lock returns: only what receive and cancel decide on. */
+/** What the transfer row lock returns: only what receive, receive-rest and cancel decide on. */
 interface LockedTransfer {
   id: string;
   status: TransferStatusValue;
   fromProjectId: string;
   toProjectId: string;
   occurredAt: Date;
+  receivedAt: Date | null;
 }
 
 const RECEIVERS: readonly RoleValue[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
@@ -124,10 +126,10 @@ export function discrepancy(lines: readonly Parameters<typeof shortfall>[0][]) {
  *
  * Every write runs inside the request transaction the tenant interceptor opened, so the transfer,
  * its lines, the movements, the recomputed valuations and the audit row commit together or not at
- * all. Lock order, shared with every other writer: the transfer row (receive and cancel), then the
+ * all. Lock order, shared with every other writer: the transfer row (receive, receive-rest and cancel), then the
  * item rows in ascending id (`lockLedgers`). Dispatch, which has no transfer row yet, takes a key
  * share on both project rows first, so an archive (which locks its project row FOR UPDATE) can
- * never interleave with it.
+ * never interleave with it; receive-rest, which an archive does not wait for, takes the same key share on the destination.
  */
 @Injectable()
 export class TransfersService {
@@ -152,7 +154,7 @@ export class TransfersService {
   async dispatch(input: DispatchTransferInput) {
     const { fromProjectId, toProjectId } = input;
     await this.projects.assertCanAccess(fromProjectId);
-    await this.lockProjectsForDispatch(fromProjectId, toProjectId);
+    await this.lockProjects(fromProjectId, toProjectId);
     await this.projects.assertWritable(fromProjectId);
     await this.projects.assertWritable(toProjectId);
 
@@ -259,14 +261,7 @@ export class TransfersService {
     const keys: LedgerKey[] = sent.map((l) => ({ projectId: toProjectId, itemId: l.itemId }));
     await this.valuation.lockLedgers(keys);
 
-    // Re-read under the item locks: a concurrent write at the source can move a line's unit cost
-    // (D-018), and only the lock makes the value read here the one the TRANSFER_IN keeps.
-    const costs = new Map(
-      (await this.prisma.db.transferLine.findMany({ where: { transferId: id }, select: { id: true, unitCost: true } })).map((l) => [
-        l.id,
-        l.unitCost,
-      ]),
-    );
+    const costs = await this.lineCosts(id);
 
     // The TRANSFER_INs written per destination ledger: each ledger's recompute resumes from before them (D-195).
     const received = new Map<string, string[]>(keys.map((key) => [ledgerKey(key), []]));
@@ -277,15 +272,7 @@ export class TransfersService {
       const receivedQty = roundQty(l.receivedQty);
       const unitCost = costs.get(line.id) ?? null;
       if (receivedQty.greaterThan(0)) {
-        if (unitCost === null) throw new Error(`transfer line ${line.id} has no unit cost after dispatch`);
-        const out = await this.liveOut(line.id);
-        const { id: inId } = await this.movements.insertMovement(
-          MovementType.TRANSFER_IN,
-          MovementDirection.IN,
-          { projectId: toProjectId, itemId: line.itemId, qty: l.receivedQty, occurredAt: input.occurredAt },
-          { transferLineId: line.id, sourceUnitCost: unitCost.toString(), sourceMovementId: out },
-          { skipActiveCheck: true },
-        );
+        const inId = await this.insertReceived(toProjectId, { id: line.id, itemId: line.itemId, qty: l.receivedQty }, costs, input.occurredAt);
         received.get(ledgerKey({ projectId: toProjectId, itemId: line.itemId }))!.push(inId);
       }
       await this.prisma.db.transferLine.update({ where: { id: line.id }, data: { receivedQty: receivedQty.toString() } });
@@ -322,6 +309,83 @@ export class TransfersService {
         receivedAt: input.occurredAt.toISOString(),
         lines: input.lines.map((l) => ({ lineId: l.lineId, receivedQty: roundQty(l.receivedQty).toString() })),
         discrepancies,
+      },
+    });
+    return this.view(id);
+  }
+
+  /**
+   * D-239: what arrived after a short receipt, as often as needed.
+   *  1. the transfer row lock, so two of these never both count the same missing quantity;
+   *  2. scope, then the destination's key share and state: an archive waits for goods in transit, not for short ones;
+   *  3. lines of this transfer only; PARTIALLY_RECEIVED, read under the lock;
+   *  4. each line at most what is still missing, dated no earlier than the first receipt;
+   *  5. the ledger locks; 6. one more TRANSFER_IN per line, at the line's unit cost; the line's receivedQty grows;
+   *  7. RECEIVED once nothing is missing, which is what ends the shortfall and its alert. `receivedAt` and `receivedBy`
+   *     stay the first receipt's; 8. the destination ledgers recomputed; 9. the audit row.
+   */
+  async receiveRest(id: string, input: ReceiveRestInput) {
+    const transfer = await this.lockTransfer(id);
+    const { toProjectId } = transfer;
+    await this.projects.assertCanAccess(toProjectId);
+    await this.lockProjects(toProjectId);
+    await this.projects.assertWritable(toProjectId);
+
+    const lines = await this.prisma.db.transferLine.findMany({
+      where: { transferId: id },
+      select: { id: true, itemId: true, sentQty: true, receivedQty: true },
+    });
+    const byId = new Map(
+      lines.map((l) => [l.id, { itemId: l.itemId, sent: dec(l.sentQty.toString()), received: dec(l.receivedQty?.toString() ?? 0) }]),
+    );
+    if (input.lines.some((l) => !byId.has(l.lineId))) {
+      throw DomainException.conflict(ERROR_CODES.TRANSFER_LINES_MISMATCH, {
+        expected: lines.map((l) => l.id),
+        received: input.lines.map((l) => l.lineId),
+      });
+    }
+    if (transfer.status !== TransferStatus.PARTIALLY_RECEIVED) {
+      throw DomainException.conflict(ERROR_CODES.TRANSFER_NOT_SHORT, { status: transfer.status });
+    }
+    input.lines.forEach((l, index) => {
+      const line = byId.get(l.lineId)!;
+      if (roundQty(l.qty).greaterThan(line.sent.minus(line.received))) throw fieldInvalid(`lines.${index}.qty`);
+    });
+    // The first receipt is never before the dispatch, so this keeps cost flowing forward in time as well (D-018).
+    if (input.occurredAt < (transfer.receivedAt ?? transfer.occurredAt)) throw fieldInvalid('occurredAt');
+
+    const keys: LedgerKey[] = input.lines.map((l) => ({ projectId: toProjectId, itemId: byId.get(l.lineId)!.itemId }));
+    await this.valuation.lockLedgers(keys);
+    const costs = await this.lineCosts(id);
+
+    const inserted: { itemId: string; movementId: string }[] = [];
+    for (const l of input.lines) {
+      const line = byId.get(l.lineId)!;
+      const movementId = await this.insertReceived(toProjectId, { id: l.lineId, itemId: line.itemId, qty: l.qty }, costs, input.occurredAt);
+      line.received = line.received.plus(roundQty(l.qty));
+      await this.prisma.db.transferLine.update({ where: { id: l.lineId }, data: { receivedQty: line.received.toString() } });
+      inserted.push({ itemId: line.itemId, movementId });
+    }
+
+    const complete = [...byId.values()].every((line) => line.received.equals(line.sent));
+    const status = complete ? TransferStatus.RECEIVED : TransferStatus.PARTIALLY_RECEIVED;
+    if (complete) await this.prisma.db.transfer.update({ where: { id }, data: { status }, select: { id: true } });
+
+    // An item appears once in a transfer, so each ledger gained exactly one row. Inbound only, as in `receive`.
+    for (const { itemId, movementId } of inserted) await this.valuation.recompute(toProjectId, itemId, { movementIds: [movementId] });
+
+    await this.audit.record({
+      action: 'TRANSFER_REST_RECEIVED',
+      entity: 'Transfer',
+      entityId: id,
+      before: { status: TransferStatus.PARTIALLY_RECEIVED },
+      after: {
+        status,
+        occurredAt: input.occurredAt.toISOString(),
+        lines: input.lines.map((l) => {
+          const line = byId.get(l.lineId)!;
+          return { lineId: l.lineId, itemId: line.itemId, qty: roundQty(l.qty).toString(), shortQty: line.sent.minus(line.received).toString() };
+        }),
       },
     });
     return this.view(id);
@@ -463,7 +527,7 @@ export class TransfersService {
       id: t.id,
       status: t.status,
       from: t.fromProject,
-      to: t.toProject,
+      to: { id: t.toProject.id, name: t.toProject.name },
       occurredAt: t.occurredAt.toISOString(),
       docNo: t.docNo,
       note: t.note,
@@ -478,6 +542,13 @@ export class TransfersService {
       // The same rules the write paths enforce: role, scope on the side that acts, and status.
       canReceive: inTransit && role !== null && RECEIVERS.includes(role) && this.reaches(t.toProject.id),
       canCancel: inTransit && role !== null && CANCELLERS.includes(role) && this.reaches(t.fromProject.id),
+      // D-239: an archived project takes no stock, and unlike one in transit a short transfer does not hold its archive back.
+      canReceiveRest:
+        t.status === TransferStatus.PARTIALLY_RECEIVED &&
+        role !== null &&
+        RECEIVERS.includes(role) &&
+        this.reaches(t.toProject.id) &&
+        t.toProject.status === ProjectStatus.ACTIVE,
       // No unit cost: no screen shows it, and it is the sending project's average, which the receiver may not read before receiving (D-211).
       lines: t.lines.map((l) => {
         const short = shortfall(l);
@@ -511,39 +582,74 @@ export class TransfersService {
   }
 
   /**
-   * `FOR KEY SHARE` on both project rows, before their state is read. It does not block another
+   * `FOR KEY SHARE` on the named project rows, before their state is read. It does not block another
    * dispatch or a movement (every foreign-key insert takes the same lock), but it conflicts with
    * the `FOR UPDATE` an archive takes, so a project cannot be archived between this check and the
-   * transfer's insert, and an archive in flight is seen here once it commits.
+   * inserts that follow, and an archive in flight is seen here once it commits.
    */
-  private async lockProjectsForDispatch(fromProjectId: string, toProjectId: string): Promise<void> {
+  private async lockProjects(...projectIds: string[]): Promise<void> {
     const { companyId } = currentTenant();
     await this.prisma.db.$queryRaw`
       SELECT "id" FROM "projects"
-      WHERE "companyId" = ${companyId}::uuid AND "id" IN (${fromProjectId}::uuid, ${toProjectId}::uuid)
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ANY(${projectIds}::uuid[])
       ORDER BY "id"
       FOR KEY SHARE`;
   }
 
+  /** The transfer row for a receipt or a cancel: refused unless it is still in transit. */
+  private async lockDispatched(id: string): Promise<LockedTransfer> {
+    const transfer = await this.lockTransfer(id);
+    if (transfer.status !== TransferStatus.DISPATCHED) {
+      throw DomainException.conflict(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT, { status: transfer.status });
+    }
+    return transfer;
+  }
+
   /**
-   * The transfer row, locked FOR UPDATE, and refused unless DISPATCHED. First in the lock order,
+   * The transfer row, locked FOR UPDATE. First in the lock order,
    * before any item lock, so a concurrent receive and cancel serialise here and the second sees the
    * first's status. `$queryRaw` is not rewritten by the tenancy extension, so the company is stated;
    * RLS applies as well, so a foreign id is NOT_FOUND.
    */
-  private async lockDispatched(id: string): Promise<LockedTransfer> {
+  private async lockTransfer(id: string): Promise<LockedTransfer> {
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<LockedTransfer[]>`
-      SELECT "id", "status"::text AS status, "fromProjectId", "toProjectId", "occurredAt"
+      SELECT "id", "status"::text AS status, "fromProjectId", "toProjectId", "occurredAt", "receivedAt"
       FROM "transfers"
       WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid
       FOR UPDATE`;
     const transfer = rows[0];
     if (!transfer) throw DomainException.notFound('transfer');
-    if (transfer.status !== TransferStatus.DISPATCHED) {
-      throw DomainException.conflict(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT, { status: transfer.status });
-    }
     return transfer;
+  }
+
+  /**
+   * Each line's unit cost, read under the item locks: a concurrent write at the source can move it (D-018), and only the
+   * lock makes the value read here the one the TRANSFER_IN keeps.
+   */
+  private async lineCosts(transferId: string): Promise<Map<string, Prisma.Decimal | null>> {
+    const lines = await this.prisma.db.transferLine.findMany({ where: { transferId }, select: { id: true, unitCost: true } });
+    return new Map(lines.map((l) => [l.id, l.unitCost]));
+  }
+
+  /** One TRANSFER_IN of a line, at the line's unit cost and tied to its TRANSFER_OUT. The caller recomputes the ledger. */
+  private async insertReceived(
+    projectId: string,
+    line: { id: string; itemId: string; qty: string },
+    costs: ReadonlyMap<string, Prisma.Decimal | null>,
+    occurredAt: Date,
+  ): Promise<string> {
+    const unitCost = costs.get(line.id) ?? null;
+    if (unitCost === null) throw new Error(`transfer line ${line.id} has no unit cost after dispatch`);
+    const out = await this.liveOut(line.id);
+    const { id } = await this.movements.insertMovement(
+      MovementType.TRANSFER_IN,
+      MovementDirection.IN,
+      { projectId, itemId: line.itemId, qty: line.qty, occurredAt },
+      { transferLineId: line.id, sourceUnitCost: unitCost.toString(), sourceMovementId: out },
+      { skipActiveCheck: true },
+    );
+    return id;
   }
 
   /** A line's live TRANSFER_OUT: found by (transferLineId, type, voided = false). */

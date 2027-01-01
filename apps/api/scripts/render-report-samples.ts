@@ -100,6 +100,16 @@ export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOption
       },
     ],
   });
+  // M38 (D-242): one supplier written two ways, one receipt without a price, so PURCHASES shows a name and its notes.
+  await ctx.owner.movement.createMany({
+    data: [
+      { supplier: 'Bamburi Cement', unitPrice: 790, pricePending: false },
+      { supplier: 'BAMBURI CEMENT', unitPrice: null, pricePending: true },
+    ].map((receipt, i) => ({
+      companyId, projectId: fromProject, itemId: built.hotItemId, type: 'RECEIPT' as const, direction: 'IN' as const, qty: 5,
+      occurredAt: new Date(returnedAt.getTime() + (i + 2) * 60_000), createdById: userId, ...receipt,
+    })),
+  });
   await prisma.runInTenant(tenant, () => ctx.app.get(ValuationService).recompute(fromProject, built.hotItemId, 'FULL'), { timeoutMs: 120_000 });
 
   const samples: ReportSample[] = [];

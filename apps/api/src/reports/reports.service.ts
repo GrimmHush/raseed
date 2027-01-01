@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { EFFECTIVE_MIN_QTY_SQL } from '../item-settings/item-settings.service';
 import { combineBalances, inTransitQtyByItem, issuedByItem, pricesPending, type Balance } from '../movements/stock-figures';
+import { joinSuppliers, supplierKey, type JoinedSupplier } from '../movements/supplier-key';
 import { PlansService } from '../plans/plans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -107,6 +108,29 @@ export function withCategorySubtotals<T extends { categoryId: string; category: 
     (run) => subtotal(run[0]!.category, run[0]!.categoryId, sum(run.map((r) => r.value))),
   );
   return { rows: out, total: sum(rows.map((r) => r.value)) };
+}
+
+/** The joined spellings a note names: so many suppliers, so many other spellings of each, and so long a name. */
+const JOINED_SUPPLIERS = 5;
+const JOINED_SPELLINGS = 3;
+const JOINED_NAME = 40;
+
+/**
+ * Purchases by supplier (D-242): which spellings were counted as one, as `Shown (other, other)`, or null when none
+ * were. Short however many there are: what is left out is an ellipsis. Each name is isolated (U+2068, U+2069), so a
+ * Latin and an Arabic spelling side by side keep their places.
+ */
+export function joinedSpellings(suppliers: readonly Pick<JoinedSupplier, 'name' | 'others'>[]): string | null {
+  const joined = suppliers.filter((s) => s.others.length > 0);
+  if (joined.length === 0) return null;
+  const isolate = (name: string) => {
+    const letters = [...name];
+    return `\u2068${letters.length > JOINED_NAME ? `${letters.slice(0, JOINED_NAME).join('')}…` : name}\u2069`;
+  };
+  const list = joined
+    .slice(0, JOINED_SUPPLIERS)
+    .map((s) => `${isolate(s.name)} (${[...s.others.slice(0, JOINED_SPELLINGS).map(isolate), ...(s.others.length > JOINED_SPELLINGS ? ['…'] : [])].join(' | ')})`);
+  return [...list, ...(joined.length > JOINED_SUPPLIERS ? ['…'] : [])].join(' · ');
 }
 
 interface BalanceRow {
@@ -230,7 +254,7 @@ export class ReportsService {
       },
     };
 
-    let body: Pick<ReportResult, 'columns' | 'rows' | 'totals' | 'sections' | 'notes'>;
+    let body: Pick<ReportResult, 'columns' | 'rows' | 'totals' | 'sections' | 'notes'> & { provisional?: boolean };
     switch (id) {
       case ReportId.STOCK_ON_HAND:
         body = await this.stockOnHand(ctx);
@@ -253,6 +277,9 @@ export class ReportsService {
       case ReportId.RETURNS:
         body = await this.returns(ctx);
         break;
+      case ReportId.PURCHASES:
+        body = await this.purchases(ctx);
+        break;
       case ReportId.AUDIT_LOG:
         body = await this.auditLog(ctx);
         break;
@@ -274,10 +301,12 @@ export class ReportsService {
       ...body,
       // A report without a money column (the audit log) is never provisional (M3b-R7).
       // The asset register has money columns but no pending prices (D-038), so it is never provisional.
+      // Purchases says so itself: a receipt's value waits for its own price only, never for another receipt's (D-242).
       provisional:
-        id !== ReportId.ASSETS && body.columns.some((c) => c.kind === 'money')
+        body.provisional ??
+        (id !== ReportId.ASSETS && body.columns.some((c) => c.kind === 'money')
           ? await pricesPending(this.prisma.db, scope)
-          : false,
+          : false),
     };
   }
 
@@ -825,6 +854,111 @@ export class ReportsService {
       ]),
       rows,
       totals: { value: str(sum(rows.map((r) => dec(r.value!)))) },
+    };
+  }
+
+  /**
+   * Purchases by supplier (M38, D-242): the live RECEIPT rows in the period, per supplier and item: how many, their
+   * quantity, their value, and how many have no price yet. A value is the sum of the receipts' stored `totalValue`; the
+   * replay writes 0 on a price-pending one, so those are left out and a line with nothing priced has a blank value, never
+   * 0.00. Spellings of one supplier are joined by `supplierKey`, over what this report shows; nothing stored changes.
+   * Suppliers by value, highest first (then name; nothing priced after every priced one), receipts with no supplier
+   * last; items by code. Each supplier closes with a `rowKind: 'SUBTOTAL'` row with no quantity: units never add up.
+   */
+  private async purchases(ctx: Ctx) {
+    const { companyId } = currentTenant();
+    const { start, end } = ctx.period!;
+    const forProject = ctx.scope ? Prisma.sql`AND m."projectId" = ${ctx.scope}::uuid` : Prisma.empty;
+    const found = await this.prisma.db.$queryRaw<
+      {
+        supplier: string | null;
+        itemId: string;
+        code: string;
+        nameEn: string | null;
+        nameAr: string | null;
+        unit: string;
+        receipts: number;
+        unpriced: number;
+        qty: Prisma.Decimal;
+        value: Prisma.Decimal;
+        last: Date;
+      }[]
+    >`
+      SELECT m."supplier", m."itemId", i."code", i."nameEn", i."nameAr", i."unit",
+        count(*)::int AS "receipts", (count(*) FILTER (WHERE m."pricePending"))::int AS "unpriced", sum(m."qty") AS "qty",
+        COALESCE(sum(m."totalValue") FILTER (WHERE NOT m."pricePending"), 0) AS "value", max(m."occurredAt") AS "last"
+      FROM "movements" m
+      JOIN "items" i ON i."companyId" = m."companyId" AND i."id" = m."itemId"
+      WHERE m."companyId" = ${companyId}::uuid ${forProject}
+        AND m."type" = 'RECEIPT' AND m."voided" = false
+        AND m."occurredAt" >= ${start} AND m."occurredAt" <= ${end}
+      GROUP BY m."supplier", m."itemId", i."code", i."nameEn", i."nameAr", i."unit"`;
+
+    const named = (r: { supplier: string | null }) => r.supplier?.trim() ?? '';
+    const suppliers = joinSuppliers(found.filter((r) => named(r) !== '').map((r) => ({ text: named(r), uses: r.receipts, last: r.last })));
+
+    type Figures = { receipts: number; unpriced: number; value: Decimal };
+    type Line = Omit<(typeof found)[number], 'qty' | 'value'> & { qty: Decimal; value: Decimal };
+    const figures = (rows: readonly Figures[]): Figures => ({
+      receipts: rows.reduce((n, r) => n + r.receipts, 0),
+      unpriced: rows.reduce((n, r) => n + r.unpriced, 0),
+      value: sum(rows.map((r) => r.value)),
+    });
+    const priced = (f: Figures) => f.receipts > f.unpriced;
+
+    // Per supplier key ('' for none), then per item: the joined spellings of one supplier share their lines.
+    const groups = new Map<string, Map<string, Line>>();
+    for (const r of found) {
+      const key = named(r) === '' ? '' : supplierKey(named(r));
+      const items = groups.get(key) ?? new Map<string, Line>();
+      groups.set(key, items);
+      const line = { ...r, qty: toDec(r.qty), value: toDec(r.value) };
+      const before = items.get(r.itemId);
+      items.set(r.itemId, before ? { ...line, ...figures([before, line]), qty: before.qty.plus(line.qty) } : line);
+    }
+    const ordered = [...groups]
+      .map(([key, items]) => {
+        const lines = [...items.values()].sort((a, b) => compare(a.code, b.code) || compare(a.itemId, b.itemId));
+        return { key, name: suppliers.get(key)?.name ?? ctx.labels.words.noSupplier, lines, ...figures(lines) };
+      })
+      .sort(
+        (a, b) =>
+          (a.key === '' ? 1 : 0) - (b.key === '' ? 1 : 0) ||
+          (priced(a) ? 0 : 1) - (priced(b) ? 0 : 1) ||
+          b.value.comparedTo(a.value) ||
+          compare(a.name, b.name) ||
+          compare(a.key, b.key),
+      );
+
+    const cells = (f: Figures) => ({ receipts: str(f.receipts), value: priced(f) ? str(f.value) : null, unpricedReceipts: str(f.unpriced) });
+    const rows = ordered.flatMap((s): Row[] => [
+      ...s.lines.map((l): Row => ({ rowKind: 'ITEM', supplier: s.name, ...this.itemCells(ctx, l), qty: str(l.qty), ...cells(l) })),
+      { rowKind: 'SUBTOTAL', supplier: s.name, itemId: null, code: null, name: ctx.labels.words.subtotal, unit: null, qty: null, ...cells(s) },
+    ]);
+    const all = figures(ordered);
+    const { value, ...counts } = cells(all);
+    const joined = joinedSpellings(ordered.flatMap((s) => suppliers.get(s.key) ?? []));
+    return {
+      columns: this.columns(ctx, [
+        ['supplier', 'text'],
+        ['code', 'text'],
+        ['name', 'text'],
+        ['unit', 'text'],
+        ['receipts', 'int'],
+        ['qty', 'qty'],
+        ['value', 'money'],
+        ['unpricedReceipts', 'int'],
+      ]),
+      rows,
+      // Nothing bought is 0.00; bought and nothing priced yet is not known, so the total leaves it blank too.
+      totals: { ...counts, ...(all.receipts === 0 ? { value: '0' } : value === null ? {} : { value }) },
+      notes: [
+        ctx.labels.words.purchasesNote,
+        ...(all.unpriced > 0 ? [ctx.labels.words.unpricedReceiptsNote] : []),
+        // A function, so a `$&` in a name is text.
+        ...(joined === null ? [] : [ctx.labels.words.joinedNote.replace('{names}', () => joined)]),
+      ],
+      provisional: all.unpriced > 0,
     };
   }
 

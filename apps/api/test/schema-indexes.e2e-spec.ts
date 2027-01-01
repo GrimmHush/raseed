@@ -56,6 +56,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       'movements_companyId_expiryDate_receipt_idx',
       `ON public.movements USING btree ("companyId", "expiryDate") WHERE ((type = 'RECEIPT'::"MovementType") AND (NOT voided) AND ("expiryDate" IS NOT NULL))`,
     ],
+    ['movements_companyId_documentId_idx', 'ON public.movements USING btree ("companyId", "documentId")'],
     [
       'movements_companyId_projectId_itemId_void_idx',
       `ON public.movements USING btree ("companyId", "projectId", "itemId") WHERE (type = 'VOID'::"MovementType")`,

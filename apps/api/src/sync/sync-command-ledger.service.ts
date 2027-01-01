@@ -13,10 +13,10 @@ import { tenantCreate } from '../tenancy/tenant-create';
 export const SYNC_LOCK_CLASS = 4_044;
 
 /**
- * What the ledger records: every offline command type, plus the online-only TRANSFER_DISPATCH (D-126). The offline
- * types (`SyncCommandType`, `syncCommandTypeSchema`) are unchanged, so `/sync/commands` still refuses it.
+ * What the ledger records: every offline command type, plus the online-only TRANSFER_DISPATCH (D-126) and
+ * TRANSFER_RECEIVE_REST (D-239). The offline types (`SyncCommandType`, `syncCommandTypeSchema`) are unchanged, so `/sync/commands` still refuses them.
  */
-export type LedgerCommandType = SyncCommandTypeValue | 'TRANSFER_DISPATCH';
+export type LedgerCommandType = SyncCommandTypeValue | 'TRANSFER_DISPATCH' | 'TRANSFER_RECEIVE_REST';
 
 export type LedgerOutcome = { duplicate: true; resultId: string } | { duplicate: false; resultId: string };
 

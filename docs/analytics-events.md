@@ -128,7 +128,7 @@ These come from `company_activity_weeks` and are summed over the week's rows. Ea
 
 **`movementsViaQueue`.** The only reliable marker is the audit row's `requestId` of the form `<request>:<command>` (`sync.service.ts`):
 - for a movement, its `MOVEMENT_CREATED` row has such a `requestId`;
-- for a TRANSFER_IN, its transfer's `TRANSFER_RECEIVED` row has one.
+- for a TRANSFER_IN, its transfer's `TRANSFER_RECEIVED` row has one and was written after it. A later TRANSFER_IN is the rest of a short transfer (`TRANSFER_REST_RECEIVED`, D-239), which is received online only.
 
 It means "through the offline queue", including commands queued while the device was online. An online POST that carries a `clientCommandId` is not via-queue. `sync_commands` is not a measure of offline use either: online POSTs land there too.
 

@@ -35,10 +35,10 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Alerts', 'Items', 'Record movement', 'Transfers', 'Stock count', 'Plan', 'Assets', 'Reports', 'Edit requests']],
-    ['ACCOUNTANT', ['Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'Reports']],
-    ['STORES_MANAGER', ['Dashboard', 'Alerts', 'Items', 'Record movement', 'Transfers', 'Stock count', 'Plan', 'Assets', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Billing', 'Audit log']],
+    ['STOREKEEPER', ['Alerts', 'Items', 'Record movement', 'Transfers', 'Stock count', 'Plan', 'Assets', 'All movements', 'Reports', 'Edit requests']],
+    ['ACCOUNTANT', ['Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'All movements', 'Reports']],
+    ['STORES_MANAGER', ['Dashboard', 'Alerts', 'Items', 'Record movement', 'Transfers', 'Stock count', 'Plan', 'Assets', 'All movements', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'All movements', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Billing', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
@@ -63,7 +63,7 @@ describe('AppNav', () => {
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
     const under = (heading: string) => within(screen.getByText(heading).closest('li')!).getAllByRole('link').map((a) => a.textContent);
     expect(under('Stock')).toEqual(['Items', 'Record movement', 'Transfers', 'Stock count', 'Plan', 'Assets']);
-    expect(under('Records')).toEqual(['Reports', 'Edit requests', 'Import']);
+    expect(under('Records')).toEqual(['All movements', 'Reports', 'Edit requests', 'Import']);
   });
 
   it('shows the pending count on Edit requests for the stores manager only', async () => {
@@ -97,6 +97,7 @@ describe('AppNav', () => {
       Plan: '/plan',
       Assets: '/assets',
       Alerts: '/alerts',
+      'All movements': '/movements',
       Reports: '/reports',
       'Edit requests': '/edit-requests',
       Import: '/imports',
@@ -113,17 +114,28 @@ describe('AppNav', () => {
     expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
   });
 
+  // M38: both addresses start with /movements, and only one of the two links is the current page.
+  it.each([
+    ['/movements', 'All movements', 'Record movement'],
+    ['/movements/new', 'Record movement', 'All movements'],
+  ])('at %s marks %s and not %s', (path, current, other) => {
+    signInAs('STOREKEEPER');
+    render(<MemoryRouter initialEntries={[path]}><AppNavLinks /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: current })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: other })).not.toHaveAttribute('aria-current');
+  });
+
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'Reports']);
+    expect(linkNames()).toEqual(['Alerts', 'Items', 'Transfers', 'Stock count', 'Plan', 'Assets', 'All movements', 'Reports']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['التنبيهات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الجرد', 'الخطة', 'الأصول', 'التقارير', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['التنبيهات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الجرد', 'الخطة', 'الأصول', 'كل الحركات', 'التقارير', 'طلبات التعديل']);
   });
 
   // M21: the open-alert count on the Alerts link, read from the banner's store (no fetch of its own).

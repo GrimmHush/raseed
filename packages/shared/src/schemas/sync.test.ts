@@ -20,7 +20,7 @@ describe('syncBatchSchema', () => {
   it('keeps an unknown type in the envelope, so the server refuses that command alone', () => {
     expect(syncBatchSchema.safeParse({ commands: [cmd(1, { type: 'TELEPORT' })] }).success).toBe(true);
     expect(syncCommandTypeSchema.safeParse('TELEPORT').success).toBe(false);
-    expect(syncCommandTypeSchema.safeParse('TRANSFER_RECEIVE').success).toBe(true);
+    for (const type of ['TRANSFER_RECEIVE', 'RECEIPT_LINES', 'ISSUE_LINES']) expect(syncCommandTypeSchema.safeParse(type).success).toBe(true);
   });
   it('refuses a command id that is not a uuid', () => {
     expect(syncBatchSchema.safeParse({ commands: [cmd(1, { id: 'x' })] }).success).toBe(false);

@@ -4,7 +4,7 @@ Raseed Stock is built for sites with a weak or missing signal. You can keep reco
 
 # What works offline
 
-- **Recording movements** on [Record movement](/movements/new): receipts, issues and returns, and for a stores manager adjustments and opening balances.
+- **Recording movements** on [Record movement](/movements/new): receipts, issues and returns, and for a stores manager adjustments and opening balances. [Several items](/movements/several) on one receipt or issue work too, and wait as one entry.
 - **Receiving a transfer** that was sent to your project and is saved on your phone. The [Transfers](/transfers) screen then lists the incoming transfers waiting to be received.
 - **The sync screen**, where you see what is waiting.
 
@@ -20,7 +20,7 @@ If entries wait more than 24 hours, the app warns you, because until they sync t
 
 # When the server refuses an entry
 
-The server checks every entry again when it arrives. It may refuse one, for example because the stock is no longer enough, or because the date is now older than your back-dating limit. A refused entry is listed on the Sync screen under **Refused by the server**, with the reason. Choose:
+The server checks every entry again when it arrives. It may refuse one, for example because the stock is no longer enough, or because the date is now older than your back-dating limit. A refused entry is listed on the Sync screen under **Refused by the server**, with the reason. An entry of several items is refused as a whole, and the reason names the item. Choose:
 
 - **Edit and retry**, to change it and send it again;
 - **Retry**, to send it unchanged;

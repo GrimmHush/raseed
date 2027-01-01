@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { STALE_TEXT, staleBody } from '../test/staleText';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Projects } from './Projects';
-import { meReply, READ_ONLY, sub } from '../test/subscriptionFixtures';
+import { meReply, READ_ONLY, sub, TRIAL_2 } from '../test/subscriptionFixtures';
 
 const ACTIVE = sub({ planId: 'PROFESSIONAL' });
 
@@ -435,6 +435,79 @@ describe('Projects', () => {
       const row = await rowOf('Westlands Tower');
       expect(within(row).getByRole('checkbox', { name: 'الصرف فوق المخطط يحتاج موافقة' })).toBeInTheDocument();
       expect(within(row).getByRole('checkbox', { name: 'أمين المخزن يُدخل الأسعار' })).toBeInTheDocument();
+    });
+  });
+
+  describe('restoring a project (D-238)', () => {
+    const OLD = project('p3', 'Old Site', 'ARCHIVED');
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('li')!;
+    const show = (role: string, old: Record<string, unknown>, more: Parameters<typeof stubApi>[0] = {}) => {
+      const mock = stubApi({
+        '/auth/refresh': sessionAs(role),
+        '/me': meReply(ACTIVE),
+        '/projects': reply(200, { projects: [TWO[0], old], usage: { used: 1, max: 3 } }),
+        ...more,
+      });
+      renderScreen();
+      return mock;
+    };
+    const confirmRestore = async () => {
+      const row = await rowOf('Old Site');
+      const user = userEvent.setup();
+      await user.click(within(row).getByRole('button', { name: 'Restore Old Site' }));
+      await user.click(within(row).getByRole('button', { name: 'Restore project' }));
+      return row;
+    };
+
+    it('MANAGEMENT restores an archived project after confirming, and it counts against the plan again', async () => {
+      const mock = show('MANAGEMENT', OLD, { '/projects/p3/restore': reply(201, { ...OLD, status: 'ACTIVE' }) });
+      expect(within(await rowOf('Westlands Tower')).queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument();
+      const row = await rowOf('Old Site');
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore Old Site' }));
+      expect(callsTo(mock, '/projects/p3/restore')).toHaveLength(0);
+      expect(within(row).queryByText(/extra seats do not come back/)).not.toBeInTheDocument();
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore project' }));
+      await waitFor(() => expect(within(row).queryByText('Archived')).not.toBeInTheDocument());
+      expect(callsTo(mock, '/projects/p3/restore')).toHaveLength(1);
+      expect(screen.getByText('2 of 3 projects in use')).toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: 'Archive Old Site' })).toBeInTheDocument();
+    });
+
+    it('says that extra seats do not come back after the trial, and not during it', async () => {
+      show('MANAGEMENT', { ...OLD, extraSeats: 2 });
+      let row = await rowOf('Old Site');
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore Old Site' }));
+      expect(await within(row).findByText(/extra seats do not come back/)).toBeInTheDocument();
+      cleanup();
+
+      show('MANAGEMENT', { ...OLD, extraSeats: 2 }, { '/me': meReply(TRIAL_2) });
+      row = await rowOf('Old Site');
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore Old Site' }));
+      await waitFor(() => expect(within(row).queryByText(/extra seats do not come back/)).not.toBeInTheDocument());
+    });
+
+    it('shows why it was refused and keeps the project archived: the plan, and too many people', async () => {
+      show('MANAGEMENT', OLD, { '/projects/p3/restore': reply(409, { code: 'PLAN_PROJECT_LIMIT' }) });
+      const row = await confirmRestore();
+      expect(await within(row).findByRole('alert')).toHaveTextContent(enErrors.PLAN_PROJECT_LIMIT);
+      expect(within(row).getByText('Archived')).toBeInTheDocument();
+      cleanup();
+
+      show('MANAGEMENT', OLD, { '/projects/p3/restore': reply(409, { code: 'SEAT_LIMIT' }) });
+      expect(await within(await confirmRestore()).findByRole('alert')).toHaveTextContent(/More people are active in this project/);
+    });
+
+    it('is absent for a STORES_MANAGER', async () => {
+      show('STORES_MANAGER', OLD);
+      expect(within(await rowOf('Old Site')).queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument();
+    });
+
+    it('is offered in Arabic', async () => {
+      await setLocale('ar');
+      show('MANAGEMENT', OLD);
+      const row = await rowOf('Old Site');
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'استعادة Old Site' }));
+      expect(within(row).getByRole('button', { name: 'استعادة المشروع' })).toBeInTheDocument();
     });
   });
 

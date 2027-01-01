@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
 import {
-  ArrowLeftRight, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FolderKanban, LayoutDashboard,
+  ArrowLeftRight, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FolderKanban, History, LayoutDashboard,
   Package, PencilLine, Receipt, Settings2, Truck, Upload, Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -37,6 +37,8 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/stock-counts', labelKey: 'nav.counts', group: 'stock', icon: ClipboardCheck },
   { to: '/plan', labelKey: 'nav.plan', group: 'stock', icon: ClipboardList },
   { to: '/assets', labelKey: 'nav.assets', group: 'stock', icon: Boxes },
+  // Every role (M38, D-241): the API limits a storekeeper and an accountant to their own project.
+  { to: '/movements', labelKey: 'nav.allMovements', group: 'records', icon: History },
   // Every role may run at least one report (D-031); the picker lists only theirs.
   { to: '/reports', labelKey: 'nav.reports', group: 'records', icon: FileBarChart },
   { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'records', icon: PencilLine },
@@ -144,7 +146,8 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                 <li key={entry.to}>
                   <NavLink
                     to={entry.to}
-                    end={entry.to === '/'}
+                    // Record movement is an entry of its own: on its screen the list's link is not the current one.
+                    end={entry.to === '/' || entry.to === '/movements'}
                     onClick={onNavigate}
                     // 40px under a mouse, 44px on a touch screen (a tablet shows the sidebar too, and the drawer is all touch).
                     className={({ isActive }) =>

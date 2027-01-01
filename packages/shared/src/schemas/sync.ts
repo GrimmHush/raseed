@@ -8,7 +8,8 @@ export const SYNC_BATCH_MAX = 50;
 
 /**
  * The offline command types (D-044). The six movement types carry the payload of their online
- * endpoint; TRANSFER_RECEIVE carries `{ transferId, occurredAt, lines }`.
+ * endpoint; TRANSFER_RECEIVE carries `{ transferId, occurredAt, lines }`. RECEIPT_LINES and ISSUE_LINES (D-240) carry
+ * that of `/movements/receipts` and `/movements/issues`: one command, so several items are queued and refused together.
  */
 export const SyncCommandType = {
   RECEIPT: 'RECEIPT',
@@ -18,6 +19,8 @@ export const SyncCommandType = {
   ADJUSTMENT: 'ADJUSTMENT',
   OPENING_BALANCE: 'OPENING_BALANCE',
   TRANSFER_RECEIVE: 'TRANSFER_RECEIVE',
+  RECEIPT_LINES: 'RECEIPT_LINES',
+  ISSUE_LINES: 'ISSUE_LINES',
 } as const;
 export type SyncCommandTypeValue = (typeof SyncCommandType)[keyof typeof SyncCommandType];
 
@@ -52,8 +55,8 @@ export const SyncResultStatus = { APPLIED: 'APPLIED', DUPLICATE: 'DUPLICATE', RE
 export type SyncResultStatusValue = (typeof SyncResultStatus)[keyof typeof SyncResultStatus];
 
 /**
- * One command's outcome. APPLIED and DUPLICATE carry `resultId` (the movement, or the transfer for
- * TRANSFER_RECEIVE). REJECTED carries the error `code`, its `details`, and `fields` for a
+ * One command's outcome. APPLIED and DUPLICATE carry `resultId` (the movement, the transfer for
+ * TRANSFER_RECEIVE, or the document for RECEIPT_LINES and ISSUE_LINES). REJECTED carries the error `code`, its `details`, and `fields` for a
  * VALIDATION_FAILED. A command with no result (the batch stopped on an unexpected error) stays queued.
  *
  * The schema is what a client accepts, so `status` takes any string (final wave M-3): a client older than
@@ -87,7 +90,8 @@ const qty = z.string();
 
 /**
  * One transfer as `GET /transfers/:id` answers it (`TransfersService` view), with `canReceive` and
- * `canCancel` decided by the server for the caller.
+ * `canCancel` decided by the server for the caller. `canReceiveRest` (D-239) is absent from a snapshot cached before it,
+ * and never true here: the snapshot holds transfers in transit only.
  */
 export const syncTransferViewSchema = z
   .object({
@@ -109,6 +113,7 @@ export const syncTransferViewSchema = z
     discrepancyValue: z.string(),
     canReceive: z.boolean(),
     canCancel: z.boolean(),
+    canReceiveRest: z.boolean().optional(),
     lines: z.array(
       z
         .object({
