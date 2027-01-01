@@ -21,7 +21,8 @@ Find the change by its symbol, file or commit subject instead.
 **Decision.**
 - **A name already in use warns and never blocks.** The form names the items that have it; Save stops once, then reads **Save anyway**. Names are compared
   in both languages, past case, spaces and Arabic spelling (`itemNameKey`). An Excel file gets a `DUPLICATE_NAME` warning.
-- **Automatic codes are a company setting, off by default** (`companies.autoItemCodes`, Management). On, choosing a category fills in the code, which can
+- **Automatic codes are a company setting, off by default** (`companies.autoItemCodes`). Management sets it in Company settings, and
+  the stores manager on **Add item** (owner, 2027-01-01): `PATCH /company/item-codes` changes that setting and nothing else. On, choosing a category fills in the code, which can
   be changed. Off, the code is typed, and **Suggest a code** gives one when asked. Existing codes never change.
 - **A code says what the item is** (`ItemCoder`). A category whose codes count up carries on its own numbering (`CMT/8`, then `CMT/9`). Otherwise: letters
   from the category's name and a number (`CEM-001`), Arabic written in Latin letters. A new prefix is never one another category uses. Sizes (`PIPE-110`)

@@ -29,6 +29,8 @@
     "code": "Item code",
     "codeHint": "Letters are saved in capitals.",
     "codeAuto": "Filled in when you choose a category. You can change it.",
+    "autoCodes": "Automatic codes for new items",
+    "autoCodesHint": "Saved at once, for the whole company. Existing codes do not change.",
     "suggestCode": "Suggest a code",
     "suggestFailed": "A code could not be suggested. Type one, or try again.",
     "codeReplaced": "Someone just used that code, so here is the next one. Save again.",

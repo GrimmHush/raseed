@@ -343,6 +343,7 @@ export const NO_BODY_IDS = new Set([
   'POST /me/mfa/disable',
   'POST /me/mfa/recovery-codes',
   'PATCH /company',
+  'PATCH /company/item-codes', // M37 (D-235): one yes or no
   'POST /projects',
   'PATCH /projects/:id',
   'POST /projects/:id/archive',

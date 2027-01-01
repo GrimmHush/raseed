@@ -26,7 +26,7 @@ Nothing is saved until you confirm. After that the whole file is saved, or none 
 
 # Items without codes
 
-If management has turned on **Automatic item codes** in [Company settings](/settings/company), leave the code blank and each item gets one from its category when you confirm. You then find the codes on [Items](/items), and need them for opening balances and the other files. A warning tells you when a name is already used by another item.
+Turn on automatic codes first: a stores manager ticks **Automatic codes for new items** on the **Add item** screen, or management turns on **Automatic item codes** in [Company settings](/settings/company). Then leave the code blank and each item gets one from its category when you confirm. You then find the codes on [Items](/items), and need them for opening balances and the other files. A warning tells you when a name is already used by another item.
 
 # Past imports
 

@@ -5,7 +5,7 @@ The newest changes come first.
 # January 2027
 
 - **The same item, only once.** When you add an item whose name you already have, the screen shows you the one you have. If yours is a different item, you can still save it. Excel imports warn you too.
-- **Automatic item codes, if you want them.** Turn them on in [Company settings](/settings/company), and a new item gets a code from its category, such as CEM-001 for Cement. If you already number your items, the next number is used. Your existing codes stay as they are.
+- **Automatic item codes, if you want them.** A stores manager turns them on when adding an item, or management in [Company settings](/settings/company). Then a new item gets a code from its category, such as CEM-001 for Cement. If you already number your items, the next number is used. Your existing codes stay as they are.
 
 # December 2026
 

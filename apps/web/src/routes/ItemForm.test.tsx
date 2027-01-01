@@ -180,6 +180,30 @@ describe('ItemForm', () => {
       await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('CEM-004'));
     });
 
+    it('the stores manager turns automatic codes on here, and the chosen category gives the code', async () => {
+      const mock = open('/items/new', {
+        '/company': reply(200, { autoItemCodes: false }), '/company/item-codes': reply(200, { autoItemCodes: true }), '/catalog/items/code-suggestion': suggested('CEM-004'),
+      });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Category'), CAT);
+      const box = screen.getByLabelText('Automatic codes for new items');
+      expect(box).not.toBeChecked();
+      await u.click(box);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('CEM-004'));
+      expect(box).toBeChecked();
+      expect(bodyOf(callsTo(mock, '/company/item-codes')[0])).toEqual({ autoItemCodes: true });
+      expect(screen.queryByRole('button', { name: 'Suggest a code' })).not.toBeInTheDocument();
+    });
+
+    it('a switch that fails says why and stays as it was', async () => {
+      open('/items/new', { '/company': reply(200, { autoItemCodes: true }), '/company/item-codes': reply(403, { code: 'FORBIDDEN' }) });
+      const u = userEvent.setup();
+      const box = await screen.findByLabelText('Automatic codes for new items');
+      await u.click(box);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(box).toBeChecked();
+    });
+
     it('says so when a code cannot be suggested, and a typed one still saves', async () => {
       open('/items/new', { ...AUTO, '/catalog/items/code-suggestion': reply(500, { code: 'INTERNAL' }), '/catalog/items/same-name': NO_TWIN, '/catalog/items': reply(201, item()) });
       const u = userEvent.setup();

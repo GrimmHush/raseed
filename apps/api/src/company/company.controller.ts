@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpStatus, Patch, type ArgumentMetadata } from '@nestjs/common';
 import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from '@raseed/shared';
+import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -28,6 +29,8 @@ export class UpdateCompanyPipe extends ZodValidationPipe<UpdateCompanyInput> {
   }
 }
 
+const itemCodesSchema = z.object({ autoItemCodes: z.boolean() });
+
 @Controller('company')
 export class CompanyController {
   constructor(private readonly company: CompanyService) {}
@@ -45,5 +48,12 @@ export class CompanyController {
   @RetryOnDeadlock()
   update(@Body(new UpdateCompanyPipe()) body: UpdateCompanyInput) {
     return this.company.update(body);
+  }
+
+  /** M37 (D-235): the one setting that is the stores manager's too, who adds the items it gives codes to. */
+  @Patch('item-codes')
+  @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
+  setItemCodes(@Body(new ZodValidationPipe(itemCodesSchema)) body: z.infer<typeof itemCodesSchema>) {
+    return this.company.update({ autoItemCodes: body.autoItemCodes });
   }
 }

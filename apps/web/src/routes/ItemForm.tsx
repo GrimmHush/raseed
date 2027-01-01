@@ -9,6 +9,7 @@ import { useItemChecks } from '../api/itemChecks';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors, type ShownField } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
+import { useCanWrite } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
@@ -154,6 +155,7 @@ export function ItemForm() {
             initialCustom={current ? customFieldValues(current.customFields) : {}}
             codeLockedAtStart={current?.hasMovements ?? false}
             autoCodes={autoCodes}
+            onAutoCodes={setAutoCodes}
           />
         )}
         {/* Outside the keyed editor (and outside its form: each row saves itself, and Enter in a row must not submit
@@ -176,9 +178,10 @@ interface ItemEditorProps {
   codeLockedAtStart: boolean;
   /** M37 (D-235): the company has its new items' codes made from the category. */
   autoCodes: boolean;
+  onAutoCodes: (on: boolean) => void;
 }
 
-function ItemEditor({ itemId, version, onReload, categories, initial, initialCustom, codeLockedAtStart, autoCodes }: ItemEditorProps) {
+function ItemEditor({ itemId, version, onReload, categories, initial, initialCustom, codeLockedAtStart, autoCodes, onAutoCodes }: ItemEditorProps) {
   const { t, i18n } = useTranslation(['catalog', 'common']);
   const api = useApi();
   const navigate = useNavigate();
@@ -196,6 +199,9 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   // M37 (D-235): the last code the app filled in. While the field still holds it, a change of category may replace it.
   const [madeCode, setMadeCode] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const canWrite = useCanWrite();
   // The items that share the names now in the form; null until asked, or once a name changes.
   const [sameName, setSameName] = useState<readonly ItemSummaryResponse[] | null>(null);
   const latest = useRef(values);
@@ -248,6 +254,21 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   function onCategory(categoryId: string) {
     set('categoryId', categoryId);
     if (autoCodes && categoryId && (values.code === '' || values.code === madeCode)) void fillCode(categoryId, values.code);
+  }
+
+  /** The company's setting, saved at once: it is not part of this item. */
+  async function switchAutoCodes(on: boolean) {
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      onAutoCodes((await checks.setAutoCodes(on)).autoItemCodes ?? on);
+      const { categoryId, code } = latest.current;
+      if (on && categoryId && code === '') void fillCode(categoryId, code);
+    } catch (error) {
+      setSwitchError(forError(error));
+    } finally {
+      setSwitching(false);
+    }
   }
 
   function onSuggest() {
@@ -422,6 +443,23 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       </Field>
       {!itemId && !autoCodes && (
         <Button type="button" variant="secondary" size="sm" loading={codeBusy} onClick={onSuggest}>{t('catalog:form.suggestCode')}</Button>
+      )}
+      {!itemId && (
+        <div>
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
+            <input
+              type="checkbox"
+              checked={autoCodes}
+              disabled={switching || !canWrite}
+              aria-describedby="item-auto-codes-hint"
+              onChange={(event) => void switchAutoCodes(event.target.checked)}
+              className="size-5"
+            />
+            {t('catalog:form.autoCodes')}
+          </label>
+          <p id="item-auto-codes-hint" className="text-xs text-ink-subtle">{t('catalog:form.autoCodesHint')}</p>
+          {switchError && <Alert>{switchError}</Alert>}
+        </div>
       )}
 
       <div className="space-y-2">

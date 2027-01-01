@@ -123,6 +123,19 @@ describe('/company', () => {
     expect(audit).toMatchObject({ before: { autoItemCodes: false }, after: { autoItemCodes: true } });
   });
 
+  it('a stores manager turns automatic item codes on and off, and changes nothing else (M37, D-235)', async () => {
+    const manager = await tokenFor('STORES_MANAGER');
+    const set = (body: object, t: string) => http().patch('/company/item-codes').set('authorization', `Bearer ${t}`).send(body);
+    const before = (await get().expect(200)).body;
+    await set({ autoItemCodes: true, name: 'Renamed' }, manager).expect(200);
+    expect((await get().expect(200)).body).toEqual({ ...before, autoItemCodes: true, version: before.version + 1 });
+    // An open settings form is out of date now, so its save cannot quietly turn the setting back.
+    await patch({ autoItemCodes: false, version: before.version }).expect(409);
+    await set({ autoItemCodes: false }, manager).expect(200);
+    await set({}, manager).expect(422);
+    await set({ autoItemCodes: true }, await tokenFor('STOREKEEPER')).expect(403);
+  });
+
   describe('hiddenIssueFields (D-036)', () => {
     it('stores a deduplicated set, refuses unknown fields, and is management only', async () => {
       await patch({ hiddenIssueFields: ['supervisor', 'floor', 'floor'] }).expect(200);
