@@ -60,6 +60,12 @@ describe('CustomFieldInputs', () => {
     expect(latest.gate).toBeUndefined();
   });
 
+  it('a stored option that was taken off the list is shown, so that what the list shows is what is sent', async () => {
+    stubApi({ '/auth/refresh': session, '/custom-fields?entity=MOVEMENT': reply(200, DEFS) });
+    render(<AuthProvider><CustomFieldInputs entity="MOVEMENT" values={{ gate: 'East' }} onChange={() => undefined} /></AuthProvider>);
+    expect(await screen.findByLabelText('Gate')).toHaveDisplayValue('East');
+  });
+
   it('a refused list field is marked as an error, like the others', async () => {
     open([{ key: 'gate', reason: 'REQUIRED' }]);
     const gate = await screen.findByLabelText('Gate');
