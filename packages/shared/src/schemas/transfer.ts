@@ -51,7 +51,14 @@ export const receiveRestSchema = z
     /** As on a dispatch (D-126): online only, and a replay answers the transfer as it is now (200). */
     clientCommandId: clientCommandId.optional(),
     lines: z
-      .array(z.object({ lineId: z.string().uuid(), qty: positiveDecimalString(QTY_DP) }))
+      .array(
+        z.object({
+          lineId: z.string().uuid(),
+          qty: positiveDecimalString(QTY_DP),
+          /** What the sender saw as missing. When that is no longer so, part has been received since: refused, never added on top. */
+          missingQty: positiveDecimalString(QTY_DP).optional(),
+        }),
+      )
       .min(1)
       .max(100),
   })
