@@ -92,7 +92,7 @@
     "missing": "Missing: {{qty}}",
     "done": "The stock was received.",
     "none": "Enter a quantity for at least one item.",
-    "changed": "Someone else has just received part of this transfer. Check what is still missing.",
+    "changed": "Part of this transfer has just been received. Check what is still missing.",
     "errors": {
       "occurredAt": "Choose a date that is not before the first receipt and not in the future.",
       "qty": "Enter a quantity, no more than is missing."

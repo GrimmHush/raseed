@@ -423,7 +423,8 @@ function RestForm({ view, onReceived, onStale }: {
     const arrived = short.filter((l) => !/^0*(\.0*)?$/.test((qtys[l.id] ?? '').trim()));
     const body = {
       occurredAt: instantFor(date, new Date(), timeZone),
-      lines: arrived.map((l) => ({ lineId: l.id, qty: (qtys[l.id] ?? '').trim() })),
+      // With the figure shown: a send edited after a lost answer must not be added to the one that did land.
+      lines: arrived.map((l) => ({ lineId: l.id, qty: (qtys[l.id] ?? '').trim(), missingQty: l.shortQty! })),
     };
     const issues = receiveRestSchema.safeParse(body).error?.issues ?? [];
     const invalid = new Set(arrived.filter((l, i) => isAbove(qtys[l.id] ?? '', l.shortQty!) || issues.some((s) => s.path[0] === 'lines' && s.path[1] === i)).map((l) => l.id));
