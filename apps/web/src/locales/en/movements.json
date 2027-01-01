@@ -47,7 +47,7 @@
     "errors": {
       "item": "Choose an item.",
       "project": "Choose a project.",
-      "qty": "Enter a quantity greater than zero.",
+      "qty": "Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.",
       "price": "Enter a valid price.",
       "date": "Choose a valid date.",
       "future": "The date cannot be in the future.",

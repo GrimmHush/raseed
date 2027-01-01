@@ -76,6 +76,7 @@
   "SYNC_UNKNOWN_TYPE": "This entry is of a kind the server does not recognise. Update the app and try again.",
   "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card before you enter it again.",
   "REQUEST_TOO_LARGE": "This request was too large for the server to accept.",
+  "VALUE_TOO_LARGE": "The quantity or the price is too large to record. Check both for an extra digit or a scanned barcode.",
   "SYNC_STUCK": "The server did not accept this entry after several tries, so it was set aside to let your other entries sync. Retry sends it again; if it keeps failing, discard it and enter it again.",
   "SUBSCRIPTION_RENEWAL_DUE": "Your subscription needs renewing first. Choose the plan you want when you renew.",
   "EXTRA_SEATS_PAYMENT_REQUIRED": "Extra seats must be purchased. Buy them from the billing page.",

@@ -278,6 +278,33 @@ describe('ItemForm', () => {
     });
   });
 
+  describe('a new unit on an item with movements (D-236)', () => {
+    const WARNING = /50 bag becomes 50 ton/;
+    const changeUnit = async (u: ReturnType<typeof userEvent.setup>, to: string) => {
+      await u.clear(screen.getByLabelText('Unit'));
+      await u.type(screen.getByLabelText('Unit'), to);
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    it('the first Save stops to say nothing is converted, and Save anyway goes on', async () => {
+      const mock = await openEdit({ hasMovements: true });
+      const u = userEvent.setup();
+      await changeUnit(u, 'ton');
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      expect(patches(mock)).toHaveLength(0);
+      await u.click(screen.getByRole('button', { name: 'Save anyway' }));
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ unit: 'ton' });
+    });
+
+    it.each([['no movements yet', { hasMovements: false }, 'ton'], ['only the case changes', { hasMovements: true }, 'Bag']])('asks nothing when %s', async (_name, over, to) => {
+      const mock = await openEdit(over);
+      await changeUnit(userEvent.setup(), to);
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+      expect(patches(mock)).toHaveLength(1);
+    });
+  });
+
   describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
     const GENERIC = 'Some details need another look. Check the fields and try again.';
     const CODE_TOO_LONG = 'An item code is at most 50 characters.';
@@ -575,6 +602,7 @@ describe('ItemForm', () => {
       await u.clear(screen.getByLabelText('Unit'));
       await u.type(screen.getByLabelText('Unit'), 'tonne');
       await u.click(screen.getByRole('button', { name: 'Save' }));
+      await u.click(await screen.findByRole('button', { name: 'Save anyway' }));
       await screen.findByText('Items list');
       expect(bodyOf(patches(mock)[0])).not.toHaveProperty('code');
       expect(bodyOf(patches(mock)[0])).toMatchObject({ unit: 'tonne' });

@@ -861,4 +861,11 @@ describe('sync commands', () => {
       expect(await ctx.owner.companyActivityWeek.count({ where: { companyId: other.companyId } })).toBe(0);
     });
   });
+
+  it('a broken character or a scanned barcode never stops the entries behind it (D-236)', async () => {
+    const broken = receiptCmd('1') as { payload: Record<string, unknown> };
+    broken.payload.supplier = 'A\u0000';
+    const results = (await sync([broken, receiptCmd('6001234567890'), receiptCmd('2')], c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(results.map((r) => r.status)).toEqual(['APPLIED', 'REJECTED', 'APPLIED']);
+  });
 });

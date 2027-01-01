@@ -668,4 +668,27 @@ describe('/movements', () => {
       expect(await ctx.owner.auditLog.count({ where: { companyId, entity: 'Movement' } })).toBe(0);
     });
   });
+
+  describe('figures too large to store (D-236)', () => {
+    it('a value past the column is 422 VALUE_TOO_LARGE, on entry and on a late price, and nothing is kept', async () => {
+      const huge = await receipt({ qty: '999999999', unitPrice: '99999999999999' }).expect(422);
+      expect(huge.body).toMatchObject({ code: ERROR_CODES.VALUE_TOO_LARGE, details: { projectId, itemId } });
+      expect(await countMovements()).toBe(0);
+
+      const pending = (await receipt({ qty: '999999999' }).expect(201)).body.id as string;
+      expect((await setPrice(pending, '99999999999999').expect(422)).body.code).toBe(ERROR_CODES.VALUE_TOO_LARGE);
+      expect(await movementRow(pending)).toMatchObject({ pricePending: true });
+    });
+  });
+
+  it('a late entry at the end of its day can issue what arrived that afternoon (D-236)', async () => {
+    const day = dayInZone(new Date(Date.now() - 86_400_000), 'Africa/Nairobi');
+    await receipt({ qty: '50', occurredAt: `${day}T13:30:00.000Z` }).expect(201);
+    await issue({ qty: '5', occurredAt: zonedDayBounds(day, 'Africa/Nairobi').end.toISOString() }).expect(201);
+  });
+
+  it('characters no column can hold are dropped, not a 500 (D-236)', async () => {
+    const saved = (await receipt({ supplier: 'Ahmed \ud83d', docNo: 'DN\u0000-1' }).expect(201)).body;
+    expect(saved).toMatchObject({ supplier: 'Ahmed', docNo: 'DN-1' });
+  });
 });

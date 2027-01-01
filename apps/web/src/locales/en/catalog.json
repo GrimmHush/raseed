@@ -39,6 +39,7 @@
       "help": "If yours is a different item, you can still save it.",
       "save": "Save anyway"
     },
+    "unitChange": "This item already has movements in {{from}}. Changing the unit converts nothing: 50 {{from}} becomes 50 {{to}}. Save only if the old unit was written wrong.",
     "codeLocked": "The code is locked because this item has movements.",
     "nameEn": "Name (English)",
     "nameAr": "Name (Arabic)",

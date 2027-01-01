@@ -43,7 +43,7 @@
       "toProjectId": "Choose a different destination project.",
       "occurredAt": "Choose a date that is not in the future.",
       "item": "Choose an item.",
-      "qty": "Enter a quantity greater than zero.",
+      "qty": "Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.",
       "lines": "Each item may appear only once.",
       "noLines": "Add at least one item.",
       "docNo": "The document number is too long.",

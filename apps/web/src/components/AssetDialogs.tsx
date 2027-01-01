@@ -167,8 +167,10 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
 }
 
 /** Returns one whole assignment with the condition it came back in (D-028: LOST never comes back to available). */
-export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
+export function ReturnDialog({ assignmentId, issuedAt, qty, onClose, onDone }: {
   assignmentId: string;
+  /** When it was handed out: it cannot come back before that day (D-236). */
+  issuedAt: string;
   qty: number;
   onClose: () => void;
   onDone: () => void;
@@ -181,6 +183,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   const timeZone = useCompanyTimeZone();
   const { forError, forIssues } = useErrorText();
   const today = dayInZone(new Date(), timeZone);
+  const issuedDay = dayInZone(issuedAt, timeZone);
   const [condition, setCondition] = useState<AssetConditionValue>(AssetCondition.GOOD);
   const [returned, setReturned] = useState(today);
   const [notes, setNotes] = useState('');
@@ -192,17 +195,19 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
     returnedAt: instantFor(returned, new Date(), timeZone),
     ...(notes.trim() ? { notes: notes.trim() } : {}),
   });
-  const { errors, refuse, clear, formProps } = useFormErrors(() => {
-    const parsed = parseForm();
-    return parsed.success ? {} : forIssues(parsed.error.issues);
+  const problems = (parsed: ReturnType<typeof parseForm>): Record<string, string> => ({
+    ...(parsed.success ? {} : forIssues(parsed.error.issues)),
+    ...(returned && returned < issuedDay ? { returnedAt: t('return.beforeIssue') } : {}),
   });
+  const { errors, refuse, clear, formProps } = useFormErrors(() => problems(parseForm()));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFailure(null);
     const parsed = parseForm();
-    if (!parsed.success) {
-      refuse(forIssues(parsed.error.issues), event.currentTarget);
+    const found = problems(parsed);
+    if (!parsed.success || Object.keys(found).length > 0) {
+      refuse(found, event.currentTarget);
       return;
     }
     clear();
@@ -224,7 +229,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
       </SelectField>
       <Field id="return-date" label={t('return.returnedAt')} required error={errors.returnedAt}>
-        <Input name="returnedAt" ltr type="date" className="min-h-11" value={returned} max={today} onChange={(e) => setReturned(e.target.value)} />
+        <Input name="returnedAt" ltr type="date" className="min-h-11" value={returned} min={issuedDay} max={today} onChange={(e) => setReturned(e.target.value)} />
       </Field>
       <Field id="return-notes" label={t('return.notes')} error={errors.notes}>
         <Input name="notes" className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />

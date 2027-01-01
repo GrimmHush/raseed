@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-114 codes.
+115 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -133,6 +133,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `PAYMENT_ALREADY_RESOLVED` | 409 | This payment is already marked resolved. Reload the company page to see it. | تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها. | (text only) |
 | `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
 | `USER_DE_IDENTIFIED` | 409 | This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user. | تم محو بيانات هذا الشخص، لذا لا يمكن استعادة بيانات التواصل أو الاسم أو صلاحية الدخول. لمنحه صلاحية الدخول مجددًا، أضفه كمستخدم جديد. | (text only) |
+| `VALUE_TOO_LARGE` | 422 | The quantity or the price is too large to record. Check both for an extra digit or a scanned barcode. | الكمية أو السعر أكبر مما يمكن تسجيله. تأكد من عدم وجود رقم زائد أو باركود ممسوح في الحقل. | (text only) |
 
 ## Client-side keys
 

@@ -3,6 +3,7 @@ import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from 
 import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
+import { cleanText } from '../common/pipes/clean-text';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { CompanyService } from './company.service';
@@ -19,7 +20,7 @@ export class UpdateCompanyPipe extends ZodValidationPipe<UpdateCompanyInput> {
 
   override transform(value: unknown, metadata?: ArgumentMetadata): UpdateCompanyInput {
     if (metadata && metadata.type === 'custom') return value as UpdateCompanyInput;
-    const result = updateCompanySchema.safeParse(value);
+    const result = updateCompanySchema.safeParse(cleanText(value));
     if (result.success) return result.data;
     const unknownZone = result.error.issues.some((issue) => issue.path[0] === 'timezone' && issue.code === 'custom');
     if (unknownZone) {

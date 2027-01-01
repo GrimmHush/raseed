@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AssetCondition,
   ERROR_CODES,
+  dayInZone,
   dec,
   pageSize,
   roundMoney,
@@ -328,10 +329,17 @@ export class AssetsService {
     if (!found) throw DomainException.notFound('asset assignment');
     await this.lockAsset(found.assetId);
     await this.lockAssignment(id);
-    const current = await this.prisma.db.assetAssignment.findFirst({ where: { id }, select: { returnedAt: true } });
+    const current = await this.prisma.db.assetAssignment.findFirst({ where: { id }, select: { returnedAt: true, issuedAt: true } });
     if (!current) throw DomainException.notFound('asset assignment');
     if (current.returnedAt !== null) {
       throw DomainException.conflict(ERROR_CODES.ASSET_ASSIGNMENT_RETURNED, { assignmentId: id });
+    }
+    // D-236: by company day, as the screen asks for it: a return on the day it was handed out is right at any hour.
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    if (dayInZone(input.returnedAt, timezone) < dayInZone(current.issuedAt, timezone)) {
+      throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+        fields: [{ path: 'returnedAt', code: 'custom' }],
+      });
     }
 
     const userId = requireUserId();

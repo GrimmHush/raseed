@@ -505,4 +505,13 @@ describe('assets', () => {
       expect(full.assets.map((a) => a.id)).toContain(elsewhere.id);
     });
   });
+
+  it('a return before the day of hand-out is 422 on returnedAt; the same day is taken at any hour (D-236)', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id).expect(201)).body;
+    const refused = await giveBack(a.id, { returnedAt: ago(72 * HOUR) }).expect(422);
+    expect(refused.body.details.fields).toEqual([{ path: 'returnedAt', code: 'custom' }]);
+    expect(await one(asset.id)).toMatchObject({ outstandingQty: 3 });
+    await giveBack(a.id, { returnedAt: a.issuedAt }).expect(201);
+  });
 });

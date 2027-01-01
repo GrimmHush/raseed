@@ -7,6 +7,9 @@ The newest changes come first.
 - **The same item, only once.** When you add an item whose name you already have, the screen shows you the one you have. If yours is a different item, you can still save it. Excel imports warn you too.
 - **Automatic item codes, if you want them.** A stores manager turns them on when adding an item, or management in [Company settings](/settings/company). Then a new item gets a code from its category, such as CEM-001 for Cement. If you already number your items, the next number is used. Your existing codes stay as they are.
 
+- **Late entries fit their day.** You can record yesterday's issue today, even when the goods arrived late in the afternoon.
+- **Slips are caught.** The app stops a date with a mistyped year, a scanned barcode in the quantity, and a tool returned before it was handed out. It also warns you before an item's unit changes.
+
 # December 2026
 
 - **Tidier on a phone.** Lists line up as cards, so nothing is hidden off to the side. On Users, what you can do with a person is behind the three dots beside their name. Boxes that ask you something open in the middle of the screen.

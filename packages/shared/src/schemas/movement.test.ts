@@ -33,6 +33,18 @@ describe('createReceiptSchema', () => {
   it('rejects a quantity that is a JSON number rather than a string', () => {
     expect(createReceiptSchema.safeParse({ ...base, qty: 10 }).success).toBe(false);
   });
+  it('takes a quantity under 1,000,000,000, so a scanned barcode is refused (D-236)', () => {
+    expect(createReceiptSchema.safeParse({ ...base, qty: '999999999.999' }).success).toBe(true);
+    expect(createReceiptSchema.safeParse({ ...base, qty: '6001234567890' }).success).toBe(false);
+  });
+  it('refuses a year before 2000, and not as a future date (D-236)', () => {
+    const result = createReceiptSchema.safeParse({ ...base, occurredAt: '0206-12-30T12:00:00.000Z' });
+    expect(result.error?.issues.map((i) => [i.path.join('.'), i.code])).toEqual([['occurredAt', 'too_small']]);
+    expect(createReceiptSchema.safeParse({ ...base, occurredAt: '2000-01-01T00:00:00.000Z' }).success).toBe(true);
+  });
+  it('refuses an offset no clock has', () => {
+    expect(createReceiptSchema.safeParse({ ...base, occurredAt: '2026-01-01T00:00:00+99:99' }).success).toBe(false);
+  });
   it('rejects exponent notation and signs that dec() would accept', () => {
     for (const qty of ['1e3', '-5', '+5', 'Infinity', '0x10', '']) {
       expect(createReceiptSchema.safeParse({ ...base, qty }).success, qty).toBe(false);

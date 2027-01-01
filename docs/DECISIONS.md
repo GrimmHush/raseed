@@ -11,6 +11,29 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-236 — Late entries close their day, and six slips are caught (bug hunt, 2027-01-01)
+
+**Date:** 2027-01-01
+**Status:** Decided (owner: fix all six; the rulings are the agent's). Amends D-024's "noon UTC for any other day" and D-028.
+
+**Context.** A hunt through every feature found six faults. Goods received at 16:30 could not be issued "that day" when the issue was entered the
+next day: a past day was sent as noon UTC, before the delivery, and the server answered that there was not enough stock.
+
+**Decision.**
+- **A past day is sent as its last millisecond in the company's zone** (`instantFor`): movements, transfers and assets. Late entries on one day keep the
+  order they were entered in. Cost if wrong: a receipt entered late no longer sets the average for issues recorded earlier that day, and a company that
+  later moves its timezone **east** sees its late entries on the next day.
+- **A new unit on an item with movements warns and does not block,** as a name already in use does (D-235): Save stops once, then reads **Save anyway**.
+  Only the writer knows whether `bgs` was a slip. A change of case asks nothing. Cost if wrong: an API client gets no warning; the audit log has the change.
+- **A business date before 2000 is refused,** as an import already did. The issue is `too_small`, since `custom` reads as "in the future" on the screens.
+- **An asset cannot come back before the day it was handed out,** by company day.
+- **A movement's quantity stays under 1,000,000,000,** and a ledger whose figures the columns cannot hold is refused `422 VALUE_TOO_LARGE` before it is
+  written (`assertStorable`). One check covers entry, late price, transfer, import and sync.
+- **NUL and half-emoji are dropped from every request** (`cleanText`, in `ZodValidationPipe` and in the two routes that parse their own body: sync and company settings), as an import does, not refused: nobody can see them to
+  remove them. Passwords are left as sent.
+
+**Consequences.** An installed app keeps sending noon until it updates. Rows already stored keep their time.
+
 ## D-235 — Item codes can be made from the category, and a name already in use warns (M37)
 
 **Date:** 2027-01-01
