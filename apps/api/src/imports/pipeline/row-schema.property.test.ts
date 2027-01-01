@@ -228,7 +228,7 @@ describe('import row parser, property-based (audit-18 B1, seed 20261215, 10,000 
     holds(
       fc.property(fileOf('ITEMS'), (rows) => {
         const read = readItemRows(rows, OPTS);
-        const { issues, plan } = judgeItemRows(read, { date1904: false, defs, existingCategories, existingCodes: new Set(['SND-01']) });
+        const { issues, plan } = judgeItemRows(read, { date1904: false, defs, existingCategories, existingItems: [{ code: 'SND-01', nameEn: 'Sand', nameAr: null, categoryId: 'c-cement' }], autoCodes: false });
         const rowNumbers = new Set(rows.map((r) => r.row));
         if (!issues.every((i) => rowNumbers.has(i.row))) return false;
         const invalid = new Set(issues.filter(isError).map((i) => i.row));

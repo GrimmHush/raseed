@@ -62,6 +62,11 @@ export function issue(
 
 const charLength = (s: string) => Array.from(s).length;
 
+/** Nothing typed: no cell, or only spaces. */
+export function isBlankCell(cell: ImportCell | undefined): boolean {
+  return cell == null || (cell.t === 's' && cell.v.trim() === '');
+}
+
 /**
  * One template cell into the value its create schema expects, or an issue. `undefined` means blank.
  * - Any column: a formula is FORMULA_NOT_ALLOWED; blank on a required column is REQUIRED.
@@ -79,8 +84,7 @@ export function readCell(row: number, column: ImportColumn, cell: ImportCell, op
     issue: issue(row, column.key, code, { value: cellText(cell), detail }),
   });
   if (cell !== null && cell.t === 'f') return fail(ImportIssueCode.FORMULA_NOT_ALLOWED);
-  const blank = cell === null || (cell.t === 's' && cell.v.trim() === '');
-  if (blank) {
+  if (cell === null || isBlankCell(cell)) {
     // A blank bool is false (D-040), which the schemas' defaults already mean.
     return column.required ? fail(ImportIssueCode.REQUIRED) : { ok: true, value: undefined };
   }

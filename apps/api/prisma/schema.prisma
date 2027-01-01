@@ -121,6 +121,8 @@ model Company {
   transferOverdueDays Int      @default(3)
   /// D-036: built-in issue fields the entry screen does not render. Presentation only.
   hiddenIssueFields   String[] @default([])
+  /// M37 (D-235): new items are given a code from their category. Off: codes are typed.
+  autoItemCodes       Boolean  @default(false)
   /// D-050: the next company-scoped invoice number (shown as INV-000123). Read and incremented
   /// under the company lock, so two invoices never share a number.
   nextInvoiceNumber   Int      @default(1)

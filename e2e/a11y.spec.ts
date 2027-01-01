@@ -187,12 +187,20 @@ async function gradientContrast(page: Page): Promise<{ measured: number; failure
   });
 }
 
-/** Lets every finite animation finish (a dialog's or drawer's opening transition), so axe sees the screen at rest. */
+/**
+ * Lets every finite animation finish (a dialog's or drawer's opening transition), so axe sees the screen at rest. Two
+ * frames come first, each round: the chosen movement type's thumb starts to slide only once a ResizeObserver has seen the
+ * new size, and axe once judged the words while it was still passing under them.
+ */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    const running = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const twoFrames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const running = () => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+    await twoFrames();
+    for (let round = 0; round < 5 && running().length > 0; round += 1) {
+      await Promise.all(running().map((a) => a.finished.catch(() => undefined)));
+      await twoFrames();
+    }
   });
 }
 

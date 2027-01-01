@@ -61,6 +61,18 @@ describe('CompanySettings', () => {
     await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Dubai'));
   });
 
+  it('management turns automatic item codes on (M37)', async () => {
+    const mock = open({ '/company': (init) => reply(200, company({ autoItemCodes: init.method === 'PATCH' })) });
+    const u = userEvent.setup();
+    const box = await screen.findByLabelText('Automatic item codes');
+    expect(box).not.toBeChecked();
+    await u.click(box);
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0]).autoItemCodes).toBe(true);
+    expect(box).toBeChecked();
+  });
+
   it('management saves a currency through PATCH /company and the session takes it at once', async () => {
     const mock = open({
       '/company': (init) => (init.method === 'PATCH' ? reply(200, company({ currency: 'EGP' })) : reply(200, company())),

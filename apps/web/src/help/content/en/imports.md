@@ -24,6 +24,10 @@ Opening balances, historical movements and plan lines belong to one project, so 
 
 Nothing is saved until you confirm. After that the whole file is saved, or none of it if anything fails. Dates are read day first, formulas are refused, and uploading data that was already imported is refused. The guide explains each rule, and lists every column of every template.
 
+# Items without codes
+
+Turn on automatic codes first: a stores manager ticks **Automatic codes for new items** on the **Add item** screen, or management turns on **Automatic item codes** in [Company settings](/settings/company). Then leave the code blank and each item gets one from its category when you confirm. You then find the codes on [Items](/items), and need them for opening balances and the other files. A warning tells you when a name is already used by another item.
+
 # Past imports
 
 Every import stays on the import centre under **Past imports**, with its file, project, status and the person who uploaded it. The status is Has errors, Ready to confirm, Imported or Undone.

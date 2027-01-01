@@ -10,11 +10,13 @@ import {
   IMPORT_TEMPLATES,
   ImportIssueCode,
   ImportKind,
+  itemNameKey,
   type CreateItemInput,
   type FieldDefinitionDto,
   type ImportIssue,
 } from '@raseed/shared';
 import { CategoriesService } from '../../catalog/categories.service';
+import { ItemCoder, type CodedCategory, type CodedItem } from '../../catalog/item-codes';
 import { ItemsService } from '../../catalog/items.service';
 import { CustomFieldsService } from '../../custom-fields/custom-fields.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -61,6 +63,8 @@ const text = (v: CellValue | undefined): string | undefined => (v === undefined 
  *   `detail { reason: 'AMBIGUOUS_CATEGORY', candidates }` (Ruling T3-d): never a pick;
  * - ALREADY_EXISTS for a code in the catalog, DUPLICATE_IN_FILE for a repeat (on the repeat, with
  *   `detail.firstRow`);
+ * - M37 (D-235): a name an item or an earlier row has is a DUPLICATE_NAME warning (`detail.itemCode` or `detail.firstRow`);
+ *   with the company's automatic codes on, a blank code is made from the category (`ItemCoder`) at each validation;
  * - ITEM custom fields through `validateCustomFields` in create mode.
  * The commit writes categories, then items, with `createMany`, exactly the columns
  * `ItemsService.create` writes, plus the job's `importJobId` on both (C24); the import's single audit row stands for them (D-039).
@@ -82,16 +86,13 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
   }
 
   async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: ItemsPlan }> {
-    const [defs, existingCategories] = await Promise.all([
+    const [defs, existingCategories, existingItems, company] = await Promise.all([
       this.customFields.listActive(CustomFieldEntity.ITEM),
       this.categories.list(),
+      this.items.identities(),
+      this.prisma.db.company.findFirstOrThrow({ select: { autoItemCodes: true } }),
     ]);
-    // The file's codes, under the schema's own code rule, so ALREADY_EXISTS is known inside the row loop.
-    const read = readItemRows(rows, ctx);
-    const existingCodes = new Set(
-      (await this.items.findByCodes(read.flatMap((r) => (r.code === undefined ? [] : [r.code])))).map((i) => i.code),
-    );
-    return judgeItemRows(read, { defs, existingCategories, existingCodes, date1904: ctx.date1904 });
+    return judgeItemRows(readItemRows(rows, ctx), { defs, existingCategories, existingItems, autoCodes: company.autoItemCodes, date1904: ctx.date1904 });
   }
 
   async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {
@@ -144,13 +145,50 @@ export function readItemRows(rows: readonly ParsedRow[], ctx: { date1904: boolea
   });
 }
 
+/** The one finding automatic codes answer: nothing typed in the code column. */
+const isBlankCode = (i: ImportIssue): boolean => i.column === 'code' && i.code === ImportIssueCode.REQUIRED;
+
 /** What `judgeItemRows` needs beyond the rows: the reads `ItemsImportPipeline.validate` makes once per file. */
 export interface ItemRowsEnv {
   date1904: boolean;
   defs: readonly FieldDefinitionDto[];
   existingCategories: readonly { id: string; nameEn: string | null; nameAr: string | null }[];
-  /** The codes the file names that the catalog already holds. */
-  existingCodes: ReadonlySet<string>;
+  /** Every item of the catalog: its code and names are what a row may repeat, and its codes what automatic ones carry on. */
+  existingItems: readonly ExistingItem[];
+  /** The company's setting (M37, D-235): a blank code is made instead of refused. */
+  autoCodes: boolean;
+}
+
+interface ExistingItem extends CodedItem {
+  nameEn: string | null;
+  nameAr: string | null;
+}
+
+/** Who has a name already: an item of the catalog by its code, or an earlier row of the file. */
+type NameHolder = { itemCode: string } | { firstRow: number };
+
+/** The first holder of each name, in either language, and the warning a row repeating one gets. */
+class NamesSeen {
+  private readonly holders = new Map<string, NameHolder>();
+
+  constructor(items: readonly ExistingItem[]) {
+    for (const item of items) this.keep([item.nameEn, item.nameAr], { itemCode: item.code });
+  }
+
+  /** One warning at most, on the first name that is not new; the row's own names are kept for the rows after it. */
+  check(row: number, names: { nameEn: string | undefined; nameAr: string | undefined }): ImportIssue[] {
+    const repeated = (['nameEn', 'nameAr'] as const).find((column) => this.holders.has(itemNameKey(names[column] ?? '')));
+    const holder = repeated && this.holders.get(itemNameKey(names[repeated]!));
+    this.keep([names.nameEn, names.nameAr], { firstRow: row });
+    return repeated && holder ? [issue(row, repeated, ImportIssueCode.DUPLICATE_NAME, { severity: 'WARNING', value: names[repeated], detail: { ...holder } })] : [];
+  }
+
+  private keep(names: readonly (string | null | undefined)[], holder: NameHolder): void {
+    for (const name of names) {
+      const key = itemNameKey(name ?? '');
+      if (key !== '' && !this.holders.has(key)) this.holders.set(key, holder);
+    }
+  }
 }
 
 /**
@@ -160,7 +198,11 @@ export interface ItemRowsEnv {
  */
 export function judgeItemRows(read: readonly ReadItemRow[], env: ItemRowsEnv): { issues: ImportIssue[]; plan: ItemsPlan } {
   const { defs, existingCategories } = env;
-  const existing = env.existingCodes;
+  const existing = new Set(env.existingItems.map((i) => i.code));
+  const namesSeen = new NamesSeen(env.existingItems);
+  // The file's own codes are kept free, so a made code never takes one typed further down.
+  const coder = env.autoCodes ? new ItemCoder(env.existingItems, read.flatMap((r) => (r.code === undefined ? [] : [r.code]))) : null;
+  const categoryById = new Map<string, CodedCategory>(existingCategories.map((c) => [c.id, c]));
   const ctx = { date1904: env.date1904 };
   // Every existing category a lower-cased name points at: by nameEn or nameAr, each category once.
   const categoriesByName = new Map<string, { id: string; nameEn: string | null; nameAr: string | null }[]>();
@@ -178,7 +220,8 @@ export function judgeItemRows(read: readonly ReadItemRow[], env: ItemRowsEnv): {
   const firstRowOfCode = new Map<string, number>();
 
   for (const { parsed, values, issues: cellIssues, failed, code } of read) {
-    const rowIssues: ImportIssue[] = [...cellIssues];
+    const makesCode = coder !== null && cellIssues.some(isBlankCode);
+    const rowIssues: ImportIssue[] = makesCode ? cellIssues.filter((i) => !isBlankCode(i)) : [...cellIssues];
 
     // The category by name: one existing match, already new in this file, or new here. More than
     // one existing match (Ruling T3-d) is an error naming them all: the import never picks one.
@@ -204,6 +247,7 @@ export function judgeItemRows(read: readonly ReadItemRow[], env: ItemRowsEnv): {
         if (checked.success) {
           const created: NewCategory = { id: randomUUID(), nameEn: checked.data.nameEn ?? null, nameAr: checked.data.nameAr ?? null };
           newCategories.set(key, created);
+          categoryById.set(created.id, created);
           categoryId = created.id;
           rowIssues.push(issue(parsed.row, 'category', ImportIssueCode.NEW_CATEGORY, { severity: 'WARNING', value: categoryName }));
         } else {
@@ -216,8 +260,14 @@ export function judgeItemRows(read: readonly ReadItemRow[], env: ItemRowsEnv): {
     const custom = readCustomFields(parsed, defs, ctx);
     rowIssues.push(...custom.issues);
 
+    // With no category there is nothing to make a code from: the row is refused for the category, never for the code.
+    const category = categoryId === undefined ? undefined : categoryById.get(categoryId);
+    const madeCode = makesCode && category ? coder.next(category) : undefined;
+    if (madeCode !== undefined) failed.delete('code');
+    else if (coder && code !== undefined && categoryId !== undefined) coder.add({ code, categoryId });
+
     const input = {
-      code: text(values['code']),
+      code: madeCode ?? text(values['code']),
       nameEn: text(values['nameEn']),
       nameAr: text(values['nameAr']),
       categoryId,
@@ -257,6 +307,8 @@ export function judgeItemRows(read: readonly ReadItemRow[], env: ItemRowsEnv): {
       // A code already in the catalog, on every row naming it.
       if (existing.has(code)) rowIssues.push(issue(parsed.row, 'code', ImportIssueCode.ALREADY_EXISTS, { value: code }));
     }
+    // A code already in the catalog says it all: that item's name is the same one, not a second problem.
+    if (code === undefined || !existing.has(code)) rowIssues.push(...namesSeen.check(parsed.row, { nameEn: text(values['nameEn']), nameAr: text(values['nameAr']) }));
     // The plan holds only rows with no error, so it never carries a rejected one.
     if (result.success && rowIssues.every((i) => i.severity !== 'ERROR')) {
       accepted.push({ input: result.data, customFields: custom.values });

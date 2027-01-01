@@ -99,6 +99,23 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       ['til-002', 'Tile', 'بلاط', 'مواد', 'box', '١٢٠٠', 'نعم', '60x60', '4', 1.44, 'glazed', 'RAK'],
     ];
 
+    it('M37: with automatic codes on, blank codes are made at the commit, and the same file is refused the second time', async () => {
+      await ctx.owner.company.update({ where: { id: a.companyId }, data: { autoItemCodes: true } });
+      const file = await workbook('ITEMS', [['', 'Portland', '', 'Cement', 'bag'], ['', 'White', '', 'Cement', 'bag']]);
+      const first = await upload(file, { kind: 'ITEMS' }).expect(201);
+      const twin = await upload(file, { kind: 'ITEMS' }).expect(201);
+      expect([first.body.status, twin.body.status]).toEqual(['VALIDATED', 'VALIDATED']);
+      // Coded by hand between the upload and the confirm: the made codes step over it.
+      const cement = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Cement' } });
+      await ctx.owner.item.create({ data: { companyId: a.companyId, code: 'CEM-001', nameEn: 'Gypsum', categoryId: cement.id, unit: 'bag' } });
+      expect((await commit(first.body.id).expect(200)).body.status).toBe('COMMITTED');
+      const made = await ctx.owner.item.findMany({ where: { companyId: a.companyId }, orderBy: { code: 'asc' }, select: { code: true, nameEn: true } });
+      expect(made).toEqual([{ code: 'CEM-001', nameEn: 'Gypsum' }, { code: 'CEM-002', nameEn: 'Portland' }, { code: 'CEM-003', nameEn: 'White' }]);
+      const again = await commit(twin.body.id).expect(200);
+      expect(again.body.status).toBe('INVALID');
+      expect((again.body.issues as ImportIssue[]).map((i) => i.code)).toContain('ALREADY_IMPORTED');
+    });
+
     it('reports every row issue, refuses the commit, then commits a fixed file once', async () => {
       const cement = await seedCatalog();
       const bad = await upload(

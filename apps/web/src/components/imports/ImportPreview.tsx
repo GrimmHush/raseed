@@ -95,6 +95,7 @@ function detailText(issue: ImportIssue, t: TFunction, { locale, column, timeZone
     case ImportIssueCode.DUPLICATE_IN_FILE:
     case ImportIssueCode.DUPLICATE_NAME:
       if (typeof d.firstRow === 'number') return t('imports:details.firstRow', { row: formatInt(d.firstRow, locale) });
+      if (typeof d.itemCode === 'string') return t('imports:details.existingItem', { code: d.itemCode });
       if (d.existing === true) return t('imports:details.existingName');
       return null;
     case ImportIssueCode.CUSTOM_FIELD_INVALID:

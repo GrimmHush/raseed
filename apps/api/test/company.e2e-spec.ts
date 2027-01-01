@@ -63,6 +63,7 @@ describe('/company', () => {
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
       hiddenIssueFields: [],
+      autoItemCodes: false,
       currencyLocked: false,
       version: 0,
     });
@@ -114,6 +115,25 @@ describe('/company', () => {
   it('refuses an out-of-range setting with VALIDATION_FAILED', async () => {
     const res = await patch({ expiryAlertDays: 0 }).expect(422);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  it('management turns automatic item codes on, audited (M37, D-235)', async () => {
+    expect((await patch({ autoItemCodes: true }).expect(200)).body.autoItemCodes).toBe(true);
+    const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'COMPANY_UPDATED' } });
+    expect(audit).toMatchObject({ before: { autoItemCodes: false }, after: { autoItemCodes: true } });
+  });
+
+  it('a stores manager turns automatic item codes on and off, and changes nothing else (M37, D-235)', async () => {
+    const manager = await tokenFor('STORES_MANAGER');
+    const set = (body: object, t: string) => http().patch('/company/item-codes').set('authorization', `Bearer ${t}`).send(body);
+    const before = (await get().expect(200)).body;
+    await set({ autoItemCodes: true, name: 'Renamed' }, manager).expect(200);
+    expect((await get().expect(200)).body).toEqual({ ...before, autoItemCodes: true, version: before.version + 1 });
+    // An open settings form is out of date now, so its save cannot quietly turn the setting back.
+    await patch({ autoItemCodes: false, version: before.version }).expect(409);
+    await set({ autoItemCodes: false }, manager).expect(200);
+    await set({}, manager).expect(422);
+    await set({ autoItemCodes: true }, await tokenFor('STOREKEEPER')).expect(403);
   });
 
   describe('hiddenIssueFields (D-036)', () => {

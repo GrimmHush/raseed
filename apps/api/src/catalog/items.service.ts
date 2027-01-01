@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   CustomFieldEntity,
   ERROR_CODES,
+  itemNameKey,
   searchFold,
   type CreateItemInput,
   type ItemQuery,
@@ -15,6 +16,8 @@ import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { ItemCoder } from './item-codes';
+import type { ItemSameNameQuery } from './item-queries';
 import { isCheckViolation, isForeignKeyViolation, isUniqueViolation, nameRequired } from './catalog-errors';
 
 const ITEM_SELECT = {
@@ -40,6 +43,9 @@ const ITEM_SELECT = {
 
 /** A row of the list (`itemSummarySchema`). */
 const LIST_SELECT = { id: true, code: true, nameEn: true, nameAr: true, unit: true, tracksExpiry: true, active: true } satisfies Prisma.ItemSelect;
+
+/** How many items of the same name the form is shown. */
+const SAME_NAME_LIMIT = 5;
 
 type ItemRow = Prisma.ItemGetPayload<{ select: typeof ITEM_SELECT }>;
 
@@ -146,6 +152,35 @@ export class ItemsService {
           OR raseed_search_fold("nameEn") LIKE ${pattern}
           OR raseed_search_fold("nameAr") LIKE ${pattern})`;
     return rows.map((r) => r.id);
+  }
+
+  /** Every item's code, names and category: what the coder and the import's name check read (M37, D-235). */
+  identities() {
+    return this.prisma.db.item.findMany({ select: { code: true, nameEn: true, nameAr: true, categoryId: true } });
+  }
+
+  /** M37 (D-235): the next code for a category. Nothing is reserved: the unique index decides when the item is saved. */
+  async suggestCode(categoryId: string): Promise<{ code: string }> {
+    const category = await this.prisma.db.category.findFirst({ where: { id: categoryId }, select: { id: true, nameEn: true, nameAr: true } });
+    if (!category) throw DomainException.notFound('category');
+    return { code: new ItemCoder(await this.identities()).next(category) };
+  }
+
+  /**
+   * M37 (D-235): items that already have one of these names, in either language, under `itemNameKey`: its SQL twin is the
+   * search fold with the spaces removed. $queryRaw is not rewritten by the tenancy extension, so the company is stated.
+   */
+  async sameName(query: ItemSameNameQuery) {
+    const keys = [query.nameEn, query.nameAr].flatMap((name) => (name ? [itemNameKey(name)] : [])).filter((key) => key !== '');
+    if (keys.length === 0) return { items: [] };
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${currentTenant().companyId}::uuid
+        AND (regexp_replace(raseed_search_fold("nameEn"), '[[:space:]]+', '', 'g') = ANY(${keys}::text[])
+          OR regexp_replace(raseed_search_fold("nameAr"), '[[:space:]]+', '', 'g') = ANY(${keys}::text[]))`;
+    const ids = rows.map((r) => r.id).filter((id) => id !== query.excludeId);
+    if (ids.length === 0) return { items: [] };
+    return { items: await this.prisma.db.item.findMany({ where: { id: { in: ids } }, select: LIST_SELECT, orderBy: [{ code: 'asc' }], take: SAME_NAME_LIMIT }) };
   }
 
   get(id: string) {

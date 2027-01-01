@@ -363,6 +363,8 @@ export interface CompanySettings {
   expiryAlertDays: number;
   transferOverdueDays: number;
   hiddenIssueFields: HideableIssueField[];
+  /** M37 (D-235): new items are given a code. Absent from an older server: read as off. */
+  autoItemCodes?: boolean;
   /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
   version?: number;
   /** The first movement fixes the currency. Absent from an older server: the save says so instead. */

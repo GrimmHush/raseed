@@ -30,6 +30,14 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M37: item codes and same names (D-235, unreleased)
+
+`CLIENT_LEVEL` stays 2.
+
+- New, STORES_MANAGER: `GET /catalog/items/code-suggestion?categoryId=` `{ code }`, and `GET /catalog/items/same-name?nameEn=&nameAr=&excludeId=` `{ items }` (at most 5).
+- `GET` and `PATCH /company`: `autoItemCodes`. New: `PATCH /company/item-codes` `{ autoItemCodes }`, MANAGEMENT and STORES_MANAGER, for that setting alone.
+- `POST /imports`, `ITEMS`: `DUPLICATE_NAME` warnings, with `detail.itemCode` or `detail.firstRow`. With `autoItemCodes` on, a blank code is made. Rows with a blank code that were imported before are `ALREADY_IMPORTED`.
+
 ### M35: extra seats in the trial, and what is in use (D-233, `release-2026-12-27`)
 
 `CLIENT_LEVEL` stays 2.

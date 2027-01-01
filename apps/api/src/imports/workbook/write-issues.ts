@@ -79,6 +79,11 @@ function detailWords(issue: ImportIssue, locale: LocaleValue, columnLabel: (key:
   const out: string[] = [];
   if (typeof d['firstRow'] === 'number') out.push(rtl ? `(أول ظهور في الصف ${d['firstRow']})` : `(first seen on row ${d['firstRow']})`);
   switch (issue.code) {
+    case ImportIssueCode.DUPLICATE_NAME: {
+      const code = str(d['itemCode']);
+      if (code !== undefined) out.push(rtl ? `(اسم الصنف ${code})` : `(the name of item ${code})`);
+      break;
+    }
     case ImportIssueCode.NEGATIVE_BALANCE: {
       if (d['balance'] === undefined) break;
       const code = str(d['itemCode']) ?? '';

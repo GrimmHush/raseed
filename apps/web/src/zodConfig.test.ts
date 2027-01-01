@@ -12,6 +12,12 @@ describe('zod never attempts eval', () => {
     expect(index.match(/^(import|export) [^\r\n]*/m)?.[0]).toBe("import './zod-config';");
   });
 
+  // M37: the package says its modules have no side effects, so the build drops unused ones. It would drop this one too.
+  it('the package keeps zod-config, the entry that loads it and the decimal rounding out of what a build may drop', () => {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/shared/package.json'), 'utf8')) as { sideEffects: string[] };
+    expect(pkg.sideEffects).toEqual(['**/index.*', '**/zod-config.*', '**/money.*']);
+  });
+
   it('a shared object schema parses without calling Function', async () => {
     const fn = vi.spyOn(globalThis, 'Function');
     const { createItemSchema } = await import('@raseed/shared');

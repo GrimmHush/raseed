@@ -51,13 +51,13 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
 
   const EARLIER = '33333333-3333-4333-8333-333333333333';
 
-  function setup(opts: { archived?: boolean; issues?: ImportIssue[]; stored?: ImportIssue[]; earlier?: boolean; kind?: string } = {}) {
+  function setup(opts: { archived?: boolean; issues?: ImportIssue[]; stored?: ImportIssue[]; earlier?: boolean; cells?: Record<string, unknown>; kind?: string } = {}) {
     const calls: string[] = [];
     const job = {
       id: JOB, kind: opts.kind ?? 'MOVEMENTS', projectId: opts.kind === 'ASSETS' || opts.kind === 'ITEMS' ? null : PROJECT, rowsSha256: 'a'.repeat(64), status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
       issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...(opts.stored ?? [])], summary: null,
       createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null,
-      rows: [{ row: 3, cells: {}, custom: {} }], date1904: false,
+      rows: [{ row: 3, cells: opts.cells ?? {}, custom: {} }], date1904: false,
     };
     const db = {
       $queryRaw: jest.fn(async () => (calls.push('lockJob'), [{ id: JOB }])),
@@ -129,7 +129,7 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     expect(pipeline.validate).not.toHaveBeenCalled();
   });
 
-  it('A6 guards ASSETS (no project) and OPENING_BALANCES too, and not ITEMS, whose re-validation finds ALREADY_EXISTS itself', async () => {
+  it('A6 guards ASSETS (no project) and OPENING_BALANCES too, and not ITEMS with codes, whose re-validation finds ALREADY_EXISTS itself', async () => {
     const assets = setup({ kind: 'ASSETS', earlier: true });
     const res = await assets.run(() => assets.service.commit(JOB, false));
     expect(res.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
@@ -140,10 +140,16 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     expect(obRes.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
     expect(ob.pipeline.lockLedgers).not.toHaveBeenCalled();
 
-    const items = setup({ kind: 'ITEMS', earlier: true });
+    const items = setup({ kind: 'ITEMS', earlier: true, cells: { code: { t: 's', v: 'CEM-01' } } });
     await items.run(() => items.service.commit(JOB, false)).catch(() => undefined);
     expect(items.calls).not.toContain('dupLock');
     expect(items.calls).not.toContain('dupQuery');
+  });
+
+  it('M37: ITEMS rows with no code are guarded, as each import would give them new ones', async () => {
+    const items = setup({ kind: 'ITEMS', earlier: true, cells: { code: { t: 's', v: ' ' } } });
+    const res = await items.run(() => items.service.commit(JOB, false));
+    expect(res.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
   });
 
   it('the NEGATIVE_BALANCE warnings the user was shown, not acknowledged, are refused with 422, nothing written or saved', async () => {
