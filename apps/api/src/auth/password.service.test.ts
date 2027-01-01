@@ -43,17 +43,23 @@ describe('PasswordService', () => {
 
   it('spends at least a fifth of a real verify on a dummy verify, so it is not a short-circuit', async () => {
     const hash = await service.hash('correct horse battery');
-    const start = process.hrtime.bigint();
-    await service.verify(hash, 'wrong horse battery');
-    const real = Number(process.hrtime.bigint() - start);
+    // The fastest of three: a busy machine only ever adds time, and one stall in a single sample failed this in CI.
+    const fastest = async (run: () => Promise<unknown>): Promise<number> => {
+      const times: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const start = process.hrtime.bigint();
+        await run();
+        times.push(Number(process.hrtime.bigint() - start));
+      }
+      return Math.min(...times);
+    };
+    const real = await fastest(() => service.verify(hash, 'wrong horse battery'));
 
     // The first call also computes the cached dummy HASH, which alone costs about
-    // a real verify. Warm it, then time the second call so only the verify is
+    // a real verify. Warm it, then time later calls so only the verify is
     // measured; otherwise a no-op verify would still pass.
     await service.dummyVerify('anything at all');
-    const dummyStart = process.hrtime.bigint();
-    await service.dummyVerify('anything at all');
-    const dummy = Number(process.hrtime.bigint() - dummyStart);
+    const dummy = await fastest(() => service.dummyVerify('anything at all'));
     process.stderr.write(`dummy verify (warm) ${(dummy / 1e6).toFixed(1)} ms vs real verify ${(real / 1e6).toFixed(1)} ms\n`);
 
     // Same order of magnitude is enough; exact parity is not achievable.

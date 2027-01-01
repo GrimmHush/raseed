@@ -450,6 +450,7 @@ const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: stri
     'GET /movements/returnable-issues': `projectId=${ownProjectId}&itemId=${ids.item}`,
     'GET /transfers/destinations': `fromProjectId=${ownProjectId}`,
     'GET /custom-fields': 'entity=ITEM',
+    'GET /catalog/items/code-suggestion': `categoryId=${ids.category}`,
     // Both tenants' fixture items are named "Cement <slug>" (helpers/tenancy-fixtures.ts), so this term matches B's item as
     // well as A's: A's own item is found (the list answers non-empty) and a leak of B's would carry B's item id. This probe
     // reaches only the items query: the fixtures hold no document number, so the transfers and movements queries find
