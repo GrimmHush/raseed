@@ -163,6 +163,15 @@ describe('ItemPicker', () => {
     expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
   });
 
+  it('a result tapped after the focus had moved to another field still leads to the quantity', async () => {
+    open({ '/catalog/items?q=ce': three }, undefined, undefined, '');
+    const u = userEvent.setup();
+    await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'ce');
+    await u.click(screen.getByLabelText('Supplier'));
+    await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
+    expect(screen.getByLabelText('Quantity')).toHaveFocus();
+  });
+
   it('tells the user when there are more matches than are shown', async () => {
     open({ '/catalog/items?q=ce': page([item('i1', 'CEM-01')], 'next') });
     const u = userEvent.setup();

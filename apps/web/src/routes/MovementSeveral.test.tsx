@@ -454,7 +454,7 @@ describe('MovementSeveral (D-240)', () => {
         setQty(1, '1');
         await screen.findByLabelText('Gate');
         await submit(u);
-        expect(await gateLink()).toBeInTheDocument();
+        expect((await gateLink()).closest('#several-form-errors')).toHaveFocus();
         expect(await listMine('u')).toHaveLength(1);
       });
 

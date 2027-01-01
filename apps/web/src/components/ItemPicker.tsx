@@ -78,7 +78,8 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
    */
   const pickRun = useRef(0);
   // Where the focus goes once the parent has shown (or cleared) the pick: the box it was in unmounts.
-  const focusAfter = useRef<'picked' | 'box' | null>(null);
+  // 'arrived' is a recent item, picked only once it has been read.
+  const focusAfter = useRef<'picked' | 'arrived' | 'box' | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -134,7 +135,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
   // Before the browser paints, so a phone's keyboard stays up from the search box to the quantity.
   useLayoutEffect(() => {
     const target = focusAfter.current;
-    if (target === null || (target === 'picked') !== Boolean(selected)) return;
+    if (target === null || (target !== 'box') !== Boolean(selected)) return;
     focusAfter.current = null;
     if (target === 'box') {
       inputRef.current?.focus();
@@ -143,7 +144,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     const next = nextId ? document.getElementById(nextId) : null;
     if (!next) selectedRef.current?.querySelector('button')?.focus();
     // A recent item read slowly may arrive once the person is typing elsewhere: what they type stays where they type it.
-    else if (document.activeElement === document.body) {
+    else if (target === 'picked' || document.activeElement === document.body) {
       next.focus();
       // As Tab does: a quantity already there is replaced by what is typed, not added to.
       if (next instanceof HTMLInputElement) next.select();
@@ -162,9 +163,9 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeOptionId]);
 
-  function pick(item: ItemSummary) {
+  function pick(item: ItemSummary, as: 'picked' | 'arrived' = 'picked') {
     pickRun.current += 1;
-    focusAfter.current = 'picked';
+    focusAfter.current = as;
     // The box unmounts with the focus in it, and an unmounted box fires no blur.
     setFocused(false);
     setText('');
@@ -187,7 +188,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
         const cached = reference.data.items.find((i) => i.id === id);
         return cached ? itemFromCache(cached) : null;
       });
-      if (run === pickRun.current) pick(item);
+      if (run === pickRun.current) pick(item, 'arrived');
     } catch (failure) {
       if (run === pickRun.current) setLoadError(forError(failure));
     }
