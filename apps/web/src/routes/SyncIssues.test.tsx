@@ -129,6 +129,31 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
   });
 
+  it('a refused custom field is named with its reason, and Edit and retry shows it on the field and asks for it before queueing (D-245)', async () => {
+    const data = referenceData();
+    await seedReference({ ...data, customFields: data.customFields.map((d) => ({ ...d, required: true })) });
+    await seedIssue({ code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }, { key: 'old', reason: 'UNKNOWN' }] } }, { qty: '3' });
+    await openOffline();
+    const u = userEvent.setup();
+
+    const card = await issueCard();
+    const lines = within(card).getAllByRole('listitem').map((li) => li.textContent);
+    expect(lines).toEqual(['Gate: This field is required.', 'old: This field is not defined.']);
+
+    await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
+    const gate = await screen.findByLabelText('Gate');
+    expect(gate).toHaveAccessibleDescription('This field is required.');
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
+    expect(await listMine('u')).toEqual([]);
+
+    await u.type(gate, 'North');
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    expect((await listMine('u'))[0]!.payload).toMatchObject({ customFields: { gate: 'North' } });
+    expect(await listIssues('u')).toEqual([]);
+  });
+
   it('Edit and retry of a PRICE_NOT_ALLOWED receipt hides the price and re-queues none, though the cached project still allows prices (O3, D-106)', async () => {
     // A stale snapshot: the project allowed storekeeper prices when it was cached; the server has since refused the price.
     await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] }));
