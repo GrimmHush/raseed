@@ -31,6 +31,8 @@ const EXPECTED_SHEETS = [
   'Balances',
   'Transfers',
   'Transfer lines',
+  'Stock counts',
+  'Stock count lines',
   'Plan lines',
   'Project list entries',
   'Project item settings',
