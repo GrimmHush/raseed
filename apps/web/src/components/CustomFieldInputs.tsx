@@ -129,6 +129,8 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
             <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} error={error} required={def.required} onChange={(event) => set(def.key, event.target.value)}>
               {/* Required too: a blank is the server's REQUIRED to answer, not a first option chosen for the user. */}
               <option value="">{t(def.required ? 'customFields.choose' : 'customFields.none')}</option>
+              {/* An option taken off the list since is shown as it stands: what the list shows is what is sent. */}
+              {value !== '' && !def.options.includes(value) && <option value={value}>{value}</option>}
               {def.options.map((option) => <option key={option} value={option}>{option}</option>)}
             </SelectField>
           );
