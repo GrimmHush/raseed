@@ -161,8 +161,6 @@ to the table until it finishes. That is invisible at pilot size and matters late
 - M24 (D-195) made the same pilot-size exception for two partial `movements` indexes
   (`20261220120000_m24_explain_indexes`, plain `CREATE INDEX IF NOT EXISTS`): production `movements`
   held 1,983 rows when it was written. Both live in SQL only; see the same `schema.prisma` comment.
-  M38 (D-241) made it again for the two orders of `GET /movements` (`20270101210000_m38_movement_list_indexes`):
-  count the rows before that release.
   The next index on `movements` follows the `CONCURRENTLY` steps above unless the table is still that
   small and a ruling says so.
 - `pnpm lint:migrations` (M28) refuses a new migration that may lock or rewrite a large table for long: a plain
