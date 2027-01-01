@@ -11,6 +11,30 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-235 — Item codes can be made from the category, and a name already in use warns (M37)
+
+**Date:** 2027-01-01
+**Status:** Decided (owner: both, and automatic codes must be a choice and make sense). Extends HANDOVER 7.1 and D-041.
+
+**Context.** Only the code was checked, so one material could be added twice under two codes and its stock split. Every code was typed by hand.
+
+**Decision.**
+- **A name already in use warns and never blocks.** The form names the items that have it; Save stops once, then reads **Save anyway**. Names are compared
+  in both languages, past case, spaces and Arabic spelling (`itemNameKey`). An Excel file gets a `DUPLICATE_NAME` warning.
+- **Automatic codes are a company setting, off by default** (`companies.autoItemCodes`, Management). On, choosing a category fills in the code, which can
+  be changed. Off, the code is typed, and **Suggest a code** gives one when asked. Existing codes never change.
+- **A code says what the item is** (`ItemCoder`). A category whose codes count up carries on its own numbering (`CMT/8`, then `CMT/9`). Otherwise: letters
+  from the category's name and a number (`CEM-001`), Arabic written in Latin letters. A new prefix is never one another category uses. Sizes (`PIPE-110`)
+  and barcodes are not counted on.
+- **A blank code in an Excel file is made only with the setting on,** at each validation, so the one written is free at the confirm. The same rows are
+  then refused a second time (`ALREADY_IMPORTED`): nothing else would notice.
+
+**Consequences.** A suggested code is not reserved; if two people save at once, the second is given the next one. The preview does not list the codes it
+will make: they are on Items after the import. Opening balances find items by code, so they are imported after that.
+
+The start-up bundle was full. `@raseed/shared` now declares `sideEffects`, so the build drops the schemas the web never uses: 208.2 KB became 200.4.
+`zod-config`, `index` and `money` (which set zod and the decimal rounding as they load) are kept out of that on purpose (`zodConfig.test.ts`).
+
 ## D-234 — A phone shows rows as cards on a grid, and the platform console leads with what needs doing (M36)
 
 **Date:** 2026-12-27

@@ -6,7 +6,7 @@ You look after the items, the plans and the movements of every project, and you 
 
 ![The Items screen: each item with its code, name, unit and quantity on hand, one of them marked Low](/guide/roles/en/stores-manager-items.png "1280x800")
 
-Open [Items](/items). Choose **Add item** for a new one, and give it a minimum quantity so that Raseed Stock warns you before it runs out. **Card** shows everything that came in and went out.
+Open [Items](/items). Choose **Add item** for a new one, and give it a minimum quantity so that Raseed Stock warns you before it runs out. If another item already has the name, you are told which one, and you can still save. **Suggest a code** gives an item the next code of its category; if your company uses automatic codes, the code is filled in for you. **Card** shows everything that came in and went out.
 
 To bring in a whole list, use the [Import](/imports) screen; its [guide](/imports/guide) shows each step.
 

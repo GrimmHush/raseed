@@ -6,7 +6,7 @@ import { createItemSchema } from '@raseed/shared';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { STALE_TEXT, staleBody } from '../test/staleText';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, callsToPath, reply, stubApi } from '../test/stubApi';
 import { ItemForm } from './ItemForm';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -136,6 +136,121 @@ describe('ItemForm', () => {
       // The user stays on the form with what they typed.
       expect(screen.getByLabelText('Name (English)')).toHaveValue('Cement');
       expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('automatic codes and the same-name warning (M37)', () => {
+    const TILES = '44444444-4444-4444-8444-444444444444';
+    const TWO = reply(200, [{ id: CAT, nameEn: 'Cement', nameAr: null }, { id: TILES, nameEn: 'Tiles', nameAr: null }]);
+    const suggested = (code: string) => reply(200, { code });
+    const AUTO = { '/company': reply(200, { autoItemCodes: true }), '/catalog/categories': TWO };
+    const NO_TWIN = reply(200, { items: [] });
+    const TWIN = reply(200, { items: [{ id: 'i9', code: 'CEM-09', nameEn: 'Cement', nameAr: null, unit: 'bag', tracksExpiry: false, active: true }] });
+    const WARNING = 'This name is already in your items';
+
+    it('fills the code from the category and follows a change of category, until the code is typed', async () => {
+      open('/items/new', {
+        ...AUTO,
+        [`/catalog/items/code-suggestion?categoryId=${CAT}`]: suggested('CEM-004'),
+        [`/catalog/items/code-suggestion?categoryId=${TILES}`]: suggested('TIL-001'),
+      });
+      const u = userEvent.setup();
+      const code = await screen.findByLabelText('Item code');
+      expect(code).toHaveAccessibleDescription('Filled in when you choose a category. You can change it.');
+      expect(screen.queryByRole('button', { name: 'Suggest a code' })).not.toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+      await waitFor(() => expect(code).toHaveValue('CEM-004'));
+      await u.selectOptions(screen.getByLabelText('Category'), TILES);
+      await waitFor(() => expect(code).toHaveValue('TIL-001'));
+      await u.clear(code);
+      await u.type(code, 'MINE-1');
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+      expect(code).toHaveValue('MINE-1');
+    });
+
+    it('with the setting off, asks for nothing until Suggest a code is pressed', async () => {
+      const mock = open('/items/new', { '/company': reply(200, { autoItemCodes: false }), '/catalog/items/code-suggestion': suggested('CEM-004') });
+      const u = userEvent.setup();
+      const suggest = await screen.findByRole('button', { name: 'Suggest a code' });
+      await u.click(suggest);
+      expect(screen.getByLabelText('Category')).toHaveAccessibleDescription('Choose a category.');
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+      expect(callsToPath(mock, '/catalog/items/code-suggestion')).toHaveLength(0);
+      await u.click(suggest);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('CEM-004'));
+    });
+
+    it('says so when a code cannot be suggested, and a typed one still saves', async () => {
+      open('/items/new', { ...AUTO, '/catalog/items/code-suggestion': reply(500, { code: 'INTERNAL' }), '/catalog/items/same-name': NO_TWIN, '/catalog/items': reply(201, item()) });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Category'), CAT);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/A code could not be suggested/));
+      await u.type(screen.getByLabelText('Item code'), 'X-1');
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+    });
+
+    it('puts the next code in when someone else took the one it made', async () => {
+      const next = ['CEM-004', 'CEM-005'];
+      open('/items/new', {
+        ...AUTO, '/catalog/items/code-suggestion': () => suggested(next.shift()!), '/catalog/items/same-name': NO_TWIN,
+        '/catalog/items': reply(409, { code: 'ITEM_CODE_TAKEN' }),
+      });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Category'), CAT);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('CEM-004'));
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('CEM-005'));
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/here is the next one/));
+    });
+
+    async function fillNew(u: ReturnType<typeof userEvent.setup>) {
+      await u.type(await screen.findByLabelText('Item code'), 'cem-10');
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+    }
+
+    it('the first Save stops to show who has the name, and Save anyway goes on', async () => {
+      const mock = open('/items/new', { '/catalog/items/same-name': TWIN, '/catalog/items': reply(201, item()) });
+      const u = userEvent.setup();
+      await fillNew(u);
+      // Straight to the button, so no blur has asked yet.
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'CEM-09 Cement' })).toHaveAttribute('href', '/items/i9/card');
+      expect(callsTo(mock, '/catalog/items')).toHaveLength(0);
+      await u.click(screen.getByRole('button', { name: 'Save anyway' }));
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+      expect(callsTo(mock, '/catalog/items')).toHaveLength(1);
+    });
+
+    it('warns on leaving the name, and the warning goes when the name changes', async () => {
+      open('/items/new', { '/catalog/items/same-name': TWIN });
+      const u = userEvent.setup();
+      await fillNew(u);
+      await u.tab();
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      await u.type(screen.getByLabelText('Name (English)'), ' white');
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    });
+
+    it('an edit that keeps its names asks nothing; a new name is asked about without the item itself', async () => {
+      const mock = await openEdit({}, { '/catalog/items/same-name': NO_TWIN });
+      const u = userEvent.setup();
+      const asked = () => callsToPath(mock, '/catalog/items/same-name').map(([url]) => new URL(String(url), 'http://x').search);
+      await u.type(screen.getByLabelText('Unit'), 's');
+      await u.tab();
+      expect(asked()).toEqual([]);
+      await u.type(screen.getByLabelText('Name (English)'), ' white');
+      await u.tab();
+      await waitFor(() => expect(asked()).toEqual(['?nameEn=Cement+white&excludeId=i1']));
+      expect(screen.queryByRole('button', { name: 'Suggest a code' })).not.toBeInTheDocument();
     });
   });
 

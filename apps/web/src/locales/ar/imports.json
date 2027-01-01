@@ -67,6 +67,7 @@
     "negative": "رصيد {{itemCode}} يصبح {{balance}} في {{day}}",
     "swapped": "قُرئ على أنه {{asStored}}؛ وإن كان اليوم والشهر مقلوبين: {{ifSwapped}}",
     "firstRow": "ظهر أولًا في الصف {{row}}",
+    "existingItem": "الصنف {{code}} له هذا الاسم",
     "existingName": "يوجد أصل بهذا الاسم مسبقًا",
     "candidates": "يطابق أكثر من فئة: {{names}}",
     "exampleColumns": "الأعمدة المعدلة: {{columns}}",

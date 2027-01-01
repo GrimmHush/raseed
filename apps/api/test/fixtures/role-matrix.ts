@@ -109,6 +109,8 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /catalog/categories/:id': tenant([SM]),
   'GET /catalog/items': tenant('ANY'),
   'POST /catalog/items': tenant([SM]),
+  'GET /catalog/items/code-suggestion': tenant([SM]),
+  'GET /catalog/items/same-name': tenant([SM]),
   'GET /catalog/items/:id': tenant('ANY'),
   'PATCH /catalog/items/:id': tenant([SM]),
 

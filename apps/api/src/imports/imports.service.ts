@@ -34,6 +34,7 @@ import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-ses
 import { canonicalJson, sha256Hex } from './canonical-json';
 import { ImportUndoService } from './import-undo.service';
 import { ImportPipelineRegistry } from './pipeline/registry';
+import { isBlankCell } from './pipeline/row-schema';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
 import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
 import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
@@ -97,9 +98,14 @@ const READER_CODES = new Set<string>([ImportIssueCode.UNKNOWN_COLUMN, ImportIssu
  * A6, Ruling T3-a: the kinds whose second commit of the same data nothing else would refuse. MOVEMENTS
  * and OPENING_BALANCES would double the history (OPENING_BALANCES' own ALREADY_EXISTS catches it too,
  * but per row, after the fact); ASSETS names are not unique. ITEMS and PLAN_LINES re-validate into
- * ALREADY_EXISTS on their own.
+ * ALREADY_EXISTS on their own, except ITEMS rows with no code (M37, D-235): each time they would be given new codes.
  */
 const GUARDED_KINDS = new Set<ImportKindValue>(['MOVEMENTS', 'OPENING_BALANCES', 'ASSETS']);
+
+/** Whether a second import of the same rows must be refused by what it holds, because no row of it would be. */
+function repeatsUnseen(kind: ImportKindValue, rows: readonly ParsedRow[]): boolean {
+  return GUARDED_KINDS.has(kind) || (kind === ImportKind.ITEMS && rows.some((r) => isBlankCell(r.cells['code'])));
+}
 
 const CUSTOM_ENTITY: Partial<Record<ImportKindValue, CustomFieldEntityValue>> = {
   ITEMS: CustomFieldEntity.ITEM,
@@ -242,7 +248,6 @@ export class ImportsService {
    * file was saved with). Null for the other kinds or when there is none.
    */
   private async alreadyImported(kind: ImportKindValue, projectId: string | null, rowsSha256: string): Promise<ImportIssue | null> {
-    if (!GUARDED_KINDS.has(kind)) return null;
     const earlier = await this.prisma.db.importJob.findFirst({
       where: { kind, projectId, rowsSha256, status: ImportStatus.COMMITTED },
       select: { id: true, fileName: true, committedAt: true },
@@ -301,7 +306,7 @@ export class ImportsService {
           acceptNegative: false,
           createdAt: new Date(),
         };
-        const duplicate = await this.alreadyImported(kind, projectId, rowsSha256);
+        const duplicate = repeatsUnseen(kind, read.rows) ? await this.alreadyImported(kind, projectId, rowsSha256) : null;
         const { issues, days } = await pipeline.validate(read.rows, ctx);
         const all = [...read.issues, ...(duplicate ? [duplicate] : []), ...issues];
         const job = await db.importJob.create({
@@ -481,14 +486,14 @@ export class ImportsService {
     // kind, project, rowsSha256), taken before the query: the second waits for the first to end, and
     // under READ COMMITTED its query then sees the first's COMMITTED job. Taken after the job lock and
     // before the ledger locks, the one order every commit shares.
-    if (GUARDED_KINDS.has(job.kind)) {
+    const rows = job.rows as unknown as ParsedRow[];
+    if (repeatsUnseen(job.kind, rows)) {
       const { companyId } = currentTenant();
       const key = `${companyId}:${job.kind}:${job.projectId ?? ''}:${job.rowsSha256}`;
       await db.$executeRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_CLASS}::int, hashtext(${key}))`;
       const duplicate = await this.alreadyImported(job.kind, job.projectId, job.rowsSha256);
       if (duplicate) return markInvalid([...readerIssues, duplicate]);
     }
-    const rows = job.rows as unknown as ParsedRow[];
     const ctx: PipelineContext = {
       jobId: job.id,
       projectId: job.projectId,

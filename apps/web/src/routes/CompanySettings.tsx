@@ -24,7 +24,7 @@ import { LoadingStatus } from '../components/ui/LoadingStatus';
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
 
-interface Values { name: string; timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
+interface Values { name: string; timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[]; autoItemCodes: boolean }
 
 /**
  * Every zone the browser knows, and the saved one, which may be an older name for one of them. Null where the browser
@@ -43,6 +43,7 @@ const toValues = (s: Settings): Values => ({
   expiryAlertDays: String(s.expiryAlertDays),
   transferOverdueDays: String(s.transferOverdueDays),
   hiddenIssueFields: s.hiddenIssueFields ?? [],
+  autoItemCodes: s.autoItemCodes ?? false,
 });
 
 /** Management's company settings: the timezone days are counted in and the alert and limit day counts (D-024). */
@@ -81,7 +82,7 @@ export function CompanySettings() {
 
   if (!session) return null;
 
-  const set = (key: Exclude<keyof Values, 'hiddenIssueFields'>, value: string) => {
+  const set = (key: Exclude<keyof Values, 'hiddenIssueFields' | 'autoItemCodes'>, value: string) => {
     setValues((v) => (v ? { ...v, [key]: value } : v));
     setSaved(false);
   };
@@ -92,7 +93,7 @@ export function CompanySettings() {
 
   /** The one parse the submit, the blur and the keystroke checks share. */
   function parseValues(from: Values) {
-    const input: Record<string, unknown> = { name: from.name.trim(), timezone: from.timezone.trim(), currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
+    const input: Record<string, unknown> = { name: from.name.trim(), timezone: from.timezone.trim(), currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, autoItemCodes: from.autoItemCodes, version };
     const found: Record<string, string> = {};
     for (const key of NUMBER_FIELDS) {
       const raw = westernDigits(from[key]).trim();
@@ -200,6 +201,19 @@ export function CompanySettings() {
                   <Input name={key} ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
                 </Field>
               ))}
+              <div>
+                <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
+                  <input
+                    type="checkbox"
+                    checked={values.autoItemCodes}
+                    aria-describedby="company-auto-codes-hint"
+                    onChange={(event) => { setValues((v) => (v ? { ...v, autoItemCodes: event.target.checked } : v)); setSaved(false); }}
+                    className="size-5"
+                  />
+                  {t('settings:company.autoItemCodes')}
+                </label>
+                <p id="company-auto-codes-hint" className="text-sm text-ink-subtle">{t('settings:company.autoItemCodesHint')}</p>
+              </div>
               <fieldset className="space-y-1">
                 <legend className="text-sm font-semibold text-ink">{t('settings:company.hiddenFields')}</legend>
                 <p className="text-sm text-ink-subtle">{t('settings:company.hiddenFieldsHint')}</p>

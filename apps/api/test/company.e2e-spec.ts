@@ -63,6 +63,7 @@ describe('/company', () => {
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
       hiddenIssueFields: [],
+      autoItemCodes: false,
       currencyLocked: false,
       version: 0,
     });
@@ -114,6 +115,12 @@ describe('/company', () => {
   it('refuses an out-of-range setting with VALIDATION_FAILED', async () => {
     const res = await patch({ expiryAlertDays: 0 }).expect(422);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  it('management turns automatic item codes on, audited (M37, D-235)', async () => {
+    expect((await patch({ autoItemCodes: true }).expect(200)).body.autoItemCodes).toBe(true);
+    const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'COMPANY_UPDATED' } });
+    expect(audit).toMatchObject({ before: { autoItemCodes: false }, after: { autoItemCodes: true } });
   });
 
   describe('hiddenIssueFields (D-036)', () => {

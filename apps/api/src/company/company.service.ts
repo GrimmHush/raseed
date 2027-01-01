@@ -16,6 +16,7 @@ const COMPANY_SELECT = {
   expiryAlertDays: true,
   transferOverdueDays: true,
   hiddenIssueFields: true,
+  autoItemCodes: true,
   /** M15 (O8, D-128): sent back with a save; PATCH answers 409 STALE_WRITE when it is no longer the row's. */
   version: true,
 } as const;
@@ -102,5 +103,6 @@ function settingsOf(input: CompanySettingsInput): { [K in keyof Required<Company
     expiryAlertDays: input.expiryAlertDays,
     transferOverdueDays: input.transferOverdueDays,
     hiddenIssueFields: input.hiddenIssueFields,
+    autoItemCodes: input.autoItemCodes,
   };
 }

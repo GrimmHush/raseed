@@ -2,7 +2,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { ERROR_CODES, SEARCH_FOLD_PAIRS, itemDetailSchema, itemPageSchema, itemSchema, searchFold, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, SEARCH_FOLD_PAIRS, itemCodeSuggestionSchema, itemDetailSchema, itemPageSchema, itemSameNameSchema, itemSchema, searchFold, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant } from './helpers/tenants';
 
@@ -91,6 +91,43 @@ describe('/catalog', () => {
     founderToken = login.body.accessToken;
     smToken = await userToken('STORES_MANAGER');
     categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
+  });
+
+  describe('a suggested code and the same name (M37, D-235)', () => {
+    const suggest = async (id: string) => itemCodeSuggestionSchema.parse((await get(`/catalog/items/code-suggestion?categoryId=${id}`).expect(200)).body).code;
+    const sameName = async (query: string) => itemSameNameSchema.parse((await get(`/catalog/items/same-name?${query}`).expect(200)).body).items.map((i) => i.code);
+
+    it('starts from the category, then follows what was saved', async () => {
+      expect(await suggest(categoryId)).toBe('CEM-001');
+      await createItem({ code: 'CEM-001' });
+      expect(await suggest(categoryId)).toBe('CEM-002');
+      const tiles = (await post('/catalog/categories', { nameAr: 'بلاط' }).expect(201)).body.id as string;
+      expect(await suggest(tiles)).toBe('BLA-001');
+    });
+
+    it('finds the name in either language, past case, spaces and hamza, and leaves the edited item out', async () => {
+      const item = await createItem({ code: 'CEM-01', nameEn: 'Cement 50kg', nameAr: 'أسمنت' });
+      await createItem({ code: 'CEM-02', nameEn: 'Cement 50kg white' });
+      expect(await sameName(`nameEn=${encodeURIComponent('CEMENT  50 KG')}`)).toEqual(['CEM-01']);
+      expect(await sameName(`nameAr=${encodeURIComponent('اسمنت')}`)).toEqual(['CEM-01']);
+      expect(await sameName(`nameEn=${encodeURIComponent('Cement 50kg')}&excludeId=${item.id}`)).toEqual([]);
+      expect(await sameName('')).toEqual([]);
+    });
+
+    it("never reads another company's items or categories", async () => {
+      await createItem({ code: 'CEM-01' });
+      const other = await makeTenant(app, ctx, 'codes-b');
+      const theirs = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Cement' } });
+      await ctx.owner.item.create({ data: { companyId: other.companyId, code: 'ZZ-1', nameEn: 'Sand', categoryId: theirs.id, unit: 'm3' } });
+      expect(await sameName('nameEn=Sand')).toEqual([]);
+      await get(`/catalog/items/code-suggestion?categoryId=${theirs.id}`).expect(404);
+    });
+
+    it("is the stores manager's, as adding an item is", async () => {
+      const keeper = await userToken('STOREKEEPER');
+      await get(`/catalog/items/code-suggestion?categoryId=${categoryId}`, keeper).expect(403);
+      await get('/catalog/items/same-name?nameEn=Cement', keeper).expect(403);
+    });
   });
 
   describe('categories', () => {

@@ -41,3 +41,8 @@ export function searchFold(text: string): string {
     .replace(/\u0621/g, '')
     .trim();
 }
+
+/** What two item names must share to count as the same name (M37, D-235): the fold, with the spaces left out. */
+export function itemNameKey(name: string): string {
+  return searchFold(name).replace(/\s+/g, '');
+}

@@ -78,8 +78,8 @@ const ITEMS: ImportTemplate = {
   needsProject: false,
   columns: [
     col({ key: 'code', labelEn: 'Item code', labelAr: 'رمز الصنف', required: true, type: 'text', max: 50,
-      helpEn: 'Unique code. Stored in capitals. A code already in the catalog is refused.',
-      helpAr: 'رمز فريد. يُحفظ بأحرف كبيرة. الرمز الموجود في الدليل يُرفض.', example: 'CEM-001' }),
+      helpEn: 'Unique code. Stored in capitals. A code already in the catalog is refused. Leave it blank if your company uses automatic codes.',
+      helpAr: 'رمز فريد. يُحفظ بأحرف كبيرة. الرمز الموجود في الدليل يُرفض. اتركه فارغًا إذا كانت شركتك تستخدم الرموز التلقائية.', example: 'CEM-001' }),
     col({ key: 'nameEn', labelEn: 'Name (English)', labelAr: 'الاسم (إنجليزي)', required: false, type: 'text', max: 120,
       helpEn: 'At least one of the two names is required.', helpAr: 'مطلوب اسم واحد على الأقل من الاسمين.', example: 'Portland cement 50kg' }),
     col({ key: 'nameAr', labelEn: 'Name (Arabic)', labelAr: 'الاسم (عربي)', required: false, type: 'text', max: 120,

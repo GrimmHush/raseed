@@ -63,6 +63,14 @@ export type ItemSummaryResponse = z.infer<typeof itemSummarySchema>;
 export const itemPageSchema = z.object({ items: z.array(itemSummarySchema), nextCursor: nextCursorSchema }).strict();
 export type ItemPageResponse = z.infer<typeof itemPageSchema>;
 
+/** `GET /catalog/items/code-suggestion` (M37, D-235): a code nothing uses yet. Saving still checks it. */
+export const itemCodeSuggestionSchema = z.object({ code: z.string() }).strict();
+export type ItemCodeSuggestion = z.infer<typeof itemCodeSuggestionSchema>;
+
+/** `GET /catalog/items/same-name` (M37, D-235): the first few items that already have one of the names. */
+export const itemSameNameSchema = z.object({ items: z.array(itemSummarySchema) }).strict();
+export type ItemSameName = z.infer<typeof itemSameNameSchema>;
+
 // ---------------------------------------------------------------- the item card
 
 const balanceFigures = z.object({ qty: decimal, avgCost: decimal, value: decimal }).strict();

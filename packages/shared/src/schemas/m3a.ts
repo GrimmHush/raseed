@@ -33,6 +33,8 @@ export const updateCompanySchema = z.object({
     .max(5, { abort: true })
     .transform((fields) => [...new Set(fields)])
     .optional(),
+  /** M37 (D-235): new items are given a code from their category. */
+  autoItemCodes: z.boolean().optional(),
   /** M15 (O8, D-128): the settings' `version` as loaded; absent keeps last-write-wins. */
   version: editVersion,
 });

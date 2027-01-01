@@ -1,10 +1,11 @@
-import { useEffect, useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
+import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type ItemSummaryResponse, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
+import { useItemChecks } from '../api/itemChecks';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors, type ShownField } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
@@ -13,6 +14,7 @@ import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldD
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { isStaleWrite, StaleWriteAlert } from '../components/StaleWriteAlert';
+import { SameNameWarning } from '../components/SameNameWarning';
 import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -96,6 +98,7 @@ export function ItemForm() {
   const { session } = useAuth();
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [existing, setExisting] = useState<ItemDetail | null>(null);
+  const [autoCodes, setAutoCodes] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -103,8 +106,14 @@ export function ItemForm() {
     let live = true;
     void (async () => {
       try {
-        const [cats, found] = await Promise.all([api.listCategories(), id ? api.getItem(id) : null]);
+        const [cats, found, auto] = await Promise.all([
+          api.listCategories(),
+          id ? api.getItem(id) : null,
+          // Only a new item is given a code. Without the setting the form still works: the code is typed.
+          id ? false : api.getCompany().then((company) => company.autoItemCodes ?? false, () => false),
+        ]);
         if (!live) return;
+        setAutoCodes(auto);
         setCategories(cats);
         setExisting(found);
         setLoadError(null);
@@ -144,6 +153,7 @@ export function ItemForm() {
             initial={current ? fromItem(current) : BLANK}
             initialCustom={current ? customFieldValues(current.customFields) : {}}
             codeLockedAtStart={current?.hasMovements ?? false}
+            autoCodes={autoCodes}
           />
         )}
         {/* Outside the keyed editor (and outside its form: each row saves itself, and Enter in a row must not submit
@@ -164,9 +174,11 @@ interface ItemEditorProps {
   initial: Values;
   initialCustom: Record<string, string>;
   codeLockedAtStart: boolean;
+  /** M37 (D-235): the company has its new items' codes made from the category. */
+  autoCodes: boolean;
 }
 
-function ItemEditor({ itemId, version, onReload, categories, initial, initialCustom, codeLockedAtStart }: ItemEditorProps) {
+function ItemEditor({ itemId, version, onReload, categories, initial, initialCustom, codeLockedAtStart, autoCodes }: ItemEditorProps) {
   const { t, i18n } = useTranslation(['catalog', 'common']);
   const api = useApi();
   const navigate = useNavigate();
@@ -180,6 +192,14 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const [stale, setStale] = useState(false);
   const [codeLocked, setCodeLocked] = useState(codeLockedAtStart);
   const [saving, setSaving] = useState(false);
+  const checks = useItemChecks();
+  // M37 (D-235): the last code the app filled in. While the field still holds it, a change of category may replace it.
+  const [madeCode, setMadeCode] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
+  // The items that share the names now in the form; null until asked, or once a name changes.
+  const [sameName, setSameName] = useState<readonly ItemSummaryResponse[] | null>(null);
+  const latest = useRef(values);
+  latest.current = values;
   // The company's custom item fields (D-035): active definitions only, so a stored value of a deactivated field is left alone.
   const [defsRead, setDefsRead] = useState(0);
   const customDefs = useCustomFieldDefinitions(CustomFieldEntity.ITEM, defsRead);
@@ -204,8 +224,47 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       markChanged(FIELD_OF_ID_BY_KEY[key]!);
       recheck(FIELD_OF_ID_BY_KEY[key]!);
     }
+    if (key === 'nameEn' || key === 'nameAr') setSameName(null);
     setValues((v) => ({ ...v, [key]: value }));
   };
+
+  /** Puts the category's next code in the field, unless the code or the category changed while it was asked for. */
+  async function fillCode(categoryId: string, replacing: string) {
+    setCodeBusy(true);
+    try {
+      const { code } = await checks.suggestCode(categoryId);
+      if (latest.current.categoryId !== categoryId || latest.current.code !== replacing) return false;
+      setMadeCode(code);
+      set('code', code);
+      return true;
+    } catch {
+      if (latest.current.categoryId === categoryId) setErrors((shown) => ({ ...shown, code: t('catalog:form.suggestFailed') }));
+      return false;
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  function onCategory(categoryId: string) {
+    set('categoryId', categoryId);
+    if (autoCodes && categoryId && (values.code === '' || values.code === madeCode)) void fillCode(categoryId, values.code);
+  }
+
+  function onSuggest() {
+    if (values.categoryId) void fillCode(values.categoryId, values.code);
+    else setErrors((shown) => ({ ...shown, categoryId: t('catalog:form.errors.categoryRequired') }));
+  }
+
+  /** Asks who has the names in the form; an edit asks only about a changed name. A question that fails never blocks a save. */
+  async function findSameName(): Promise<readonly ItemSummaryResponse[]> {
+    const { nameEn, nameAr } = latest.current;
+    const changed = (now: string, before: string) => (now.trim() !== before.trim() ? now.trim() : '');
+    const asked = { nameEn: changed(nameEn, initial.nameEn), nameAr: changed(nameAr, initial.nameAr) };
+    if (!asked.nameEn && !asked.nameAr) return [];
+    const items = await checks.sameName({ ...asked, excludeId: itemId }).then((found) => found.items, () => []);
+    if (latest.current.nameEn === nameEn && latest.current.nameAr === nameAr) setSameName(items);
+    return items;
+  }
   const errorText = {
     names: t('catalog:form.namesRequired'),
     generic: forCode(ERROR_CODES.VALIDATION_FAILED),
@@ -274,6 +333,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     // (ITEM_CODE_TAKEN) stays until the user changes that field.
     if (!field || !takeChanged(field)) return;
     judge(field);
+    if (field === 'nameEn' || field === 'nameAr') void findSameName();
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -291,6 +351,8 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     }
     setSaving(true);
     try {
+      // The first Save with a name already in use stops to show it; with the warning on screen, Save goes on.
+      if (sameName === null && (await findSameName()).length > 0) return;
       if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
       else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
       allowLeave();
@@ -306,7 +368,9 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
           // Show the code the item really has, not the one it was just refused for.
           setValues((v) => ({ ...v, code: initial.code }));
         }
-        failWith({ code: forError(error) });
+        // Someone else took the code the app made: put the next one in, and say so.
+        const replaced = code === ERROR_CODES.ITEM_CODE_TAKEN && madeCode !== '' && values.code === madeCode && (await fillCode(values.categoryId, values.code));
+        failWith({ code: replaced ? t('catalog:form.codeReplaced') : forError(error) });
       } else if (customFieldIssues(error).length > 0) {
         const issues = customFieldIssues(error);
         setCustomErrors(issues);
@@ -350,12 +414,15 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         id="item-code"
         label={t('catalog:form.code')}
         required
-        hint={codeLocked ? t('catalog:form.codeLocked') : t('catalog:form.codeHint')}
+        hint={t(codeLocked ? 'catalog:form.codeLocked' : autoCodes ? 'catalog:form.codeAuto' : 'catalog:form.codeHint')}
         error={errors.code}
       >
         {/* Typed as the user wishes: the shared schema trims and uppercases, so the API sees one canonical code. */}
         <Input ltr value={values.code} disabled={codeLocked} onChange={(event) => set('code', event.target.value)} />
       </Field>
+      {!itemId && !autoCodes && (
+        <Button type="button" variant="secondary" size="sm" loading={codeBusy} onClick={onSuggest}>{t('catalog:form.suggestCode')}</Button>
+      )}
 
       <div className="space-y-2">
         <Field id="item-name-en" label={t('catalog:form.nameEn')} error={errors.nameEn} invalid={namesInvalid} describedBy={namesDescribedBy}>
@@ -372,6 +439,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
           <Input value={values.nameAr} onChange={(event) => set('nameAr', event.target.value)} />
         </Field>
         {errors.names && <FieldError id="item-names-error" role="alert">{errors.names}</FieldError>}
+        {sameName !== null && sameName.length > 0 && <SameNameWarning items={sameName} />}
       </div>
 
       <SelectField
@@ -381,7 +449,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         error={errors.categoryId}
         required
         value={values.categoryId}
-        onChange={(event) => set('categoryId', event.target.value)}
+        onChange={(event) => onCategory(event.target.value)}
       >
         <option value="">{t('catalog:form.categoryPlaceholder')}</option>
         {categories.map((category) => (
@@ -437,7 +505,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       {formError && <Alert>{formError}</Alert>}
       <ReadOnlyReason />
       <div className="flex items-center gap-3">
-        <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>
+        <Button type="submit" writes loading={saving}>{t(sameName?.length ? 'catalog:form.sameName.save' : 'common:actions.save')}</Button>
         <Link to="/items" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 hover:underline">
           {t('common:actions.cancel')}
         </Link>

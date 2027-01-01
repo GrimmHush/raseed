@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { CategoriesService } from './categories.service';
+import { itemCodeQuerySchema, itemSameNameQuerySchema, type ItemCodeQuery, type ItemSameNameQuery } from './item-queries';
 import { ItemsService } from './items.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -57,6 +58,19 @@ export class CatalogController {
   @AnyTenantRole()
   listItems(@Query(new ZodValidationPipe(itemQuerySchema)) query: ItemQuery) {
     return this.items.list(query);
+  }
+
+  /** M37 (D-235). Both named routes stand before `items/:id`, which would read them as an id. */
+  @Get('items/code-suggestion')
+  @Roles(Role.STORES_MANAGER)
+  suggestItemCode(@Query(new ZodValidationPipe(itemCodeQuerySchema)) query: ItemCodeQuery) {
+    return this.items.suggestCode(query.categoryId);
+  }
+
+  @Get('items/same-name')
+  @Roles(Role.STORES_MANAGER)
+  itemsWithSameName(@Query(new ZodValidationPipe(itemSameNameQuerySchema)) query: ItemSameNameQuery) {
+    return this.items.sameName(query);
   }
 
   @Get('items/:id')

@@ -56,7 +56,7 @@ function byRow(rows: readonly SourcedRow[], parsed: readonly ParsedRow[], issues
 
 export async function judgeItems(rows: readonly SourcedRow[]): Promise<Judged[]> {
   const { parsed, date1904 } = await readBack('ITEMS', rows);
-  const { issues } = judgeItemRows(readItemRows(parsed, { date1904 }), { date1904, defs: [], existingCategories: [], existingCodes: new Set() });
+  const { issues } = judgeItemRows(readItemRows(parsed, { date1904 }), { date1904, defs: [], existingCategories: [], existingItems: [], autoCodes: false });
   return byRow(rows, parsed, issues);
 }
 

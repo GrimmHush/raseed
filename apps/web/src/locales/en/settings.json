@@ -11,6 +11,8 @@
     "transferOverdueDays": "Transfer overdue after (days)",
     "invalidNumber": "Enter a whole number within the allowed range.",
     "saved": "Settings saved.",
+    "autoItemCodes": "Automatic item codes",
+    "autoItemCodesHint": "A new item gets a code from its category, such as CEM-001 for Cement. If a category already has numbered codes, the next number is used. Existing codes do not change, and a code can still be typed.",
     "hiddenFields": "Hidden issue fields",
     "hiddenFieldsHint": "A ticked field is not asked for when recording an issue.",
     "name": "Company name",
