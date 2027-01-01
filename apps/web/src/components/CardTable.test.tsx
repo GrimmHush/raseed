@@ -193,6 +193,12 @@ describe('CardTable block / floor / element column', () => {
     expect(cells[1]).not.toContain('Block A / 3 / slab');
   });
 
+  it('keeps each part in its own direction, so an Arabic floor stays between a Latin block and a number', () => {
+    render(<CardTable rows={[row('t1', { block: 'A', floor: 'الأول', element: '9' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    const cell = screen.getAllByRole('cell').find((c) => c.textContent === 'A / الأول / 9')!;
+    expect([...cell.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['A', 'الأول', '9']);
+  });
+
   it('leaves out absent parts without stray separators', () => {
     render(<CardTable rows={[row('t1', { block: 'Block A', element: 'slab' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
     expect(bodyCells()[0]).toContain('Block A / slab');
