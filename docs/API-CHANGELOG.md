@@ -30,6 +30,13 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### A refused custom field in a sync answer (D-245)
+
+`CLIENT_LEVEL` stays 2: an installed web app reads the new shape, and could not read the old one.
+
+- `POST /sync/commands`: a result refused with `CUSTOM_FIELD_INVALID` carries its `{ key, reason }` list in `details.fields`, as the online
+  endpoints do. It was in `fields`, which holds only `{ path, code }`.
+
 ### Six slips caught (D-236)
 
 `CLIENT_LEVEL` stays 2.

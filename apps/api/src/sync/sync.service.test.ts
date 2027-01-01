@@ -69,6 +69,12 @@ describe('rejectionOf', () => {
     });
   });
 
+  it("keeps CUSTOM_FIELD_INVALID's { key, reason } list in details: a web app cannot read it as fields (D-245)", () => {
+    const fields = [{ key: 'gate', reason: 'REQUIRED' }];
+    const result = rejectionOf('c1', new DomainException(ERROR_CODES.CUSTOM_FIELD_INVALID, HttpStatus.UNPROCESSABLE_ENTITY, { fields }));
+    expect(result).toEqual({ id: 'c1', status: 'REJECTED', code: ERROR_CODES.CUSTOM_FIELD_INVALID, details: { fields } });
+  });
+
   it('keeps a non-array details.fields in details rather than dropping it', () => {
     const error = DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { fields: 'qty', available: '1' });
     expect(rejectionOf('c1', error)).toEqual({
