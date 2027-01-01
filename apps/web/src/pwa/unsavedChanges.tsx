@@ -73,21 +73,26 @@ function BlockerPrompt({ when, leaveAllowed, settling }: GuardProps) {
   useLayoutEffect(() => {
     whenRef.current = when;
   }, [when]);
+  const savesItself = settling !== undefined;
   // A stable function that reads the refs when the router asks: the registered blocker is the last committed one.
   // A new query is leaving too: /movements/new?retry=<id> and /movements/new are different forms (the entry form is
   // keyed by the retried issue and remounts). Only a change of the hash alone stays.
   const shouldBlock = useCallback(
-    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) =>
-      whenRef.current && !leaveAllowed?.current
-      && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
-    [leaveAllowed],
+    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) => {
+      const block = whenRef.current && !leaveAllowed?.current
+        && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search);
+      // Back leaves the focus in a box, and leaving the box is what saves it: that save comes first, as it does for a link.
+      if (block && savesItself && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return block;
+    },
+    [leaveAllowed, savesItself],
   );
   const blocker = useBlocker(shouldBlock);
-  const allSaved = settling !== undefined && !when;
+  const allSaved = savesItself && !when;
   useEffect(() => {
     if (blocker.state === 'blocked' && allSaved) blocker.proceed();
   }, [blocker, allSaved]);
-  // Once asked, it stays until it is answered or all is saved: opening it takes the focus from a box, which may start a save.
+  // Once asked, it stays until it is answered or all is saved: what failed is sent again meanwhile.
   const [asking, setAsking] = useState(false);
   const ask = blocker.state === 'blocked' && !settling;
   useEffect(() => {

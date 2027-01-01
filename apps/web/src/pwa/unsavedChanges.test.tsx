@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
@@ -63,12 +63,13 @@ function TinyForm() {
   );
 }
 
-/** A form that saves by itself: a save is on its way while `state` is "saving". */
+/** A form that saves by itself as its box is left: a save is on its way while `state` is "saving". */
 function SelfSaving() {
   const [state, setState] = useState<'saving' | 'saved' | 'failed'>('saving');
   const { guard } = useUnsavedChanges(state !== 'saved', state === 'saving');
   return (
     <>
+      <input aria-label="Count" onBlur={() => setState('saving')} />
       <button type="button" onClick={() => setState('saved')}>It is saved</button>
       <button type="button" onClick={() => setState('failed')}>It failed</button>
       <button type="button" onClick={() => setState('saving')}>It is sent again</button>
@@ -157,7 +158,7 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
   });
 
-  it('once asked, the question stays while another save starts and fails: opening it may have started that save', async () => {
+  it('once asked, the question stays while what failed is sent again and fails', async () => {
     openForm('/saving');
     fireEvent.click(screen.getByText('It failed'));
     fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
@@ -167,6 +168,24 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     fireEvent.click(screen.getByText('It failed'));
     expect(question).toBeInTheDocument();
     fireEvent.click(screen.getByText('Leave without saving'));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
+  });
+
+  it('Back from inside a box saves it first, and asks only when that save fails', async () => {
+    const router = openForm('/saving');
+    const typedThenBack = async () => {
+      fireEvent.click(screen.getByText('It failed'));
+      act(() => screen.getByLabelText('Count').focus());
+      await act(() => router.navigate('/elsewhere'));
+      expect(screen.queryByText(LEAVE_TITLE)).toBeNull();
+    };
+    await typedThenBack();
+    fireEvent.click(screen.getByText('It failed'));
+    expect(await screen.findByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByLabelText('Count')).toHaveFocus();
+    await typedThenBack();
+    fireEvent.click(screen.getByText('It is saved'));
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
   });
 
