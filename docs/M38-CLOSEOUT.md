@@ -1,0 +1,49 @@
+# M38 close-out: ten feature gaps
+
+**Built (2027-01-01), D-237 to D-244, in seven stacked pull requests.** Not merged and not released: both wait for the owner. A separate session tests each part.
+
+| Part | PR | What | Decision | Migration |
+|---|---|---|---|---|
+| 1 | #109 | Item details and a picture link on the form and card; your own fields on the item card, its PDF and Excel; item filters | D-237 | none |
+| 2 | #110 | All movements in one list | D-241 | none |
+| 3 | #111 | Purchases by supplier; supplier names suggested | D-242 | none |
+| 4 | #112 | Restore an archived project; receive the rest of a short transfer | D-238, D-239 | `20270101213000_m38_sync_type_receive_rest` |
+| 5 | #113 | Several items on one receipt or issue, offline too | D-240 | `20270101214000_m38_movement_documents` |
+| 6 | #114 | Stock count | D-243 | `20270101220000_m38_stock_counts` |
+| 7 | #115 | Notes to sign for a receipt, an issue and a transfer | D-244 | none |
+
+**How to merge.** In order, each into `master` after the one before it. They are stacked: merge with a merge commit, or update the next one after each
+merge. A release may stop after any part. Every migration only adds. Release the API before the web, as always (D-240).
+
+## Calls made without asking
+
+Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
+
+- **The item's picture is a link, never shown** (D-237). One more press to see it.
+- **Extra seats do not come back with a restored project, except in the trial** (D-238). A company that archives by mistake buys them again. In return, a
+  restore never raises a charge by itself.
+- **The rest of a transfer comes in at the sender's cost, not before the first receipt** (D-239). Two phones with different clocks may see a refusal just
+  after the first receipt.
+- **Several items are recorded together or not at all, each item once** (D-240). One bad line holds back the rest; one item at two prices is two entries.
+- **All movements has no index of its own** (D-241). The list slows when one company holds hundreds of thousands of movements.
+- **Supplier names that differ only in spaces, punctuation or letter forms are one supplier** (D-242). Two firms with such names share a row, and a note says
+  which were joined.
+- **A count is compared with the books at the moment each item was counted, and all its adjustments post together** (D-243). A wrong adjustment is voided
+  like any other.
+- **Notes to sign show no prices and have no running number** (D-244). A company that numbers its papers uses the delivery note field.
+
+## Found while building
+
+- **An index for the movement list made the item card 90 times slower** in a database without statistics: 9 seconds instead of 0.1 for 10,000 movements,
+  measured in CI with each index alone. Both were removed. Before adding any index on `movements` that starts with the company and a date, prove the item
+  card with and without statistics (D-241).
+- **Seats that waited for a project's next payment** would have been charged after a restore. They are forgotten (D-238).
+
+## Left open
+
+- No note to sign for returns. No list of counts by project. No note per counted line.
+- Counts other people save appear on the sheet only after a reload, or when two saves clash.
+- The news card still names M37: change `LATEST_NEWS` and `news.message` with the release.
+- After the release: move the upgrade fixture to it, and bring the manuals up to date.
+- Not built, as the owner has not asked: delivery-note photos, barcodes, stock alerts by email or WhatsApp, a storekeeper on several projects, bulk item
+  changes from Excel, purchase orders, batches.
