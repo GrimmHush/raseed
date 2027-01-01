@@ -1,4 +1,4 @@
-import { applyStep, nextOf, purchaseFrom, sameHolding, storedNext, withoutRaised, type Holding } from './paddle-next';
+import { applyAccepted, applyStep, nextOf, purchaseFrom, sameHolding, storedNext, withoutRaised, type Holding } from './paddle-next';
 
 const today: Holding = { planId: 'PROFESSIONAL', interval: 'MONTHLY', extraProjects: 2, seats: { a: 1, b: 0 } };
 
@@ -49,9 +49,11 @@ describe('what the next payment changes (D-229)', () => {
     expect(kept.now.extraProjects).toBe(3);
   });
 
-  it('fewer seats never goes below none: the project may have come back from the archive without them (D-238)', () => {
+  it('fewer seats, once accepted, never goes below none: the project may have come back from the archive without them (D-238)', () => {
     const none = { ...today, seats: { ...today.seats, a: 0 } };
-    expect(applyStep(none, none, { kind: 'FEWER_SEATS', projectId: 'a', qty: 2 }).next.seats).toMatchObject({ a: 0 });
+    expect(applyAccepted(none, none, { kind: 'FEWER_SEATS', projectId: 'a', qty: 2 }).next.seats).toMatchObject({ a: 0 });
+    // One being asked for goes below none, which is how it is refused.
+    expect(applyStep(none, none, { kind: 'FEWER_SEATS', projectId: 'a', qty: 2 }).next.seats).toMatchObject({ a: -2 });
   });
 });
 
