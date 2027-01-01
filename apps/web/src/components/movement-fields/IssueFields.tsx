@@ -16,7 +16,7 @@ const KIND_OF: Partial<Record<TagField, ProjectListKindValue>> = {
   floor: ProjectListKind.FLOOR,
   element: ProjectListKind.ELEMENT,
 };
-const ORDER: TagField[] = ['block', 'floor', 'apartment', 'element', 'supervisor'];
+export const ISSUE_TAGS: readonly TagField[] = ['block', 'floor', 'apartment', 'element', 'supervisor'];
 
 /** The list's own spelling of `value`, matched the way the server matches it (ignoring case), or undefined. */
 export function listedSpelling(entries: ProjectListEntry[], value: string): string | undefined {
@@ -27,7 +27,7 @@ export function listedSpelling(entries: ProjectListEntry[], value: string): stri
 /** Each tag as the server will accept it: a listed value in the list's spelling, everything else as typed. */
 export function resolveTags(tags: Tags, lists: ProjectLists | null): Tags {
   const out = { ...tags };
-  for (const field of ORDER) {
+  for (const field of ISSUE_TAGS) {
     const kind = KIND_OF[field];
     const entries = kind && lists ? lists[kind] : [];
     if (entries.length > 0) out[field] = listedSpelling(entries, tags[field]) ?? tags[field];
@@ -52,7 +52,7 @@ interface IssueFieldsProps {
  * the list is empty it is free text, as before lists existed (D-025). A value the list does not hold (a correction of
  * an older issue) stays selected and says so, rather than being dropped without a word.
  */
-export function IssueFields({ lists, tags, onChange, refused, fields = ORDER, hiddenIssueFields = [] }: IssueFieldsProps) {
+export function IssueFields({ lists, tags, onChange, refused, fields = ISSUE_TAGS, hiddenIssueFields = [] }: IssueFieldsProps) {
   const { t } = useTranslation('movements');
   const { forCode } = useErrorText();
   return (
@@ -79,7 +79,8 @@ export function IssueFields({ lists, tags, onChange, refused, fields = ORDER, hi
             label={label}
             className="min-h-11"
             value={listed ?? current}
-            hint={notListed || refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
+            hint={notListed && !refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
+            error={refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
             onChange={(event) => onChange(field, event.target.value)}
           >
             <option value="">{t('entry.tags.none')}</option>

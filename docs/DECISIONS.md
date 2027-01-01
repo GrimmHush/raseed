@@ -150,8 +150,9 @@ again.
   command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
   wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
 - **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
-  entry is saved the form cannot be changed. Picking an item leads to its quantity, here, on Record movement and on a new transfer; elsewhere the
-  picked item's Change button keeps the focus. On a new transfer too, Enter in a quantity goes on and does not send.
+  entry is saved the form cannot be changed. Picking an item leads to its quantity, here, on Record movement and on a new transfer; on an
+  issue recorded alone it leads to the block, or the first place field shown, which would otherwise be passed unseen. Elsewhere the picked item's
+  Change button keeps the focus. On a new transfer too, Enter in a quantity goes on and does not send.
 - **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
   still does not ask (D-191).
 
