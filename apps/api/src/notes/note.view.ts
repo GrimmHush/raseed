@@ -97,6 +97,9 @@ function note(
   };
 }
 
+/** Several values side by side follow each other in the note's direction, not by the first letter in them. */
+const inNoteDirection = (text: string, locale: LocaleValue) => (locale === 'ar' ? isolatedRtl(text) : isolatedLtr(text));
+
 /**
  * Block, floor, apartment and element, those filled in. Each part keeps its own direction, or an Arabic floor changes places
  * with the apartment number after it; together they run in the note's direction, as on screen: left to the first letter in
@@ -105,7 +108,7 @@ function note(
 function placeOf(l: MovementNoteLine, locale: LocaleValue): string | null {
   const parts = [l.block, l.floor, l.apartment, l.element].filter((p): p is string => !!p).map(isolated);
   if (parts.length === 0) return null;
-  return locale === 'ar' ? isolatedRtl(parts.join(' / ')) : isolatedLtr(parts.join(' / '));
+  return inNoteDirection(parts.join(' / '), locale);
 }
 
 /**
@@ -119,7 +122,7 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
   const every = (read: (l: MovementNoteLine) => string | null | undefined): string | null => {
     const values = [...new Set(input.lines.map(read).filter((v): v is string => !!v))];
     // One value is isolated by the template; several side by side keep their places only when each is.
-    return (values.length > 1 ? values.map(isolated) : values).join(separator) || null;
+    return values.length > 1 ? inNoteDirection(values.map(isolated).join(separator), input.locale) : (values[0] ?? null);
   };
   const details = labels.card.details;
   const receipt = input.type === 'RECEIPT';

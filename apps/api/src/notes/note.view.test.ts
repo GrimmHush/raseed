@@ -32,7 +32,9 @@ describe('printed notes (D-244)', () => {
   });
 
   it('names every different value the lines hold, where one was corrected', () => {
-    expect(facts(receipt({ lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' }), line({ supplier: 'Bamburi' })] })).Supplier).toBe('\u2068Bamburi\u2069, \u2068Savannah\u2069');
+    expect(facts(receipt({ lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' }), line({ supplier: 'Bamburi' })] })).Supplier).toBe('\u2066\u2068Bamburi\u2069, \u2068Savannah\u2069\u2069');
+    // In the note's direction, not by the first letter of the first value.
+    expect(facts(receipt({ locale: 'ar', lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' })] }))['المورّد'] ?? '').toBe('\u2067\u2068Bamburi\u2069، \u2068Savannah\u2069\u2069');
   });
 
   it('an issue: the place, the supervisor and the company\'s own active fields', () => {
@@ -48,7 +50,7 @@ describe('printed notes (D-244)', () => {
     const place = '\u2066\u2068A\u2069 / \u2068الأول\u2069 / \u2068333\u2069 / \u2068Slab\u2069\u2069';
     expect(facts(receipt({ type: 'ISSUE', lines: [line(at)] })).Location).toBe(place);
     // Two places side by side are also kept apart from each other.
-    expect(facts(receipt({ type: 'ISSUE', lines: [line(at), line({ block: 'B' })] })).Location).toBe(`\u2068${place}\u2069, \u2068\u2066\u2068B\u2069\u2069\u2069`);
+    expect(facts(receipt({ type: 'ISSUE', lines: [line(at), line({ block: 'B' })] })).Location).toBe(`\u2066\u2068${place}\u2069, \u2068\u2066\u2068B\u2069\u2069\u2069\u2069`);
   });
 
   it('the parts of a place run in the direction of the note, not of the first letter in them', () => {
