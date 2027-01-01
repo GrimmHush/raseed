@@ -827,6 +827,8 @@ describe('reports', () => {
       expect(r.title).toBe('Purchases by supplier');
       expect(r.filters).toMatchObject({ ...november, projectName: 'Site A' });
       expect(r.columns.map((c) => c.key)).toEqual(['supplier', 'code', 'name', 'unit', 'receipts', 'qty', 'value', 'unpricedReceipts']);
+      // It counts item lines, not deliveries, and is named for that.
+      expect(r.columns.find((c) => c.key === 'receipts')?.label).toBe('Receipt lines');
       expect(figures(r)).toEqual([
         ['Bamburi Cement', 'CEM-01', '1', '3', '1500', '0'],
         ['Bamburi Cement', 'TIL-01', '2', '15', '160', '0'],
@@ -855,6 +857,7 @@ describe('reports', () => {
       await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
       const ar = await report('PURCHASES', november, founder.token);
       expect(ar.title).toBe('المشتريات حسب المورد');
+      expect(ar.columns.find((c) => c.key === 'receipts')?.label).toBe('عدد بنود الاستلام');
       expect(ar.rows[0]).toMatchObject({ supplier: 'Bamburi Cement', name: 'كيس أسمنت' });
       expect(ar.rows.at(-1)).toMatchObject({ supplier: 'بدون مورد', name: 'المجموع الفرعي' });
     });
@@ -898,7 +901,7 @@ describe('reports', () => {
       ]);
       expect(none.totals).toEqual({ receipts: '1', unpricedReceipts: '1' });
       expect(none.provisional).toBe(true);
-      expect(none.notes).toContain('Receipts without a price count in the receipts and the quantity. Their value is not included.');
+      expect(none.notes).toContain('Receipt lines without a price count in the lines and the quantity. Their value is not included.');
 
       // One priced beside it: the priced part shows, and a supplier with a value comes before one with none.
       await bought('Simba', 11, { qty: '2' });

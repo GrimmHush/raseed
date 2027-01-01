@@ -27,6 +27,7 @@ several ways.
   Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
 - **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
   elsewhere does.
+- **The count is of receipt lines and is named so.** A delivery of three items is three lines. The API field stays `receipts`.
 - **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
 - **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
   says so.

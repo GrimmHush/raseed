@@ -61,3 +61,10 @@ describe('item card PDF labels', () => {
     ]);
   });
 });
+
+describe('purchases by supplier labels (D-242)', () => {
+  it('names the count for what it counts: receipt lines, one per item, not deliveries', () => {
+    expect(reportLabels(Locale.EN).columns.receipts).toBe('Receipt lines');
+    expect(reportLabels(Locale.AR).columns.receipts).toBe('عدد بنود الاستلام');
+  });
+});

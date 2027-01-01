@@ -35,6 +35,7 @@ Routes are written without the `/api` prefix the web origin adds.
 `CLIENT_LEVEL` stays 2.
 
 - New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+  `receipts` counts receipt lines, one per item received.
 - New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
 
 ### All movements in one list (D-241)

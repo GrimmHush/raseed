@@ -352,7 +352,7 @@ describe('Reports', () => {
         id: 'PURCHASES', title: 'Purchases by supplier', provisional: true,
         columns: [
           { key: 'supplier', label: 'Supplier', kind: 'text' }, { key: 'code', label: 'Code', kind: 'text' }, { key: 'name', label: 'Item', kind: 'text' },
-          { key: 'unit', label: 'Unit', kind: 'text' }, { key: 'receipts', label: 'Receipts', kind: 'int' }, { key: 'qty', label: 'Quantity', kind: 'qty' },
+          { key: 'unit', label: 'Unit', kind: 'text' }, { key: 'receipts', label: 'Receipt lines', kind: 'int' }, { key: 'qty', label: 'Quantity', kind: 'qty' },
           { key: 'value', label: 'Value', kind: 'money' }, { key: 'unpricedReceipts', label: 'Without a price', kind: 'int' },
         ],
         rows: [
@@ -366,7 +366,7 @@ describe('Reports', () => {
     const table = await screen.findByRole('table', { name: /Purchases by supplier/ });
     const [, item, subtotal] = within(table).getAllByRole('row');
     const cells = within(item!).getAllByRole('cell');
-    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Supplier', null, null, 'Unit', 'Receipts', 'Quantity', 'Value', 'Without a price']);
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Supplier', null, null, 'Unit', 'Receipt lines', 'Quantity', 'Value', 'Without a price']);
     // Blank, not 0.00, and no empty label on the card.
     expect(cells[6]).toHaveTextContent(/^$/);
     expect(cells[6]!.className).toContain('hidden sm:table-cell');
