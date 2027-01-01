@@ -65,6 +65,13 @@ describe('dispatchTransferSchema', () => {
     const r = dispatchTransferSchema.safeParse({ ...ok, lines: [ok.lines[0], ok.lines[0]] });
     expect(paths(r)).toContainEqual(['lines']);
   });
+  it('an id is one id in any letter case: read in lower case, and refused twice', () => {
+    const a = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const upper = a.toUpperCase();
+    expect(dispatchTransferSchema.parse({ ...ok, fromProjectId: upper, lines: [{ itemId: upper, qty: '1' }] })).toMatchObject({ fromProjectId: a, lines: [{ itemId: a }] });
+    expect(paths(dispatchTransferSchema.safeParse({ ...ok, lines: [{ itemId: a, qty: '1' }, { itemId: upper, qty: '1' }] }))).toEqual([['lines']]);
+    expect(paths(dispatchTransferSchema.safeParse({ ...ok, fromProjectId: a, toProjectId: upper }))).toEqual([['toProjectId']]);
+  });
   it('rejects zero lines and 101 lines', () => {
     expect(dispatchTransferSchema.safeParse({ ...ok, lines: [] }).success).toBe(false);
     const many = Array.from({ length: 101 }, (_, i) => ({ itemId: id(100 + i), qty: '1' }));

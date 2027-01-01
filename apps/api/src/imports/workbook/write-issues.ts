@@ -13,6 +13,7 @@ import {
   type LocaleValue,
   MOVEMENT_IMPORT_TYPE_LABELS,
   type MovementImportTypeValue,
+  ownField,
 } from '@raseed/shared';
 import { ISSUE_SEVERITY_WORDS, issueWord } from '../import-labels';
 import type { ParsedRow } from '../pipeline/types';
@@ -215,7 +216,7 @@ export async function writeIssuesWorkbook(job: IssuesJob, template: ImportTempla
     });
     customs.forEach((d, i) => {
       const cell = row.getCell(template.columns.length + i + 1);
-      cell.value = cellValue(r.custom?.[d.key]);
+      cell.value = cellValue(ownField(r.custom, d.key));
       if (cell.value instanceof Date) cell.numFmt = 'yyyy-mm-dd';
     });
     const issues = [...(byRow.get(r.row) ?? [])].sort((x, y) => Number(y.severity === 'ERROR') - Number(x.severity === 'ERROR'));

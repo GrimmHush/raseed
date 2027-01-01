@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Currency, CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus, type CurrencyValue } from '../enums';
-import { clientMadeId, offsetDateTime } from './movement';
+import { clientMadeId, offsetDateTime, recordId } from './movement';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -48,7 +48,7 @@ export const syncBatchSchema = z.object({
 export type SyncBatch = z.infer<typeof syncBatchSchema>;
 
 /** TRANSFER_RECEIVE's payload: the online receive body (one rule per field) plus the transfer id the route carries online. */
-export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: z.string().uuid() }), receiveTransferSchema);
+export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: recordId }), receiveTransferSchema);
 export type SyncTransferReceivePayload = z.infer<typeof syncTransferReceivePayloadSchema>;
 
 export const SyncResultStatus = { APPLIED: 'APPLIED', DUPLICATE: 'DUPLICATE', REJECTED: 'REJECTED' } as const;
@@ -90,8 +90,8 @@ const qty = z.string();
 
 /**
  * One transfer as `GET /transfers/:id` answers it (`TransfersService` view), with `canReceive` and
- * `canCancel` decided by the server for the caller. `canReceiveRest` (D-239) is absent from a snapshot cached before it,
- * and never true here: the snapshot holds transfers in transit only.
+ * `canCancel` decided by the server for the caller. `canReceiveRest` and `toArchived` (D-239) are absent from a snapshot cached before
+ * them, and never true here: the snapshot holds transfers in transit only.
  */
 export const syncTransferViewSchema = z
   .object({
@@ -114,6 +114,7 @@ export const syncTransferViewSchema = z
     canReceive: z.boolean(),
     canCancel: z.boolean(),
     canReceiveRest: z.boolean().optional(),
+    toArchived: z.boolean().optional(),
     lines: z.array(
       z
         .object({

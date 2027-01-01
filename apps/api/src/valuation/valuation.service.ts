@@ -92,7 +92,8 @@ export interface LedgerKey {
 
 /** The map key every multi-ledger method uses: `${projectId}:${itemId}`. */
 export function ledgerKey({ projectId, itemId }: LedgerKey): string {
-  return `${projectId}:${itemId}`;
+  // One ledger, one key, whatever letter case its ids came in.
+  return `${projectId}:${itemId}`.toLowerCase();
 }
 
 /** The inverse of `ledgerKey`. UUIDs contain no colon, so the first one is the separator. */
@@ -363,14 +364,14 @@ export class ValuationService {
    * every project (a transfer's two sides are one lock); and one global order is what stops two
    * requests that touch the same items from each holding the lock the other is waiting for. A
    * caller that sorted for itself would be one forgotten sort away from a deadlock, so the
-   * method sorts.
+   * method sorts, in lower case: an id in capitals would sort before the others, and is the same row.
    *
    * Every balance is read after the LAST lock, never between them: until then a concurrent
    * writer on a later item can still change what an earlier read returned for it.
    */
   async lockLedgers(keys: readonly LedgerKey[]): Promise<Map<string, Decimal>> {
     const ledgers = distinct(keys);
-    const itemIds = [...new Set(ledgers.map((key) => key.itemId))].sort();
+    const itemIds = [...new Set(ledgers.map((key) => key.itemId.toLowerCase()))].sort();
     for (const itemId of itemIds) await this.takeLock(itemId);
 
     const available = new Map<string, Decimal>();

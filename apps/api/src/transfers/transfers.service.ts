@@ -21,6 +21,7 @@ import {
   type TransferStatusValue,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { cursorInstant } from '../common/cursor-instant';
 import { DomainException } from '../common/errors/domain.exception';
 import { CorrectionsService } from '../movements/corrections.service';
 import { MovementsService } from '../movements/movements.service';
@@ -552,6 +553,7 @@ export class TransfersService {
         RECEIVERS.includes(role) &&
         this.reaches(t.toProject.id) &&
         t.toProject.status === ProjectStatus.ACTIVE,
+      toArchived: t.toProject.status === ProjectStatus.ARCHIVED,
       // No unit cost: no screen shows it, and it is the sending project's average, which the receiver may not read before receiving (D-211).
       lines: t.lines.map((l) => {
         const short = shortfall(l);
@@ -666,6 +668,8 @@ export class TransfersService {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function encodeCursor(row: { createdAt: Date; id: string }): string {
   return Buffer.from(JSON.stringify([row.createdAt.toISOString(), row.id])).toString('base64url');
 }
@@ -673,9 +677,9 @@ function encodeCursor(row: { createdAt: Date; id: string }): string {
 function decodeCursor(cursor: string): { createdAt: Date; id: string } {
   try {
     const [createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
-    if (typeof createdAt === 'string' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) {
-      const date = new Date(createdAt);
-      if (!Number.isNaN(date.getTime())) return { createdAt: date, id };
+    if (typeof createdAt === 'string' && typeof id === 'string' && UUID.test(id)) {
+      const date = cursorInstant(createdAt);
+      if (date) return { createdAt: date, id };
     }
   } catch {
     // falls through to the refusal below

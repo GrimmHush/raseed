@@ -322,6 +322,134 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
   });
 
+  describe('the rest of a short transfer (D-239) when the signal drops', () => {
+    const short = (shortQty: string) => ({
+      ...incoming, status: 'PARTIALLY_RECEIVED', canReceive: false, canCancel: false, canReceiveRest: true, hasDiscrepancy: true, discrepancyValue: '80.00',
+      receivedAt: '2026-11-12T09:00:00.000Z', receivedBy: { id: 'u', name: 'Saif' },
+      lines: [{ ...incoming.lines[0]!, receivedQty: String(10 - Number(shortQty)), shortQty, shortValue: '80.00' }],
+    });
+    const REST = `/transfers/${T1}/receive-rest`;
+    const box = () => screen.getByLabelText(/Quantity arrived now/);
+    const button = () => screen.getByRole('button', { name: 'Receive the rest' });
+    const signal = async (up: boolean) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(up);
+      await act(async () => { window.dispatchEvent(new Event(up ? 'online' : 'offline')); });
+    };
+    /** Opened online with 6 missing. The phone's own copy, from before the first receipt, still has it in transit. */
+    async function openShort(rest: NonNullable<Parameters<typeof stubApi>[0]>[string] = unreachable) {
+      await seedReference();
+      let missing = '6';
+      const { mock } = render_({
+        '/auth/refresh': sessionReply('STOREKEEPER'),
+        '/sync/reference': reply(200, referenceData()),
+        '/sync/commands': reply(200, { results: [] }),
+        [`/transfers/${T1}`]: () => reply(200, short(missing)),
+        [REST]: rest,
+      });
+      expect(await screen.findByLabelText(/Quantity arrived now/)).toHaveValue('6');
+      return { mock, nowMissing: (qty: string) => { missing = qty; } };
+    }
+    const reads = (mock: ReturnType<typeof stubApi>) => callsTo(mock, `/transfers/${T1}`).length;
+
+    it('keeps the form and what was typed, with the button off, and sends what was typed once it is back', async () => {
+      const { mock } = await openShort(reply(201, short('5')));
+      fireEvent.change(box(), { target: { value: '1' } });
+      const typedIn = box();
+
+      await signal(false);
+      expect(await screen.findByText('This needs a connection. What you typed stays here.')).toBeInTheDocument();
+      expect(box()).toBe(typedIn);
+      expect(box()).toHaveValue('1');
+      expect(button()).toBeDisabled();
+      // Neither the phone's older copy nor a message that there is none takes its place.
+      expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/not saved on this phone/)).not.toBeInTheDocument();
+      fireEvent.submit(box().closest('form')!);
+      expect(posts(mock, REST)).toHaveLength(0);
+
+      const before = reads(mock);
+      await signal(true);
+      await waitFor(() => expect(reads(mock)).toBeGreaterThan(before));
+      await waitFor(() => expect(button()).toBeEnabled());
+      expect(box()).toBe(typedIn);
+      expect(box()).toHaveValue('1');
+      expect(screen.queryByText(/This needs a connection/)).not.toBeInTheDocument();
+
+      await userEvent.setup().click(button());
+      expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
+      expect(bodyOf(posts(mock, REST)[0]).lines).toEqual([{ lineId: L1, qty: '1', missingQty: '6' }]);
+      // A part received here starts the form afresh.
+      expect(box()).toHaveValue('5');
+    });
+
+    it('someone else received a part meanwhile: what was typed stays, and what is missing now is shown, said and sent', async () => {
+      const { mock, nowMissing } = await openShort(reply(201, short('1')));
+      fireEvent.change(box(), { target: { value: '3' } });
+      await signal(false);
+      nowMissing('4');
+      await signal(true);
+      expect(await screen.findByText(/^Missing: 4/)).toBeInTheDocument();
+      expect(screen.getByText(/Part of this transfer has just been received/)).toBeInTheDocument();
+      expect(box()).toHaveValue('3');
+      await userEvent.setup().click(button());
+      await waitFor(() => expect(posts(mock, REST)).toHaveLength(1));
+      expect(bodyOf(posts(mock, REST)[0]).lines).toEqual([{ lineId: L1, qty: '3', missingQty: '4' }]);
+    });
+
+    it('a read begun before a part was received, and answered after it, does not put the old figures back', async () => {
+      let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+      let slow = false;
+      await seedReference();
+      const { mock } = render_({
+        '/auth/refresh': sessionReply('STOREKEEPER'),
+        '/sync/reference': reply(200, referenceData()),
+        '/sync/commands': reply(200, { results: [] }),
+        [`/transfers/${T1}`]: () => (slow ? new Promise((resolve) => { answer = resolve; }) : reply(200, short('6'))),
+        [REST]: reply(201, short('5')),
+      });
+      fireEvent.change(await screen.findByLabelText(/Quantity arrived now/), { target: { value: '1' } });
+      slow = true;
+      await signal(false);
+      const before = reads(mock);
+      await signal(true);
+      await waitFor(() => expect(reads(mock)).toBeGreaterThan(before));
+      await userEvent.setup().click(button());
+      expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
+      await act(async () => answer(reply(200, short('6'))));
+      expect(box()).toHaveValue('5');
+      expect(screen.getByText('The stock was received.')).toBeInTheDocument();
+      expect(screen.queryByText(/Part of this transfer has just been received/)).not.toBeInTheDocument();
+    });
+
+    it('a quantity nobody typed follows what is missing now', async () => {
+      const { nowMissing } = await openShort();
+      await signal(false);
+      nowMissing('4');
+      await signal(true);
+      await waitFor(() => expect(box()).toHaveValue('4'));
+    });
+  });
+
+  it('a first receipt half filled in keeps its quantity when the signal drops and comes back, even with no copy on the phone', async () => {
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData({ incomingTransfers: [] })),
+      '/sync/commands': reply(200, { results: [] }),
+      [`/transfers/${T1}`]: reply(200, incoming),
+    });
+    fireEvent.change(await screen.findByLabelText(/Cement/), { target: { value: '7' } });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await act(async () => { window.dispatchEvent(new Event('offline')); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel transfer' })).not.toBeInTheDocument());
+    expect(screen.queryByText(/not saved on this phone/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Cement/)).toHaveValue('7');
+    const before = callsTo(mock, `/transfers/${T1}`).length;
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(callsTo(mock, `/transfers/${T1}`).length).toBeGreaterThan(before));
+    expect(screen.getByLabelText(/Cement/)).toHaveValue('7');
+  });
+
   describe('the transfers list (fix round 1, T5-e)', () => {
     it('offline, lists the cached incoming transfers, each linking to its detail', async () => {
       await seedReference();

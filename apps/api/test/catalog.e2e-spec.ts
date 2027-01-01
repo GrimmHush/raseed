@@ -458,6 +458,15 @@ describe('/catalog', () => {
       await get('/catalog/items?cursor=garbage').expect(422);
     });
 
+    it('refuses a cursor naming what the database cannot hold with 422, never a 500', async () => {
+      const item = await createItem();
+      for (const position of [['C-1', '-'.repeat(36)], ['C-1', 'a'.repeat(36)], ['C\u0000', item.id], ['C\ud800', item.id]]) {
+        const cursor = Buffer.from(JSON.stringify(position)).toString('base64url');
+        const res = await get(`/catalog/items?cursor=${cursor}`).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
+    });
+
     it('stores customFields without affecting any other field', async () => {
       const item = await createItem({ minQty: '5', unit: 'bag' });
       const before = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });

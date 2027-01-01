@@ -66,6 +66,7 @@ several ways.
   Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
 - **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
   elsewhere does.
+- **The count is of receipt lines and is named so.** A delivery of three items is three lines. The API field stays `receipts`.
 - **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
 - **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
   says so.
@@ -111,6 +112,13 @@ again.
   wrong: one item at two prices needs two entries.
 - **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
 - **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+- **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
+  command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
+  wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
+- **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
+  entry is saved the form cannot be changed.
+- **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
+  still does not ask (D-191).
 
 **Consequences.** Every line is an ordinary movement with its own audit row, and is corrected on its item card. An older API refuses the new routes and
 sync types, so the API is released before the web.
@@ -133,7 +141,9 @@ shortfall stayed on the report.
   first receipt.
 - **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
   the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
-- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+  Without a signal the form stays, with its button off. What was typed outlives a lost signal and a re-read of the transfer; only a part received here
+  starts the form afresh.
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored, and the page says so.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 
 **Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.
@@ -169,6 +179,9 @@ but no screen showed them. Items had a search and no filters.
 - **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
   with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
   wants them as separate Excel columns has to split the text.
+  In the PDF each value, each part of a place and each custom field keeps its own direction, so a floor number stays after an Arabic block and a value
+  beside its label; the workbook's cells have no invisible marks. A field's value is read only where the entry itself holds it (`ownField`), so a field
+  named "Constructor" is blank until filled in.
 - **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
 - **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
   checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.

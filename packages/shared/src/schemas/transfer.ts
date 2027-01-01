@@ -2,19 +2,19 @@ import { z } from 'zod';
 import { TransferStatus, type TransferStatusValue } from '../enums';
 import { QTY_DP, QTY_INTEGER_DIGITS } from '../money';
 import { decimalString, positiveDecimalString } from './decimal';
-import { clientCommandId, occurredAt, optionalText, reasonText } from './movement';
+import { clientCommandId, occurredAt, optionalText, reasonText, recordId } from './movement';
 
 export const dispatchTransferSchema = z
   .object({
-    fromProjectId: z.string().uuid(),
-    toProjectId: z.string().uuid(),
+    fromProjectId: recordId,
+    toProjectId: recordId,
     occurredAt,
     /** D-126: optional, so an old client keeps today's behaviour; a replay answers the first transfer (200). */
     clientCommandId: clientCommandId.optional(),
     docNo: optionalText(100),
     note: optionalText(500),
     lines: z
-      .array(z.object({ itemId: z.string().uuid(), qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS) }))
+      .array(z.object({ itemId: recordId, qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS) }))
       .min(1)
       .max(100),
   })
@@ -34,7 +34,7 @@ export const receiveTransferSchema = z
     /** D-044, Task 1b: the offline command id; a replay answers the original receipt. */
     clientCommandId: clientCommandId.optional(),
     lines: z
-      .array(z.object({ lineId: z.string().uuid(), receivedQty: decimalString(QTY_DP) }))
+      .array(z.object({ lineId: recordId, receivedQty: decimalString(QTY_DP) }))
       .min(1)
       .max(100),
   })
@@ -53,7 +53,7 @@ export const receiveRestSchema = z
     lines: z
       .array(
         z.object({
-          lineId: z.string().uuid(),
+          lineId: recordId,
           qty: positiveDecimalString(QTY_DP),
           /** What the sender saw as missing. When that is no longer so, part has been received since: refused, never added on top. */
           missingQty: positiveDecimalString(QTY_DP).optional(),

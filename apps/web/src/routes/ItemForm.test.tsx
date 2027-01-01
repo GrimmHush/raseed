@@ -1061,6 +1061,20 @@ describe('ItemForm unsaved changes (M22 Task 5)', () => {
     expect(await screen.findByText('Items list')).toBeInTheDocument();
   });
 
+  it('does not ask after a field whose key is "constructor" was typed in and cleared', async () => {
+    openInDataRouter({
+      '/custom-fields?entity=ITEM': reply(200, [
+        { id: 'f1', entity: 'ITEM', key: 'constructor', labelEn: 'Constructor', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+      ]),
+    });
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText('Constructor');
+    await u.type(field, 'A');
+    await u.clear(field);
+    await u.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(await screen.findByText('Items list')).toBeInTheDocument();
+  });
+
   it('does not ask when nothing was changed', async () => {
     openInDataRouter({});
     await screen.findByLabelText('Item code');

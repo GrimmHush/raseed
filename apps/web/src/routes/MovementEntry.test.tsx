@@ -771,6 +771,22 @@ describe('MovementEntry', () => {
   });
 
 
+  it('a blank custom field whose key is "constructor" does not stop a receipt', async () => {
+    const mock = open('STOREKEEPER', {
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'constructor', labelEn: 'Constructor', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+      ]),
+      '/movements/receipt': created('RECEIPT'),
+    });
+    const u = userEvent.setup();
+    await pickCement(u);
+    expect(await screen.findByLabelText('Constructor')).toHaveValue('');
+    setQty('8');
+    await submit(u);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(bodyOf(posts(mock, '/movements/receipt')[0])).not.toHaveProperty('customFields');
+  });
+
   it('an issue carries the supervisor and the custom fields, and drops a field the company hides', async () => {
     const mock = open('STOREKEEPER', {
       '/company': reply(200, { hiddenIssueFields: ['apartment'] }),
@@ -1688,6 +1704,20 @@ describe('MovementEntry unsaved changes (M22 Task 5)', () => {
     expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
     expect(screen.queryByText('transfer screen')).not.toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('transfer screen')).toBeInTheDocument();
+  });
+
+  it('does not ask after a field whose key is "constructor" was typed in and cleared', async () => {
+    open('STOREKEEPER', {
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'constructor', labelEn: 'Constructor', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+      ]),
+    }, null, undefined, true);
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText('Constructor');
+    await u.type(field, 'A');
+    await u.clear(field);
+    await u.click(screen.getByRole('link', { name: 'Transfer to another project' }));
     expect(await screen.findByText('transfer screen')).toBeInTheDocument();
   });
 

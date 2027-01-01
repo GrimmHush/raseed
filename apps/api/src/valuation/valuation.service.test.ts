@@ -364,6 +364,22 @@ describe('ValuationService.lockLedgers', () => {
     expect(result.get(`${PROJECT}:${ITEM_LOW}`)!.toString()).toBe('5');
   });
 
+  it('an id in capitals is the same item: one lock, in the same order, and its quantity is found in either case', async () => {
+    const { db, service } = setup(PRICED);
+    const locked: string[] = [];
+    db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if ([...strings.raw].join('?').includes('FOR NO KEY UPDATE')) locked.push(String(values[1]));
+      return [{ id: 'x', qty: '5' }];
+    });
+    const A = 'aaaaaaaa-0000-4000-8000-000000000000';
+    const upper = ITEM_HIGH.toUpperCase();
+    // As text, 'F' sorts before 'a': sorted as sent, this request would take the two locks the other way round.
+    const result = await run(() => service.lockLedgers([{ projectId: PROJECT, itemId: upper }, { projectId: PROJECT, itemId: A }, { projectId: PROJECT, itemId: ITEM_HIGH }]));
+    expect(locked).toEqual([A, ITEM_HIGH]);
+    expect(result.size).toBe(2);
+    for (const itemId of [upper, ITEM_HIGH]) expect(result.get(ledgerKey({ projectId: PROJECT, itemId }))!.toString()).toBe('5');
+  });
+
   it("lockLedger is the one-key call, returning that ledger's available quantity", async () => {
     const { db, service, raw } = setup(PRICED);
     db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {

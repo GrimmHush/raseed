@@ -60,9 +60,15 @@ export const optionalText = (max: number) => z.string().trim().max(max).optional
 export const clientMadeId = z.guid();
 export const clientCommandId = clientMadeId.max(36);
 
+/**
+ * The id of a stored row in a movement or transfer write: taken in any letter case and read in lower case, as the database writes it, so a comparison,
+ * a sort and a lock order see one id (D-240).
+ */
+export const recordId = z.string().uuid().toLowerCase();
+
 export const movementBase = {
-  projectId: z.string().uuid(),
-  itemId: z.string().uuid(),
+  projectId: recordId,
+  itemId: recordId,
   qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS),
   occurredAt,
   clientCommandId: clientCommandId.optional(),
@@ -127,10 +133,8 @@ export const MOVEMENT_LINES_MAX = 50;
 function eachItemOnce(v: { lines: { itemId: string }[] }, ctx: z.RefinementCtx): void {
   const seen = new Set<string>();
   v.lines.forEach((line, i) => {
-    // A uuid in upper case is the same item: two lines of it would be judged against one balance.
-    const id = line.itemId.toLowerCase();
-    if (seen.has(id)) ctx.addIssue({ code: 'custom', path: ['lines', i, 'itemId'], message: 'Each item may appear only once' });
-    seen.add(id);
+    if (seen.has(line.itemId)) ctx.addIssue({ code: 'custom', path: ['lines', i, 'itemId'], message: 'Each item may appear only once' });
+    seen.add(line.itemId);
   });
 }
 
@@ -212,7 +216,7 @@ export const createReturnFromSiteSchema = z
   .object({
     ...movementBase,
     ...returnDetailsShape,
-    sourceMovementId: z.string().uuid().optional(),
+    sourceMovementId: recordId.optional(),
   })
   .refine(otherNeedsNote, otherNeedsNoteIssue);
 export type CreateReturnFromSiteInput = z.infer<typeof createReturnFromSiteSchema>;

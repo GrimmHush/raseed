@@ -258,6 +258,8 @@ export const transferViewSchema = z
     canCancel: z.boolean(),
     /** D-239: short, and this reader may receive what has arrived since. */
     canReceiveRest: z.boolean(),
+    /** D-239: the destination is archived, which is why what is missing cannot be received. */
+    toArchived: z.boolean(),
     lines: z.array(transferLineViewSchema),
   })
   .strict();
