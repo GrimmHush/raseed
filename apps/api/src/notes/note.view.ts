@@ -1,4 +1,4 @@
-import { dayInZone, noteReference, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
+import { dayInZone, noteReference, ownField, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
 import { isolated, isolatedLtr, type PrintableReport } from '../reports/pdf/report.template';
 import { localName, reportLabels } from '../reports/report-labels';
 import type { ReportColumn } from '../reports/report.types';
@@ -124,9 +124,7 @@ export function movementNote(input: MovementNoteInput): PrintableReport {
       ...input.customFields.map((def): [string, string | null] => [
         (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key,
         every((l) => {
-          const values = (l.customFields ?? {}) as Record<string, unknown>;
-          // Its own properties only: a field's key may be a word every object answers to, such as "constructor".
-          const value = Object.hasOwn(values, def.key) ? values[def.key] : null;
+          const value = ownField(l.customFields as Record<string, unknown> | null, def.key);
           return value === null || value === undefined ? null : String(value);
         }),
       ]),
