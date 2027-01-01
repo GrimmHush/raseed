@@ -13,7 +13,8 @@
 | 7 | #115 | Notes to sign for a receipt, an issue and a transfer | D-244 | none |
 
 **How to merge.** In order, each into `master` after the one before it. They are stacked: merge with a merge commit, or update the next one after each
-merge. A release may stop after any part. Every migration only adds. Release the API before the web, as always (D-240).
+merge. Point the next pull request at `master` before the merged branch is deleted: GitHub closes a pull request whose base branch is gone. A
+release may stop after any part. Every migration only adds. Release the API before the web, as always (D-240).
 
 ## Calls made without asking
 
@@ -38,6 +39,10 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
   measured in CI with each index alone. Both were removed. Before adding any index on `movements` that starts with the company and a date, prove the item
   card with and without statistics (D-241).
 - **Seats that waited for a project's next payment** would have been charged after a restore. They are forgotten (D-238).
+
+- **An independent review of the whole stack found four faults, all fixed.** A receipt of the missing goods sent again after a lost answer could be counted
+  twice, if its quantity was edited in between (D-239). A count sheet lost what was typed when the signal dropped (D-243). It also did not say which line
+  held up the review. The note of a line corrected and then voided printed both versions (D-244).
 
 ## Left open
 
