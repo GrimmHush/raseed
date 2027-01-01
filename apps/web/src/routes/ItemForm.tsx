@@ -41,10 +41,19 @@ interface Values {
   minQty: string;
   tracksExpiry: boolean;
   active: boolean;
+  dimensions: string;
+  pcsPerBox: string;
+  m2PerBox: string;
+  imageUrl: string;
+  notes: string;
 }
+
+/** The optional details (D-237): sent only when written, or changed on an edit, so an old value is never a reason to refuse one. */
+const DETAILS = ['dimensions', 'pcsPerBox', 'm2PerBox', 'imageUrl', 'notes'] as const;
 
 const FIELD_OF_ID_BY_KEY: Partial<Record<keyof Values, ShownField>> = {
   code: 'code', nameEn: 'nameEn', nameAr: 'nameAr', categoryId: 'categoryId', unit: 'unit', minQty: 'minQty',
+  dimensions: 'dimensions', pcsPerBox: 'pcsPerBox', m2PerBox: 'm2PerBox', imageUrl: 'imageUrl', notes: 'notes',
 };
 
 /** Whether two sets of custom values say the same; a key one side lacks reads as blank, as the inputs show it. */
@@ -52,7 +61,7 @@ function sameCustomValues(a: Record<string, string>, b: Record<string, string>):
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (a[key] ?? '') === (b[key] ?? ''));
 }
 
-const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true };
+const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true, dimensions: '', pcsPerBox: '', m2PerBox: '', imageUrl: '', notes: '' };
 
 /** The control ids whose blur is checked, and the error each one owns. */
 const FIELD_OF_ID: Record<string, ShownField> = {
@@ -62,6 +71,11 @@ const FIELD_OF_ID: Record<string, ShownField> = {
   'item-category': 'categoryId',
   'item-unit': 'unit',
   'item-min-qty': 'minQty',
+  'item-dimensions': 'dimensions',
+  'item-pcs-per-box': 'pcsPerBox',
+  'item-m2-per-box': 'm2PerBox',
+  'item-image-url': 'imageUrl',
+  'item-notes': 'notes',
 };
 
 /** The message for a field and zod issue code (`catalog:form.errors.*`), or undefined for the generic text. */
@@ -75,6 +89,11 @@ function specificItemError(t: TFunction, field: ShownField, code: string): strin
     case 'categoryId': return t('catalog:form.errors.categoryRequired');
     case 'unit': return tooSmall ? t('catalog:form.errors.unitRequired') : tooBig ? t('catalog:form.errors.unitTooLong') : undefined;
     case 'minQty': return t('catalog:form.errors.minQtyInvalid');
+    case 'dimensions': return t('catalog:form.errors.dimensionsTooLong');
+    case 'pcsPerBox': return t('catalog:form.errors.pcsInvalid');
+    case 'm2PerBox': return t('catalog:form.errors.m2Invalid');
+    case 'imageUrl': return t('catalog:form.errors.imageUrlInvalid');
+    case 'notes': return t('catalog:form.errors.notesTooLong');
     default: return undefined;
   }
 }
@@ -88,6 +107,11 @@ const fromItem = (item: Item): Values => ({
   minQty: item.minQty ?? '',
   tracksExpiry: item.tracksExpiry,
   active: item.active,
+  dimensions: item.dimensions ?? '',
+  pcsPerBox: item.pcsPerBox === null ? '' : String(item.pcsPerBox),
+  m2PerBox: item.m2PerBox ?? '',
+  imageUrl: item.imageUrl ?? '',
+  notes: item.notes ?? '',
 });
 
 /** Create at /items/new, edit at /items/:id/edit. Both routes sit behind the STORES_MANAGER guard. */
@@ -316,6 +340,14 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
     // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
     const customFields = customFieldsBody(customDefs ?? [], customValues, itemId ? 'update' : 'create', initialCustom);
+    const details = Object.fromEntries(
+      DETAILS.filter((key) => (itemId ? values[key] !== initial[key] : values[key].trim() !== '')).map((key) => {
+        const written = values[key].trim();
+        if (written === '') return [key, null];
+        // A count of pieces, not a quantity: text that is no whole number stays text, which the schema refuses.
+        return [key, key === 'pcsPerBox' && /^\d{1,9}$/.test(written) ? parseInt(written, 10) : written];
+      }),
+    );
     const body = {
       nameEn: values.nameEn,
       nameAr: values.nameAr,
@@ -328,6 +360,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       ...(itemId || values.tracksExpiry ? { tracksExpiry: values.tracksExpiry } : {}),
       // An edit sends nothing while no value changed, else every active field's value (blank as null); a create leaves blanks out.
       ...(customFields ? { customFields } : {}),
+      ...details,
     };
     return itemId
       ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }), version })
@@ -430,6 +463,11 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         ['item-category', errors.categoryId],
         ['item-unit', errors.unit],
         ['item-min-qty', errors.minQty],
+        ['item-dimensions', errors.dimensions],
+        ['item-pcs-per-box', errors.pcsPerBox],
+        ['item-m2-per-box', errors.m2PerBox],
+        ['item-image-url', errors.imageUrl],
+        ['item-notes', errors.notes],
       ] as const).flatMap(([fieldId, message]) => (message ? [{ fieldId, message }] : []))
     : [];
 
@@ -511,6 +549,27 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
         <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', westernDigits(event.target.value))} />
       </Field>
+
+      <fieldset className="space-y-4">
+        <legend className="text-sm font-semibold text-ink-muted">{t('catalog:form.details')}</legend>
+        <Field id="item-dimensions" label={t('catalog:details.dimensions')} error={errors.dimensions}>
+          <Input value={values.dimensions} onChange={(event) => set('dimensions', event.target.value)} />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="item-pcs-per-box" label={t('catalog:details.pcsPerBox')} error={errors.pcsPerBox}>
+            <Input ltr inputMode="numeric" value={values.pcsPerBox} onChange={(event) => set('pcsPerBox', westernDigits(event.target.value))} />
+          </Field>
+          <Field id="item-m2-per-box" label={t('catalog:details.m2PerBox')} error={errors.m2PerBox}>
+            <Input ltr inputMode="decimal" value={values.m2PerBox} onChange={(event) => set('m2PerBox', westernDigits(event.target.value))} />
+          </Field>
+        </div>
+        <Field id="item-image-url" label={t('catalog:form.imageUrl')} hint={t('catalog:form.imageUrlHint')} error={errors.imageUrl}>
+          <Input ltr inputMode="url" value={values.imageUrl} onChange={(event) => set('imageUrl', event.target.value)} />
+        </Field>
+        <Field id="item-notes" label={t('catalog:details.notes')} error={errors.notes}>
+          <Input value={values.notes} onChange={(event) => set('notes', event.target.value)} />
+        </Field>
+      </fieldset>
 
       <CustomFieldInputs
         entity={CustomFieldEntity.ITEM}

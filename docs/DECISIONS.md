@@ -11,6 +11,27 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-035 and D-222.
+
+**Context.** The API and the import took an item's dimensions, pieces and m² per box, picture link and notes, and a receipt's or issue's custom fields,
+but no screen showed them. Items had a search and no filters.
+
+**Decision.**
+- **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
+  with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
+  wants them as separate Excel columns has to split the text.
+- **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
+- **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
+  checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.
+- **Filters:** category, and below minimum, active only or inactive only, in the address and remembered. "Below minimum" is the server's
+  (`belowMin=true`), from the alert's own condition (`belowMinSql`), so the filter, the alert and the **Low** mark cannot disagree. Cost if wrong: an item
+  never received in a project is not listed, as it raises no alert.
+
+**Consequences.** `PATCH /catalog/items/:id` reads a blank `dimensions` or `notes` as "clear it"; it was stored as an empty text.
+
 ## D-236 — Late entries close their day, and six slips are caught (bug hunt, 2027-01-01)
 
 **Date:** 2027-01-01

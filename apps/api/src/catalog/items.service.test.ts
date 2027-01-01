@@ -5,6 +5,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { isCheckViolation } from './catalog-errors';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
+import type { ProjectAccessService } from '../projects/project-access.service';
 import { ItemsService } from './items.service';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -61,6 +62,7 @@ function setup(movementCount = 0) {
   const audit = { record: jest.fn(async () => undefined) };
   const service = new ItemsService({ db } as unknown as PrismaService, audit as unknown as AuditService,
     { validate: jest.fn(async (_e: string, values: unknown) => values) } as unknown as CustomFieldsService,
+    {} as unknown as ProjectAccessService,
   );
   return { service, db, audit, calls };
 }

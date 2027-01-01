@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  CustomFieldEntity,
   ERROR_CODES,
   EditRequestStatus,
   MovementType,
@@ -12,6 +13,7 @@ import {
   type ItemCardQuery,
   type StockBalanceQuery,
 } from '@raseed/shared';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { ItemsService } from '../catalog/items.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
@@ -165,6 +167,7 @@ export class ItemCardService {
     private readonly projects: ProjectAccessService,
     private readonly items: ItemsService,
     private readonly valuation: ValuationService,
+    private readonly fields: CustomFieldsService,
   ) {}
 
   async card(itemId: string, query: ItemCardQuery) {
@@ -395,6 +398,7 @@ export class ItemCardService {
       item,
       filters: { from: query.from ?? null, to: query.to ?? null, projectId, projectName },
       projectNames,
+      customFields: await this.fields.listActive(CustomFieldEntity.MOVEMENT),
       locale,
       timezone,
       generatedAt: new Date().toISOString(),

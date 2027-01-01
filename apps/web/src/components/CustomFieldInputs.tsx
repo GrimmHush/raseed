@@ -149,22 +149,29 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
   );
 }
 
+/** The non-empty custom values of one record, labelled, in the definitions' order. */
+export function customFieldPairs(
+  definitions: readonly FieldDefinitionDto[],
+  values: Record<string, unknown> | null | undefined,
+  locale: LocaleValue,
+): { key: string; label: string; value: string }[] {
+  return definitions.flatMap((def) => {
+    const value = values?.[def.key];
+    return value === null || value === undefined || String(value) === '' ? [] : [{ key: def.key, label: fieldLabel(def, locale), value: String(value) }];
+  });
+}
+
 /** Label: value lines of an entity's non-empty custom values, active definitions only. */
 export function CustomFieldList({ entity, values }: { entity: CustomFieldEntityValue; values: Record<string, unknown> | null | undefined }) {
   const { i18n } = useTranslation('common');
-  const locale = i18n.language as LocaleValue;
-  const defs = useCustomFieldDefinitions(entity);
-  const shown = (defs ?? []).filter((d) => {
-    const v = values?.[d.key];
-    return v !== null && v !== undefined && String(v) !== '';
-  });
+  const shown = customFieldPairs(useCustomFieldDefinitions(entity) ?? [], values, i18n.language as LocaleValue);
   if (shown.length === 0) return null;
   return (
     <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-      {shown.map((d) => (
-        <div key={d.id} className="flex gap-2">
-          <dt className="font-semibold text-ink">{fieldLabel(d, locale)}:</dt>
-          <dd className="min-w-0 text-ink"><bdi>{String(values![d.key])}</bdi></dd>
+      {shown.map(({ key, label, value }) => (
+        <div key={key} className="flex gap-2">
+          <dt className="font-semibold text-ink">{label}:</dt>
+          <dd className="min-w-0 text-ink"><bdi>{value}</bdi></dd>
         </div>
       ))}
     </dl>

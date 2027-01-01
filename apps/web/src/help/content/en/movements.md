@@ -6,7 +6,7 @@ A movement is one line in an item's record: stock coming in, going out, or being
 
 Choose the **Movement type** at the top of the screen.
 
-- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card.
+- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card, with anything you enter in your company's own fields.
 - **Issue**: goods leaving the store for use on site. The screen shows the quantity available.
 - **Return from site**: unused goods coming back. You can name the issue they came from. A project can't return more of an item than it issued. If the material was issued before you used Raseed Stock, a stores manager adds it with an adjustment.
 - **Return to supplier**: goods sent back to the supplier, with the supplier and the delivery note number if you have them. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.

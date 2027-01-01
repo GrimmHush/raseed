@@ -39,6 +39,15 @@ const clearableName = z
   .nullable()
   .optional();
 
+const clearableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, { abort: true })
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional();
+
 export const updateCategorySchema = z.object({ nameEn: clearableName, nameAr: clearableName, version: editVersion });
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
@@ -100,6 +109,12 @@ export const updateItemSchema = z
     code: codeField.optional(),
     // null clears it, like a name: optional-but-not-nullable made a minimum impossible to remove.
     minQty: decimalString(QTY_DP).nullable().optional(),
+    // M38 (D-237): null clears these too; a blank text is nothing written.
+    dimensions: clearableText(120),
+    pcsPerBox: itemFields.pcsPerBox.unwrap().nullable().optional(),
+    m2PerBox: positiveDecimalString(QTY_DP).nullable().optional(),
+    imageUrl: imageUrlField.nullable().optional(),
+    notes: clearableText(2000),
     nameEn: clearableName,
     nameAr: clearableName,
     active: z.boolean().optional(),
@@ -111,6 +126,11 @@ export const itemQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   categoryId: z.string().uuid().optional(),
   // Query strings: only the literal words count, so '0' or 'yes' fail loudly.
+  /** M38 (D-237): only items the low-stock alert names, in the projects the caller reaches. */
+  belowMin: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
   active: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')

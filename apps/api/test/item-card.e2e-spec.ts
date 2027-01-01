@@ -613,6 +613,21 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_CARD_EXPORTED' } })).toBe(3);
     });
 
+    it("prints what an entry recorded beside its quantity, the company's own fields included (D-237)", async () => {
+      await ctx.owner.fieldDefinition.create({ data: { companyId, entity: 'MOVEMENT', key: 'truck', labelEn: 'Truck plate', type: 'TEXT' } });
+      await receipt(5, '10', '100');
+      await ctx.owner.movement.create({
+        data: {
+          companyId, projectId, itemId, type: 'RECEIPT', direction: 'IN', qty: '1', unitPrice: '100', occurredAt: new Date(Date.now() - 3_600_000),
+          createdById: smUserId, supplier: 'Bamburi', docNo: 'DN-42', customFields: { truck: 'KDA 123X' },
+        },
+      });
+      const { wb } = await cardXlsx(`?projectId=${projectId}`);
+      const rows = values(wb.worksheets[0]!);
+      expect(rows[0]![2]).toBe('Details');
+      expect(rows[2]![2]).toBe('Supplier: Bamburi, Delivery note: DN-42, Truck plate: KDA 123X');
+    });
+
     it('follows the reader language: an Arabic sheet, right to left', async () => {
       await receipt(5, '10', '100');
       await ctx.owner.user.update({ where: { id: smUserId }, data: { locale: 'ar' } });
