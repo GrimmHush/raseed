@@ -42,6 +42,8 @@ export function escapeHtml(value: string): string {
 
 /** User text of unknown direction, isolated so a Latin code or name inside Arabic keeps its own order. */
 const text = (value: string) => `<bdi>${escapeHtml(value)}</bdi>`;
+/** The same isolate as characters, for one value of several inside a text, where no `<bdi>` can go. The workbook leaves them out. */
+export const isolated = (value: string): string => `\u2068${value}\u2069`;
 /** A number or a date: always left to right, so a sign or a date keeps its place inside an Arabic line. */
 const ltr = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
