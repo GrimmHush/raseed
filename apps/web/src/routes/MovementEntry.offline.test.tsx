@@ -132,6 +132,22 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(recentItems.read('u', P1).map((r) => r.id)).toEqual([I1]);
   });
 
+  it('asks for a required custom field before the entry waits on the phone (D-245)', async () => {
+    const data = referenceData();
+    await seedReference({ ...data, customFields: data.customFields.map((d) => ({ ...d, required: true })) });
+    await openOffline();
+    const u = userEvent.setup();
+    await pick(u, 'cem');
+    setQty('4');
+    await submit(u);
+    expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
+    expect(await listMine('u')).toEqual([]);
+    await u.type(screen.getByLabelText('Gate'), 'North');
+    await submit(u);
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    expect((await listMine('u'))[0]!.payload).toMatchObject({ customFields: { gate: 'North' } });
+  });
+
   it('refuses an over-issue against a fresh cache with the online message, and queues nothing', async () => {
     await seedReference();
     await openOffline();
