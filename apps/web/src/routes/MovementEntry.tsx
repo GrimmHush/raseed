@@ -29,7 +29,7 @@ import { ItemPicker } from '../components/ItemPicker';
 import { recentItems } from '../components/recentItems';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
-import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { ISSUE_TAGS, IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { QtyInput } from '../components/movement-fields/QtyInput';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { SupplierFields } from '../components/movement-fields/SupplierFields';
@@ -845,6 +845,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     if (await send(() => api.createEditRequest(request))) setDone(true);
   }
 
+  // A picked item leads to the next field, so that an issue's place is seen: it may hold the last issue's, or nothing.
+  const firstTag = type === MovementType.ISSUE ? ISSUE_TAGS.find((field) => !(hiddenIssueFields as readonly string[]).includes(field)) : undefined;
+  const afterItem = `movement-${firstTag ?? 'qty'}`;
+
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
   // The summary lists every problem the form shows, in the page's order, each linked to its control. The over-issue
   // warning is not an entry (D-097). Shown only once a submit has failed; after that a blur may change an entry's text.
@@ -948,7 +952,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   return (
     <>
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it
+    <form onKeyDown={ignoreHeldEnter} onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
       <ErrorSummary id="movement-form-errors" errors={summary} focusKey={submitCount} />
       {syncFirst && (
         <div role="alert" className="space-y-2 animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
@@ -1029,7 +1034,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
           <div>
             <div className="space-y-5">
-              <ItemPicker required nextId="movement-qty" projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+              <ItemPicker required nextId={afterItem} projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
               {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
               {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
             </div>
@@ -1066,7 +1071,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             invalid={overIssue}
             describedBy={[mode === 'create' && item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
-            <QtyInput value={qty} onBlur={onQtyBlur} onKeyDown={ignoreHeldEnter} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
+            <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
           </Field>
           {left !== null && item && (
             <p data-testid="movement-left" className="text-md text-ink-muted">{t('movements:entry.left', { qty: formatQtyUnit(left, item.unit, locale) })}</p>

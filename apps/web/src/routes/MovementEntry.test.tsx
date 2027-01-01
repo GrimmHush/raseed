@@ -293,10 +293,30 @@ describe('MovementEntry', () => {
       expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Issue, ${qu('4', 'bag')} of CEM-01. New balance ${qu('1', 'bag')}.`]);
     });
 
+    it('on an issue, picking an item leads to the place, so that it is not passed unseen; to the first one the company shows', async () => {
+      const mock = open('STOREKEEPER', {});
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pickCement(u);
+      const block = screen.getByLabelText('Block');
+      expect(block).toHaveFocus();
+      expect(fireEvent.keyDown(block, { key: 'Enter', repeat: true })).toBe(false);
+      expect(posts(mock, '/movements/issue')).toHaveLength(0);
+    });
+
+    it('on an issue without a block or a floor, picking an item leads to the apartment', async () => {
+      open('STOREKEEPER', { '/company': reply(200, { hiddenIssueFields: ['block', 'floor'] }) });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await waitFor(() => expect(screen.queryByLabelText('Block')).toBeNull());
+      await pickCement(u);
+      expect(screen.getByLabelText('Apartment')).toHaveFocus();
+    });
+
     it('picking an item leads to its quantity, where a key still held down records nothing; what is available is said', async () => {
       const mock = open('STOREKEEPER', { [BALANCE]: stock('5') });
       const u = userEvent.setup();
-      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await u.click(await screen.findByRole('radio', { name: 'Receipt' }));
       expect(screen.getByLabelText(/^Quantity/)).not.toHaveFocus();
       await u.type(screen.getByRole('combobox', { name: 'Find an item' }), 'ce');
       await screen.findByRole('option', { name: /CEM-01/ });
@@ -308,7 +328,7 @@ describe('MovementEntry', () => {
       expect(available.parentElement).toHaveAttribute('aria-live', 'polite');
       await u.keyboard('4');
       expect(qty).toHaveValue('4');
-      expect(posts(mock, '/movements/issue')).toHaveLength(0);
+      expect(posts(mock, '/movements/receipt')).toHaveLength(0);
     });
 
     it('a failed balance re-read leaves the confirmation standing, without a balance', async () => {

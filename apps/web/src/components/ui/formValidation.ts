@@ -16,8 +16,8 @@ export function blurUpdate<F extends string>(
   return next;
 }
 
-/** For a Quantity that takes the focus from a pick made with Enter: the key still held down must not submit the form from there. */
-export function ignoreHeldEnter(event: KeyboardEvent<HTMLInputElement>): void {
+/** For a form whose field takes the focus from a pick made with Enter: the key still held down must not submit it from there. */
+export function ignoreHeldEnter(event: KeyboardEvent): void {
   if (event.key === 'Enter' && event.repeat) event.preventDefault();
 }
 
