@@ -236,7 +236,8 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const [blocked, setBlocked] = useState<Record<number, string>>({});
   const [refresh, setRefresh] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
-  const [summaryShown, setSummaryShown] = useState(false);
+  // Edit and retry opens with what the server refused, so its summary is there from the start: the field may be off the screen.
+  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0);
   const [submitCount, setSubmitCount] = useState(0);
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<string>();
   const [recorded, setRecorded] = useState<Recorded | null>(null);

@@ -532,6 +532,7 @@ describe('MovementSeveral (D-240)', () => {
       await u.click(within(await card()).getByRole('link', { name: 'Edit and retry' }));
       const gate = await screen.findByLabelText('Gate');
       expect(gate).toHaveAccessibleDescription('This field is required.');
+      expect(screen.getByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
       await u.click(screen.getByRole('button', { name: 'Save and retry' }));
       expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
       expect(await listMine('u')).toEqual([]);
