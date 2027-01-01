@@ -26,6 +26,7 @@ import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { Textarea } from '../components/ui/Textarea';
 import { useToast } from '../components/ui/LiveAnnouncer';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
@@ -567,7 +568,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
           <Input ltr inputMode="url" value={values.imageUrl} onChange={(event) => set('imageUrl', event.target.value)} />
         </Field>
         <Field id="item-notes" label={t('catalog:details.notes')} error={errors.notes}>
-          <Input value={values.notes} onChange={(event) => set('notes', event.target.value)} />
+          <Textarea value={values.notes} onChange={(event) => set('notes', event.target.value)} />
         </Field>
       </fieldset>
 

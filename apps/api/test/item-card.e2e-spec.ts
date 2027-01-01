@@ -622,7 +622,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
           createdById: smUserId, supplier: 'Bamburi', docNo: 'DN-42', customFields: { truck: 'KDA 123X' },
         },
       });
-      const { wb } = await cardXlsx(`?projectId=${projectId}`);
+      const { wb } = await cardXlsx(`?projectId=${projectId}`, founderToken);
       const rows = values(wb.worksheets[0]!);
       expect(rows[0]![2]).toBe('Details');
       expect(rows[2]![2]).toBe('Supplier: Bamburi, Delivery note: DN-42, Truck plate: KDA 123X');

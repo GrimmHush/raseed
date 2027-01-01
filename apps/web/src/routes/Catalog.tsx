@@ -163,10 +163,13 @@ export function Catalog() {
         />
         {canEdit && <ReadOnlyReason />}
 
-        <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <Field id="item-search" label={t('catalog:searchLabel')} hint={t('catalog:searchHint')}>
-            <Input type="search" value={text} onChange={(event) => setText(event.target.value)} />
-          </Field>
+        <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          {/* The two filters share a line on a phone, so the list still starts on the first screen. */}
+          <div className="col-span-2 lg:col-span-1">
+            <Field id="item-search" label={t('catalog:searchLabel')} hint={t('catalog:searchHint')}>
+              <Input type="search" value={text} onChange={(event) => setText(event.target.value)} />
+            </Field>
+          </div>
           <SelectField id="item-filter-category" label={t('catalog:filters.category')} value={category ? categoryId : ''} onChange={(event) => filters.set('categoryId', event.target.value || null)}>
             <option value="">{t('catalog:filters.allCategories')}</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{displayName(c, locale)}</option>)}

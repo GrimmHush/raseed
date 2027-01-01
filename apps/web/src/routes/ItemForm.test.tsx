@@ -840,6 +840,15 @@ describe('ItemForm details (D-237)', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('editing notes of several lines keeps the line breaks', async () => {
+    const mock = await openEdit({ notes: 'First line\nSecond line\nThird line' });
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText('Notes'), '!');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Items list');
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ notes: 'First line\nSecond line\nThird line!' });
+  });
+
   it('an edit sends only the details that changed, and null for one that was cleared', async () => {
     const mock = await openEdit({ dimensions: '60 x 60', pcsPerBox: 4, notes: 'Matt' });
     const u = userEvent.setup();
