@@ -39,7 +39,7 @@ describe('movementListWhere', () => {
     expect(movementListWhere(none)).toEqual({});
   });
 
-  it('bounds the range at the cursor, which is what lets a later page start inside the index', () => {
+  it('bounds the range at the cursor, so a later page reads nothing newer', () => {
     const where = movementListWhere({ ...none, windowStart: at('2026-11-01T00:00:00.000Z'), windowEnd: at('2026-11-30T20:59:59.999Z'), after });
     expect(where.occurredAt).toEqual({ gte: at('2026-11-01T00:00:00.000Z'), lte: after.occurredAt });
     expect(where.OR).toHaveLength(3);
