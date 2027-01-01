@@ -32,7 +32,7 @@ describe('printed notes (D-244)', () => {
   });
 
   it('names every different value the lines hold, where one was corrected', () => {
-    expect(facts(receipt({ lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' }), line({ supplier: 'Bamburi' })] })).Supplier).toBe('Bamburi, Savannah');
+    expect(facts(receipt({ lines: [line({ supplier: 'Bamburi' }), line({ supplier: 'Savannah' }), line({ supplier: 'Bamburi' })] })).Supplier).toBe('\u2068Bamburi\u2069, \u2068Savannah\u2069');
   });
 
   it('an issue: the place, the supervisor and the company\'s own active fields', () => {
@@ -53,7 +53,7 @@ describe('printed notes (D-244)', () => {
     expect(report.rows[0]).toMatchObject({ qty: '10', receivedQty: null });
     expect(report.columns.map((c) => c.label)).toContain('Received');
     expect(report.signed!.signatures).toEqual(['Sent by', 'Driver', 'Received by']);
-    expect(report.notes).toEqual(['Gate 2']);
+    expect(report.notes).toEqual(['\u2068Gate 2\u2069']);
   });
 
   it('a received transfer shows what arrived; a cancelled one has no such column and says so', () => {

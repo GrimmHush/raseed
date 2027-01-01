@@ -1,5 +1,5 @@
 import { dayInZone, type FieldDefinitionDto, type LocaleValue, type TransferStatusValue } from '@raseed/shared';
-import type { PrintableReport } from '../reports/pdf/report.template';
+import { isolated, type PrintableReport } from '../reports/pdf/report.template';
 import { localName, reportLabels } from '../reports/report-labels';
 import type { ReportColumn } from '../reports/report.types';
 
@@ -104,8 +104,11 @@ function note(
 export function movementNote(input: MovementNoteInput): PrintableReport {
   const labels = reportLabels(input.locale);
   const separator = input.locale === 'ar' ? '، ' : ', ';
-  const every = (read: (l: MovementNoteLine) => string | null | undefined): string | null =>
-    [...new Set(input.lines.map(read).filter((v): v is string => !!v))].join(separator) || null;
+  const every = (read: (l: MovementNoteLine) => string | null | undefined): string | null => {
+    const values = [...new Set(input.lines.map(read).filter((v): v is string => !!v))];
+    // One value is isolated by the template; several side by side keep their places only when each is.
+    return (values.length > 1 ? values.map(isolated) : values).join(separator) || null;
+  };
   const details = labels.card.details;
   const receipt = input.type === 'RECEIPT';
   return note(input, {
@@ -152,6 +155,6 @@ export function transferNote(input: TransferNoteInput): PrintableReport {
     quantities: [{ key: 'qty', label: labels.columns.sentQty }, ...(cancelled ? [] : [{ key: 'receivedQty', label: labels.columns.receivedQty }])],
     lines: input.lines.map((l) => ({ ...l })),
     signatures: [labels.note.sentBy, labels.note.driver, labels.note.receivedBy],
-    notes: [...(cancelled ? [labels.note.cancelled] : []), ...(input.note ? [input.note] : [])],
+    notes: [...(cancelled ? [labels.note.cancelled] : []), ...(input.note ? [isolated(input.note)] : [])],
   });
 }

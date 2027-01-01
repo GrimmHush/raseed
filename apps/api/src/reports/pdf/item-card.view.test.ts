@@ -41,7 +41,11 @@ describe('itemCardReport details (D-237)', () => {
   });
 
   it("uses the reader's language, and the other label when a field has one only", () => {
-    expect(report([row({ customFields: { truck: '7', gate: '3' } })], 'ar').rows[0]!.details).toBe('رقم الشاحنة: 7، البوابة: 3');
+    expect(report([row({ customFields: { truck: '7', gate: '3' } })], 'ar').rows[0]!.details).toBe('رقم الشاحنة: \u20687\u2069، البوابة: \u20683\u2069');
     expect(report([row({ customFields: { gate: '3' } })]).rows[0]!.details).toBe('البوابة: 3');
+  });
+
+  it('keeps the opening quantity with its unit, and the value, each in its place in an Arabic line', () => {
+    expect(report([row()], 'ar').notes).toEqual(['الرصيد الافتتاحي: \u20680 bag\u2069 · \u20660.00\u2069']);
   });
 });
