@@ -88,6 +88,13 @@ export function customFieldsBody(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** The required fields a new entry leaves blank, as the server would name them: for an entry it will judge only later. */
+export function missingCustomFields(definitions: readonly FieldDefinitionDto[], values: Record<string, string>): CustomFieldIssue[] {
+  return definitions
+    .filter((def) => def.required && !customFieldsBody([def], values, 'create'))
+    .map((def) => ({ key: def.key, reason: 'REQUIRED' }));
+}
+
 interface CustomFieldInputsProps {
   entity: CustomFieldEntityValue;
   values: Record<string, string>;

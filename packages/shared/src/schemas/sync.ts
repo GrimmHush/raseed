@@ -60,20 +60,29 @@ export type SyncResultStatusValue = (typeof SyncResultStatus)[keyof typeof SyncR
  * the server leaves a command with a status it does not know queued, rather than refusing the whole
  * response and with it the answers it does understand. `SyncResult`, what the server sends, stays the
  * closed set.
+ *
+ * `details` and `fields` only explain a refusal, so one that cannot be read is left out rather than making the
+ * whole result unreadable (D-245).
  */
 export const syncResultSchema = z.object({
   id: z.string(),
   status: z.union([z.nativeEnum(SyncResultStatus), z.string()]),
   resultId: z.string().optional(),
   code: z.string().optional(),
-  details: z.record(z.string(), z.unknown()).optional(),
-  fields: z.array(z.object({ path: z.string(), code: z.string() })).optional(),
+  details: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  fields: z.array(z.object({ path: z.string(), code: z.string() })).optional().catch(undefined),
 });
 /** A result as a client parses it: `status` may be one this build does not know. */
 export type SyncResultReceived = z.infer<typeof syncResultSchema>;
 export type SyncResult = Omit<SyncResultReceived, 'status'> & { status: SyncResultStatusValue };
 
-export const syncResponseSchema = z.object({ results: z.array(syncResultSchema) });
+/**
+ * Each result is read on its own (D-245): one that cannot be read is left out, so its command counts as unanswered,
+ * and the answers beside it still count. Refusing them together held a phone's whole queue behind one entry.
+ */
+export const syncResponseSchema = z.object({
+  results: z.array(syncResultSchema.nullable().catch(null)).transform((list) => list.filter((r) => r !== null)),
+});
 export type SyncResponseReceived = z.infer<typeof syncResponseSchema>;
 export type SyncResponse = { results: SyncResult[] };
 

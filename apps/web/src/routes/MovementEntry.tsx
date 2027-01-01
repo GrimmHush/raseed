@@ -20,10 +20,10 @@ import {
 } from '../api/queries';
 import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
-import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
+import { customFieldIssues, customFieldIssuesIn, serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
+import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, missingCustomFields, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { recentItems } from '../components/recentItems';
@@ -141,7 +141,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const retryId = useSearchParams()[0].get('retry');
   const retrying = mode === 'create' && Boolean(retryId);
   const navigate = useNavigate();
-  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean; priceRefused: boolean } | null>(null);
+  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean; priceRefused: boolean; customErrors: CustomFieldIssue[] } | null>(null);
   // Ruling F-9: the issue whose "may already be recorded" confirmation the user has accepted.
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState(false);
@@ -230,6 +230,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
           prefill,
           idConflict: issue.code === ERROR_CODES.SYNC_ID_CONFLICT,
           priceRefused: issue.code === ERROR_CODES.PRICE_NOT_ALLOWED,
+          customErrors: customFieldIssuesIn(issue.code, issue.details),
         });
       } catch {
         if (live) setRetryError(true);
@@ -325,7 +326,7 @@ interface EntryFormProps {
   movement: MovementPrefill | undefined;
   initialItem: ItemSummary | null;
   /** Edit and retry (create mode): the sync issue a submit replaces, and the prefill from its command. */
-  retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean } | null;
+  retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean; customErrors?: CustomFieldIssue[] } | null;
 }
 
 /** Whether any field differs from the baseline, apart from `ignored`; custom values compare key by key, blank for absent. */
@@ -386,7 +387,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [defsRead, setDefsRead] = useState(0);
   const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT, defsRead);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(prefill?.customFields));
-  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
+  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>(() => retry?.customErrors ?? []);
   // The server refused these tags as not in the project's list (a list that changed since it was read).
   const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
   // The lists read for one project: a different project's lists are never shown for this one.
@@ -620,6 +621,18 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     }
   }
 
+  /**
+   * D-245: an entry that waits on this phone is judged only when it syncs, so a required custom field left blank is
+   * said now, while the person can still fill it in. An entry sent straight to the server is the server's to judge.
+   */
+  function missesCustomField(): boolean {
+    const missing = hasCustomFields ? missingCustomFields(customDefs ?? [], customValues) : [];
+    if (missing.length === 0) return false;
+    setCustomErrors(missing);
+    failed();
+    return true;
+  }
+
   /** What the form holds, as `buildEntry` takes it: the one source for the submit and for the quantity's blur check. */
   function entryValues() {
     return {
@@ -722,6 +735,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       commandId.current ??= newId();
       const id = commandId.current;
       if (retry) {
+        if (missesCustomField()) return;
         // B3 Edit and retry: always queued under a new id, replacing the issue in the same transaction; then back to /sync.
         if (await queue(built.type, built.body, id, true, retry.issueId)) {
           remember(built.body.projectId);
@@ -739,6 +753,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         setSaving(false);
       }
       if (mustQueue) {
+        if (missesCustomField()) return;
         // Offline, or (B3) earlier entries are still queued: a direct POST must not overtake them.
         if (!(await queue(built.type, built.body, id, true))) return;
       } else {

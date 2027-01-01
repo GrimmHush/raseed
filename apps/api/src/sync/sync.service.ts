@@ -71,6 +71,13 @@ export function rolesOf(reflector: Reflector, handler: (...args: never[]) => unk
   return roles;
 }
 
+const isFieldIssues = (fields: unknown): fields is NonNullable<SyncResult['fields']> =>
+  Array.isArray(fields) &&
+  fields.every((f: unknown) => {
+    const { path, code } = (f ?? {}) as { path?: unknown; code?: unknown };
+    return typeof path === 'string' && typeof code === 'string';
+  });
+
 /**
  * A refusal the client can show as a sync issue: a DomainException below 500 (not 401) or the
  * payload parse's `PayloadRejected`. Anything else (a 5xx, a database or timeout error, a ZodError
@@ -92,8 +99,10 @@ export function rejectionOf(id: string, error: unknown): SyncResult | null {
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR || status === HttpStatus.UNAUTHORIZED) return null;
     const { fields, ...rest } = error.details ?? {};
     const result: SyncResult = { id, status: 'REJECTED', code: error.code };
-    // A `fields` list moves to `fields`; anything else under that key stays in details, not dropped.
-    if (Array.isArray(fields)) result.fields = fields as SyncResult['fields'];
+    // A list of `{ path, code }` moves to `fields`. Anything else under that key stays in details, not dropped: a web
+    // app reads `fields` strictly, and CUSTOM_FIELD_INVALID's `{ key, reason }` there made it refuse the whole answer
+    // and keep every queued entry (D-245).
+    if (isFieldIssues(fields)) result.fields = fields;
     else if (fields !== undefined) rest['fields'] = fields;
     if (Object.keys(rest).length > 0) result.details = rest;
     return result;

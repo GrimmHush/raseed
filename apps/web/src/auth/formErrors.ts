@@ -171,8 +171,13 @@ export function useErrorText() {
  * other failure. The reason is looked up under `common:customFields.reason.*` by the inputs.
  */
 export function customFieldIssues(error: unknown): { key: string; reason: string }[] {
-  if (!(error instanceof ApiError) || error.code !== ERROR_CODES.CUSTOM_FIELD_INVALID) return [];
-  const fields = (error.details as { fields?: unknown } | undefined)?.fields;
+  return error instanceof ApiError ? customFieldIssuesIn(error.code, error.details) : [];
+}
+
+/** The same, from a refusal kept as its code and details (a sync issue). */
+export function customFieldIssuesIn(code: string, details: unknown): { key: string; reason: string }[] {
+  if (code !== ERROR_CODES.CUSTOM_FIELD_INVALID) return [];
+  const fields = (details as { fields?: unknown } | undefined)?.fields;
   if (!Array.isArray(fields)) return [];
   return fields.filter(
     (f): f is { key: string; reason: string } => typeof f === 'object' && f !== null && typeof f.key === 'string' && typeof f.reason === 'string',
