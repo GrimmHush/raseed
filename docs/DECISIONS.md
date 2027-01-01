@@ -11,6 +11,27 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-241 — All movements in one list (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-024 and D-031.
+
+**Context.** A movement could be read only on its item's card, so "what came in this week" meant opening every card.
+
+**Decision.**
+- **`GET /movements` lists every movement in scope,** newest first by business date, then entry time, then id. Filters: project, type, item, and a
+  period in company days (D-024).
+- **Scope is the item card's (D-031).** A storekeeper or accountant who names no project gets the home project: each row names its project and nothing is
+  summed, so no total can be mislabelled.
+- **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
+  and marked as on the card. As on the card, the list does not say who entered a row.
+- **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
+- **Two indexes,** one for the company and one per project; the type is a plain filter over them. They are built with a plain `CREATE INDEX`, as the
+  table is at pilot size. Cost if wrong: writes wait while they build, and an operator can build them first with `CONCURRENTLY` (`docs/OPERATIONS.md` §4).
+
+**Consequences.** Each saved movement writes two more index entries. Asking for a rare type in a very large company reads many rows per page. Cost if
+the whole screen is wrong: low, as it only reads and can be removed.
+
 ## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
 
 **Date:** 2027-01-01

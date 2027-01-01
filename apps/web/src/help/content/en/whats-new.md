@@ -4,6 +4,7 @@ The newest changes come first.
 
 # January 2027
 
+- **All movements in one place.** The new [All movements](/movements) screen lists what came in and went out, newest first. Filter it by type, item or period, and press an item to open its card.
 - **More about each item.** Write its dimensions, pieces and m² per box, notes and a link to a picture when you add or edit it. The item card shows them.
 - **Find items faster.** On [Items](/items), filter by category, or show only what is below its minimum, active or inactive.
 - **Your own fields on the item card.** What you enter in your company's fields on a receipt or an issue now shows under the movement, and in the PDF and Excel.

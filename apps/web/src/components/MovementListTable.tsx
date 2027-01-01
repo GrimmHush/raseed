@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { dayInZone, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import type { MovementListRow } from '../api/queries';
-import { fieldLabel } from './CustomFieldInputs';
+import { customFieldPairs } from './CustomFieldInputs';
 import { displayName } from './itemName';
 import { Badge } from './ui/Badge';
 import { Money, Quantity } from './ui/Figures';
@@ -30,9 +30,9 @@ function RowCustomFields({ values, definitions, locale }: {
   definitions: readonly FieldDefinitionDto[];
   locale: LocaleValue;
 }) {
-  return definitions.filter((def) => values?.[def.key]).map((def) => (
-    <span key={def.id} className="block">
-      <span className={NOTE}><bdi>{fieldLabel(def, locale)}</bdi>: <bdi>{values![def.key]}</bdi></span>
+  return customFieldPairs(definitions, values, locale).map(({ key, label, value }) => (
+    <span key={key} className="block">
+      <span className={NOTE}><bdi>{label}</bdi>: <bdi>{value}</bdi></span>
     </span>
   ));
 }

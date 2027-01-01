@@ -30,6 +30,13 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### All movements in one list (D-241)
+
+`CLIENT_LEVEL` stays 2.
+
+- New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
+  `{ rows, nextCursor }`, newest first.
+
 ### Item details and filters (D-237)
 
 `CLIENT_LEVEL` stays 2.
