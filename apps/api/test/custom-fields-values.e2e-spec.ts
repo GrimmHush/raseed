@@ -91,6 +91,18 @@ describe('custom field values', () => {
     expect(res.body.details.fields[0]).toEqual({ key: 'gate', reason: 'OPTION' });
   });
 
+  it('a field whose key is "constructor" is blank until filled in, and is refused when it is required', async () => {
+    const def = await define({ entity: 'MOVEMENT', key: 'constructor', labelEn: 'Constructor', type: 'TEXT' });
+    const receipt = (customFields?: object) => post('/movements/receipt', { projectId: t.projectId, itemId, qty: '1', occurredAt: ago(HOUR), ...(customFields ? { customFields } : {}) }, sk);
+    await receipt().expect(201);
+    await patch(`/custom-fields/${def.id}`, { required: true }, t.token).expect(200);
+    const res = await receipt().expect(422);
+    expect(res.body.code).toBe(ERROR_CODES.CUSTOM_FIELD_INVALID);
+    expect(res.body.details.fields).toEqual([{ key: 'constructor', reason: 'REQUIRED' }]);
+    const ok = await receipt({ constructor: 'Ali' }).expect(201);
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: ok.body.id } })).customFields).toEqual({ constructor: 'Ali' });
+  });
+
   it('a correction of an older issue must satisfy a field made required since', async () => {
     const old = (await post('/movements/issue', issueBody(), sk).expect(201)).body;
     await define({ ...gate, required: true });

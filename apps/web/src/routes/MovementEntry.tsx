@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEv
 import { useTranslation } from 'react-i18next';
 import { CircleCheck } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, ownField, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import {
   useApi,
@@ -336,7 +336,7 @@ function differsFrom<T extends Record<string, unknown>>(base: T, now: T, ignored
     if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
       const x = a as Record<string, string>;
       const y = b as Record<string, string>;
-      return [...new Set([...Object.keys(x), ...Object.keys(y)])].some((k) => (x[k] ?? '') !== (y[k] ?? ''));
+      return [...new Set([...Object.keys(x), ...Object.keys(y)])].some((k) => (ownField(x, k) ?? '') !== (ownField(y, k) ?? ''));
     }
     return a !== b;
   });
