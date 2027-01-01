@@ -324,6 +324,18 @@ describe('MovementsService.createReceiptLines / createIssueLines', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it('an item the lock does not find names its line', async () => {
+    const { service, valuation, items, db } = setup();
+    valuation.lockLedgers.mockRejectedValueOnce(DomainException.notFound('item'));
+    const known = items.get.getMockImplementation()!;
+    items.get.mockImplementationOnce(known).mockRejectedValueOnce(DomainException.notFound('item'));
+    await expect(run(() => service.createReceiptLines({ ...header, lines }))).rejects.toMatchObject({
+      code: ERROR_CODES.NOT_FOUND,
+      details: { entity: 'item', line: 1 },
+    });
+    expect(db.movement.create).not.toHaveBeenCalled();
+  });
+
   it('a single entry has no documentId, and its refusal no line', async () => {
     const { service, db } = setup({ available: '10' });
     await run(() => service.createIssue(issueInput));
