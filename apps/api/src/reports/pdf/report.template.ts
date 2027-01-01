@@ -57,11 +57,26 @@ export function escapeHtml(value: string): string {
  */
 const LONG_WORD = /(?:[^\s-]|-(?=\d)){30,}/gu;
 
+/**
+ * A note is read for its quantities, and several words just under that length push them off a portrait page together. When
+ * the longest words of its text columns add up to more than `WORDS_SIDE_BY_SIDE`, those over a third of that may break too.
+ */
+const WORDS_SIDE_BY_SIDE = 36;
+const LONG_WORD_SIDE_BY_SIDE = /(?:[^\s-]|-(?=\d)){13,}/gu;
+
+function longWordOf(report: PrintableReport, rows: PrintableReport['rows']): RegExp {
+  if (!report.signed) return LONG_WORD;
+  const longest = report.columns
+    .filter((c) => c.kind === 'text')
+    .map((c) => Math.max(0, ...rows.flatMap((r) => [...(r[c.key] ?? '').matchAll(/(?:[^\s-]|-(?=\d))+/gu)].map((m) => m[0].length))));
+  return longest.reduce((sum, n) => sum + n, 0) > WORDS_SIDE_BY_SIDE ? LONG_WORD_SIDE_BY_SIDE : LONG_WORD;
+}
+
 /** Escaped words, with each long one free to wrap. */
-function words(value: string): string {
+function words(value: string, long = LONG_WORD): string {
   let html = '';
   let at = 0;
-  for (const m of value.matchAll(LONG_WORD)) {
+  for (const m of value.matchAll(long)) {
     html += `${escapeHtml(value.slice(at, m.index))}<span class="long">${escapeHtml(m[0])}</span>`;
     at = m.index + m[0].length;
   }
@@ -69,7 +84,7 @@ function words(value: string): string {
 }
 
 /** User text of unknown direction, isolated so a Latin code or name inside Arabic keeps its own order. */
-const text = (value: string) => `<bdi>${words(value)}</bdi>`;
+const text = (value: string, long = LONG_WORD) => `<bdi>${words(value, long)}</bdi>`;
 /**
  * The two isolates as characters, for a line that is escaped as a whole (a note), where no `<bdi>` can go. Without them a
  * quantity beside a Latin unit changes its order inside an Arabic line.
@@ -86,11 +101,11 @@ const isNumeric = (kind: ReportColumnKind) => kind === 'qty' || kind === 'money'
  * digits and thousands separators in both languages, HANDOVER section 12), days and times print as
  * the server sent them.
  */
-function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: LocaleValue): string {
+function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: LocaleValue, long = LONG_WORD): string {
   if (raw === null || raw === undefined || raw === '') return '';
   switch (kind) {
     case 'text':
-      return text(raw);
+      return text(raw, long);
     case 'qty':
       return ltr(formatQty(raw, locale));
     case 'money':
@@ -115,10 +130,11 @@ const ROWS_WITH_SIGNATURES = 2;
 /** `end` closes the table of a note: it is printed with the last rows, on one page. */
 function table(report: PrintableReport, rows: PrintableReport['rows'], withTotals: boolean, end = ''): string {
   const labels = reportLabels(report.locale);
+  const long = longWordOf(report, rows);
   const head = report.columns.map((c) => `<th${cls(c)}>${words(c.label)}</th>`).join('');
   const body = rows.map((r) => {
     const kind = r.rowKind === 'SUBTOTAL' ? ' class="subtotal"' : '';
-    return `<tr${kind}>${report.columns.map((c) => `<td${cls(c)}>${cell(c.kind, r[c.key], report.locale)}</td>`).join('')}</tr>`;
+    return `<tr${kind}>${report.columns.map((c) => `<td${cls(c)}>${cell(c.kind, r[c.key], report.locale, long)}</td>`).join('')}</tr>`;
   });
   if (rows.length === 0) {
     body.push(`<tr><td class="empty" colspan="${report.columns.length}">${escapeHtml(labels.words.noRows)}</td></tr>`);

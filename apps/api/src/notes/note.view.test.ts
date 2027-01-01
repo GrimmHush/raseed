@@ -80,6 +80,14 @@ describe('printed notes (D-244)', () => {
     expect(html).not.toMatch(/\.facts dt \{[^}]*nowrap/);
   });
 
+  it('several words just under the longest a cell takes whole may break too, so the quantities stay on the paper', () => {
+    const broken = (code: string, name: string, unit: string) =>
+      [...renderReportHtml(receipt({ lines: [line({ item: { code, nameEn: name, nameAr: null, unit } })] }), ctx).matchAll(/<span class="long">(.*?)<\/span>/g)].map((m) => m[1]);
+    expect(broken('W'.repeat(25), `Cable ${'W'.repeat(28)}`, 'M'.repeat(20))).toEqual(['W'.repeat(25), 'W'.repeat(28), 'M'.repeat(20)]);
+    // One such word beside ordinary ones fits, and is left whole.
+    expect(broken('CABLE_XLPE_4X240MM2', 'Cable of a long ordinary name with polyethylene', 'metre')).toEqual([]);
+  });
+
   it('a transfer on its way leaves the received column to be filled in by hand', () => {
     const report = transfer({ note: 'Gate 2' });
     expect(report.rows[0]).toMatchObject({ qty: '10', receivedQty: null });
