@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { callsTo, callsToPath, reply, stubApi } from '../test/stubApi';
 import * as HomeProject from '../components/shell/HomeProject';
 import { Catalog } from './Catalog';
 
@@ -72,6 +72,34 @@ describe('Catalog', () => {
     await setLocale('en');
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  describe('filters (D-237)', () => {
+    it('asks the server by category and by what to show, keeps both, and a chip takes one away', async () => {
+      const mock = open('STORES_MANAGER', { '/catalog/items': MIXED, '/catalog/categories': reply(200, [{ id: CAT, nameEn: 'Binders', nameAr: null }]) });
+      const u = userEvent.setup();
+      await screen.findByText('CEM-01');
+      await u.selectOptions(screen.getByLabelText('Show'), 'Below minimum');
+      await u.selectOptions(screen.getByLabelText('Category'), 'Binders');
+      const last = () => String(callsToPath(mock, '/catalog/items').at(-1)![0]);
+      await waitFor(() => expect(last()).toContain(`categoryId=${CAT}`));
+      expect(last()).toContain('belowMin=true');
+      expect(last()).not.toContain('active=');
+      expect(Object.values({ ...localStorage }).join()).toContain('"show":"low"');
+
+      await u.click(screen.getByRole('button', { name: /Remove filter Show/ }));
+      await waitFor(() => expect(last()).not.toContain('belowMin'));
+      await u.selectOptions(screen.getByLabelText('Show'), 'Inactive only');
+      await waitFor(() => expect(last()).toContain('active=false'));
+    });
+
+    it('a filter that finds nothing says so, instead of calling the catalog empty', async () => {
+      open('STORES_MANAGER', { '/catalog/items?active=true': page([]), '/catalog/items': MIXED });
+      const u = userEvent.setup();
+      await screen.findByText('CEM-01');
+      await u.selectOptions(screen.getByLabelText('Show'), 'Active only');
+      expect(await screen.findByTestId('empty-state')).toHaveTextContent('Remove a filter to see more items.');
+    });
+  });
 
   describe('empty catalog (checklist 01: says what to do next)', () => {
     it('offers a stores manager Add item', async () => {
@@ -261,7 +289,8 @@ describe('Catalog', () => {
       '/catalog/categories': reply(200, [{ id: 'c1', nameEn: 'Cement', nameAr: null }]),
     });
     expect(await screen.findByRole('heading', { name: 'Categories', level: 2 })).toBeInTheDocument();
-    expect(await screen.findByText('Cement')).toBeInTheDocument();
+    // In the panel, and as a choice of the filter above the list (D-237).
+    expect(await screen.findAllByText('Cement')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Add category' })).toBeInTheDocument();
   });
 
