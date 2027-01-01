@@ -1,3 +1,4 @@
+import { UpdateCompanyPipe } from '../../company/company.controller';
 import { cleanText } from './clean-text';
 
 describe('cleanText (D-236)', () => {
@@ -20,5 +21,9 @@ describe('cleanText (D-236)', () => {
   it('takes a body nested deeper than the stack', () => {
     const deep = JSON.parse('['.repeat(50_000) + ']'.repeat(50_000)) as unknown;
     expect(() => cleanText(deep)).not.toThrow();
+  });
+
+  it('covers the company settings, whose pipe parses for itself', () => {
+    expect(new UpdateCompanyPipe().transform({ name: 'Co\u0000 \ud800X' })).toMatchObject({ name: 'Co X' });
   });
 });

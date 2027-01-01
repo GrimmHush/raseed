@@ -29,7 +29,7 @@ next day: a past day was sent as noon UTC, before the delivery, and the server a
 - **An asset cannot come back before the day it was handed out,** by company day.
 - **A movement's quantity stays under 1,000,000,000,** and a ledger whose figures the columns cannot hold is refused `422 VALUE_TOO_LARGE` before it is
   written (`assertStorable`). One check covers entry, late price, transfer, import and sync.
-- **NUL and half-emoji are dropped from every request** (`cleanText`, in `ZodValidationPipe`), as an import does, not refused: nobody can see them to
+- **NUL and half-emoji are dropped from every request** (`cleanText`, in `ZodValidationPipe` and in the two routes that parse their own body: sync and company settings), as an import does, not refused: nobody can see them to
   remove them. Passwords are left as sent.
 
 **Consequences.** An installed app keeps sending noon until it updates. Rows already stored keep their time.

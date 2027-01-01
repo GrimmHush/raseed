@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncReference, type SyncResponse } from '@raseed/shared';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
+import { cleanText } from '../common/pipes/clean-text';
 import { SYNC_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { ReadOnlyCheckedPerCommand } from '../billing/subscription-access.decorators';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
@@ -59,7 +60,7 @@ export class SyncController {
         max: SYNC_BATCH_MAX,
       });
     }
-    const body = syncBatchSchema.parse(raw);
+    const body = syncBatchSchema.parse(cleanText(raw));
     return { results: await this.sync.run(body.commands, req, auth) };
   }
 }
