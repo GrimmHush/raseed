@@ -44,6 +44,11 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
   twice, if its quantity was edited in between (D-239). A count sheet lost what was typed when the signal dropped (D-243). It also did not say which line
   held up the review. The note of a line corrected and then voided printed both versions (D-244).
 
+- **The tester's first round on the whole stack found twenty faults, five of them major; all are fixed.** The ones to remember: a count is dated when
+  it is made, not when it is sent, and half a typed number is never saved (D-243); a form that receives stock must survive a lost signal with what was
+  typed (D-239); a custom field may be called "Constructor", so a value is read through `ownField` (D-237); ids are compared in lower case (D-240).
+- **A request that waits too long for a lock answers `SERVER_BUSY`, on every route** (D-243, amending D-101).
+
 ## Left open
 
 - No note to sign for returns. No list of counts by project. No note per counted line.
