@@ -79,7 +79,8 @@ export function IssueFields({ lists, tags, onChange, refused, fields = ISSUE_TAG
             label={label}
             className="min-h-11"
             value={listed ?? current}
-            hint={notListed || refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
+            hint={notListed && !refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
+            error={refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}
             onChange={(event) => onChange(field, event.target.value)}
           >
             <option value="">{t('entry.tags.none')}</option>
