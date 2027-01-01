@@ -176,7 +176,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
       expect(counts.write).toBeGreaterThan(30);
       // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
       // M38 (D-243) adds the two stock count sheets (export).
-      expect(counts.export).toBe(8);
+      // M38 (D-244) adds the two notes to sign (export).
+      expect(counts.export).toBe(10);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
       expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'POST /movements/receipts', 'POST /movements/issues', 'GET /reports/:id.pdf']));
     });

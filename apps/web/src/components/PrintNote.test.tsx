@@ -39,7 +39,7 @@ describe('PrintNote (D-244)', () => {
 
   it('in a list, its name says which item it is for', () => {
     show({ of: 'movements', id: 'm1', item: 'Cement & sand' });
-    expect(screen.getByRole('button', { name: 'Print the note for \u2068Cement & sand\u2069' })).toHaveTextContent('Print note');
+    expect(screen.getByRole('button', { name: 'Print note: \u2068Cement & sand\u2069' })).toHaveTextContent('Print note');
   });
 
   it('says why it failed', async () => {
