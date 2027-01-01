@@ -265,6 +265,17 @@ describe('receipts and issues of several items', () => {
       for (const a of audits) expect(a.requestId).toMatch(new RegExp(`:${x}$`));
     });
 
+    it('the id in capitals is the same entry: 200 with the first document, and through sync DUPLICATE under the id as sent', async () => {
+      const x = randomUUID();
+      const first = await receipts([line(0, '1')], { clientCommandId: x.toUpperCase() }, sk).expect(201);
+      expect((await receipts([line(0, '1')], { clientCommandId: x }, sk).expect(200)).body).toEqual(first.body);
+      const [synced] = await sync([command('RECEIPT_LINES', { projectId, occurredAt: ago(HOUR), lines: [line(0, '1')] }, x.toUpperCase() as typeof x)]);
+      expect(synced).toEqual({ id: x.toUpperCase(), status: 'DUPLICATE', resultId: first.body.id });
+      expect((await ctx.owner.syncCommand.findMany({ where: { companyId } })).map((r) => r.id)).toEqual([x]);
+      expect((await rows()).map((m) => m.clientCommandId)).toEqual([x]);
+      expect(await qtys()).toEqual(['1', '0', '0']);
+    });
+
     it('two at once with one id write one document', async () => {
       const x = randomUUID();
       const [a, b] = await Promise.all([receipts([line(0, '1'), line(1, '1')], { clientCommandId: x }, sk), receipts([line(0, '1'), line(1, '1')], { clientCommandId: x }, sk)]);
@@ -293,6 +304,18 @@ describe('receipts and issues of several items', () => {
     expect([a.status, b.status].sort()).toEqual([201, 409]);
     expect([a, b].find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
     expect(await qtys()).toEqual(['40', '40', '90']);
+  });
+
+  it('item ids in capitals in some of the entries: still one lock order, so nobody deadlocks', async () => {
+    const category = await ctx.owner.category.findFirstOrThrow({ where: { companyId } });
+    // As text 'B' sorts before 'a', and 'b' after it.
+    const [a, b] = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'] as const;
+    for (const id of [a, b]) await ctx.owner.item.create({ data: { id, companyId, code: id.slice(0, 4), nameEn: id.slice(0, 4), categoryId: category.id, unit: 'bag' } });
+    const entry = (second: string) => receipts([{ itemId: a, qty: '1' }, { itemId: second, qty: '1' }], {}, sk);
+    const answers = await Promise.all([b, b.toUpperCase(), b, b.toUpperCase(), b, b.toUpperCase()].map((id) => entry(id)));
+    expect(answers.map((r) => r.status)).toEqual([201, 201, 201, 201, 201, 201]);
+    const balances = await ctx.owner.itemBalance.findMany({ where: { companyId, itemId: { in: [a, b] } } });
+    expect(balances.map((r) => r.qty.toFixed(0))).toEqual(['6', '6']);
   });
 
   describe('who may', () => {

@@ -9,6 +9,7 @@ import {
   createOpeningBalanceSchema,
   createReceiptLinesSchema,
   createReceiptSchema,
+  recordId,
   RETURNABLE_ISSUE_READERS,
   Role,
   SyncCommandType,
@@ -41,7 +42,7 @@ const returnableQuery = new ZodValidationPipe(
   z.object({ projectId: z.string().uuid(), itemId: z.string().uuid() }),
 );
 const suppliersQuery = new ZodValidationPipe(z.object({ projectId: z.string().uuid() }));
-const idParam = new ZodValidationPipe(z.string().uuid());
+const idParam = new ZodValidationPipe(recordId);
 
 type Movement = Awaited<ReturnType<MovementsService['read']>>;
 

@@ -51,7 +51,9 @@ export class SyncCommandLedger {
    *     writes carries the id (B2), and returns the movement or transfer id;
    *  4. the `sync_commands` row is inserted.
    * The session's device id is required before anything runs, so a context without one fails
-   * before `apply` writes anything. `apply` throwing writes nothing (the caller's transaction rolls
+   * before `apply` writes anything. The id is one command in any letter case: locked, looked up and stored in lower
+   * case, as every id our app makes is (a row another client stored in capitals before this is not matched). The
+   * caller answers with the id as it was sent. `apply` throwing writes nothing (the caller's transaction rolls
    * back). A hash collision between two ids only serialises them. Taken before any ledger lock: the
    * order every caller shares.
    */
@@ -64,11 +66,12 @@ export class SyncCommandLedger {
     const { deviceId } = tenant;
     if (!deviceId) throw new Error('a synced command needs the session device id');
     const db = tenant.db;
-    const key = `${tenant.companyId}:${command.id}`;
+    const id = command.id.toLowerCase();
+    const key = `${tenant.companyId}:${id}`;
     await db.$executeRaw`SELECT pg_advisory_xact_lock(${SYNC_LOCK_CLASS}::int, hashtext(${key}))`;
 
     const recorded = await db.syncCommand.findFirst({
-      where: { id: command.id },
+      where: { id },
       select: { resultId: true, type: true, userId: true },
     });
     if (recorded) {
@@ -82,11 +85,11 @@ export class SyncCommandLedger {
       return { duplicate: true, resultId: recorded.resultId };
     }
 
-    const { resultId } = await tenantStorage.run({ ...tenant, clientCommandId: command.id }, apply);
+    const { resultId } = await tenantStorage.run({ ...tenant, clientCommandId: id }, apply);
 
     await db.syncCommand.create({
       data: tenantCreate<Prisma.SyncCommandUncheckedCreateInput>({
-        id: command.id,
+        id,
         userId,
         deviceId,
         type: command.type,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Currency, CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus, type CurrencyValue } from '../enums';
-import { clientMadeId, offsetDateTime } from './movement';
+import { clientMadeId, offsetDateTime, recordId } from './movement';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -48,7 +48,7 @@ export const syncBatchSchema = z.object({
 export type SyncBatch = z.infer<typeof syncBatchSchema>;
 
 /** TRANSFER_RECEIVE's payload: the online receive body (one rule per field) plus the transfer id the route carries online. */
-export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: z.string().uuid() }), receiveTransferSchema);
+export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: recordId }), receiveTransferSchema);
 export type SyncTransferReceivePayload = z.infer<typeof syncTransferReceivePayloadSchema>;
 
 export const SyncResultStatus = { APPLIED: 'APPLIED', DUPLICATE: 'DUPLICATE', REJECTED: 'REJECTED' } as const;

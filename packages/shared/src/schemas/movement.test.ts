@@ -4,6 +4,7 @@ import {
   createIssueSchema,
   createReceiptLinesSchema,
   createReceiptSchema,
+  createReturnFromSiteSchema,
   MOVEMENT_LINES_MAX,
   itemCardQuerySchema,
   returnDetailsSchema,
@@ -13,6 +14,17 @@ const uuid = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
 const today = new Date().toISOString();
 const base = { projectId: uuid, itemId: uuid, qty: '10', occurredAt: today };
 const issueBase = { projectId: uuid, itemId: uuid, qty: '10', occurredAt: today };
+
+describe('ids in a movement write', () => {
+  it('are taken in any letter case and read in lower case, so one id is one thing', () => {
+    const upper = uuid.toUpperCase();
+    expect(createReceiptSchema.parse({ ...base, projectId: upper, itemId: upper })).toMatchObject({ projectId: uuid, itemId: uuid });
+    expect(createIssueLinesSchema.parse({ projectId: upper, occurredAt: today, lines: [{ itemId: upper, qty: '1' }] })).toMatchObject({ projectId: uuid, lines: [{ itemId: uuid }] });
+    const back = { ...base, returnReason: 'EXCESS', sourceMovementId: upper };
+    expect(createReturnFromSiteSchema.parse(back).sourceMovementId).toBe(uuid);
+    expect(createReceiptSchema.safeParse({ ...base, itemId: 'X' }).error?.issues.map((i) => i.code)).toEqual(['invalid_format']);
+  });
+});
 
 describe('createReceiptSchema', () => {
   it('rejects a receipt with a non-positive quantity', () => {

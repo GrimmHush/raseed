@@ -37,6 +37,12 @@ describe('syncTransferReceivePayloadSchema', () => {
     expect(r.success).toBe(true);
     expect(r.success && r.data.occurredAt).toBeInstanceOf(Date);
   });
+  it('reads its ids in lower case, while a command keeps its own id as sent, for the answer', () => {
+    const a = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const body = { transferId: a.toUpperCase(), occurredAt: '2026-01-01T00:00:00Z', lines: [{ lineId: a.toUpperCase(), receivedQty: '3' }] };
+    expect(syncTransferReceivePayloadSchema.parse(body)).toMatchObject({ transferId: a, lines: [{ lineId: a }] });
+    expect(syncBatchSchema.parse({ commands: [cmd(1, { id: a.toUpperCase() })] }).commands[0]!.id).toBe(a.toUpperCase());
+  });
   it('reports both halves at once', () => {
     const r = syncTransferReceivePayloadSchema.safeParse({ transferId: 'x', occurredAt: '2026-01-01T00:00:00Z', lines: [] });
     expect(r.success).toBe(false);
