@@ -52,9 +52,14 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
   its own pull request on `master`, #116 (D-245), so that it can be released alone. Merge it first; every part here already holds it. The round's other
   findings are fixed here. The ones to remember: going into a count box selects its number, or typing it again makes 5 into 55; a count
   is dated in the server's time even when its save is long on its way; a clash waits for an answer (all D-243).
+- **Its third round found eleven more, three of them major; nine are fixed.** Safari puts the caret down after the click is over, so what a box does with the
+  first digit may not depend on a selection (D-243). A question that hides itself while a save runs, and whose opening starts a save, never ends. A field that
+  takes the focus must not pass others the person should see: on an issue the item leads to the block (D-240).
 
 ## Left open
 
+- Log out while the last count is being saved asks about losing it, and the question stays after the count is saved. Nothing is lost.
+- Record movement and a new transfer are not locked while they are sent (older than M38): what is changed in that second is not recorded.
 - No note to sign for returns. No list of counts by project. No note per counted line.
 - Counts other people save appear on the sheet only after a reload, or when two saves clash.
 - While ten entries wait for one locked item they hold every database connection, and other requests answer `SERVER_BUSY` for some seconds. It needs a large
