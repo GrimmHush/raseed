@@ -6,7 +6,7 @@ import type { FieldDefinitionDto } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { reply, stubApi } from '../test/stubApi';
-import { CustomFieldInputs, customFieldsBody, type CustomFieldIssue } from './CustomFieldInputs';
+import { CustomFieldInputs, customFieldPairs, customFieldsBody, type CustomFieldIssue } from './CustomFieldInputs';
 
 const session = reply(200, {
   accessToken: 't',
@@ -86,6 +86,12 @@ describe('CustomFieldInputs', () => {
     expect(screen.getByLabelText('Gate')).toHaveAccessibleDescription('Choose one of the listed options.');
   });
 
+  it('a field whose key is "constructor" starts blank like any other', async () => {
+    stubApi({ '/auth/refresh': session, '/custom-fields?entity=MOVEMENT': reply(200, [def({ key: 'constructor', labelEn: 'Constructor' })]) });
+    render(<AuthProvider><Harness /></AuthProvider>);
+    expect(await screen.findByLabelText('Constructor')).toHaveValue('');
+  });
+
   it('labels follow the language, falling back to the other', async () => {
     await setLocale('ar');
     open();
@@ -104,5 +110,20 @@ describe('customFieldsBody', () => {
   });
   it('never sends a key without an active definition', () => {
     expect(customFieldsBody(defs, { a: 'x', gone: 'y' }, 'create')).toEqual({ a: 'x' });
+  });
+  it('reads a field whose key is "constructor" as blank until it is filled in', () => {
+    const named = [def({ key: 'constructor' }), def({ key: 'driver' })];
+    expect(customFieldsBody(named, {}, 'create')).toBeUndefined();
+    expect(customFieldsBody(named, { driver: 'Ali' }, 'create')).toEqual({ driver: 'Ali' });
+    expect(customFieldsBody(named, { driver: 'Ali' }, 'update', { driver: 'Ali' })).toBeUndefined();
+    expect(customFieldsBody(named, { constructor: 'Hassan' } as Record<string, string>, 'create')).toEqual({ constructor: 'Hassan' });
+  });
+});
+
+describe('customFieldPairs', () => {
+  it('shows nothing for a field whose key is "constructor" when the record holds no such value', () => {
+    const named = [def({ key: 'constructor', labelEn: 'Constructor' }), def({ key: 'driver', labelEn: 'Driver' })];
+    expect(customFieldPairs(named, { driver: 'Ali' }, 'en')).toEqual([{ key: 'driver', label: 'Driver', value: 'Ali' }]);
+    expect(customFieldPairs(named, { constructor: 'Hassan' } as Record<string, unknown>, 'en')).toEqual([{ key: 'constructor', label: 'Constructor', value: 'Hassan' }]);
   });
 });
