@@ -35,6 +35,7 @@ import { tenantCreate } from '../tenancy/tenant-create';
 import { PlansService } from '../plans/plans.service';
 import { ProjectListsService } from '../project-lists/project-lists.service';
 import { ValuationService, ledgerKey } from '../valuation/valuation.service';
+import { joinSuppliers } from './supplier-key';
 
 /** Everything a movement response carries. The valuation columns are read back after replay. */
 const MOVEMENT_SELECT = {
@@ -308,6 +309,28 @@ export class MovementsService {
       if (issues.length < PAGE) break;
     }
     return out;
+  }
+
+  /**
+   * M38 (D-242): the suppliers named on the project's live receipts and returns to supplier, most recent first, one
+   * spelling for each (`joinSuppliers`, the report's own rule), at most 200. Reads the 1,000 latest spellings, so a
+   * project with more distinct ones may miss the oldest.
+   */
+  async suppliers(projectId: string): Promise<string[]> {
+    await this.projects.assertCanAccess(projectId);
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ text: string; uses: number; last: Date }[]>`
+      SELECT "supplier" AS "text", count(*)::int AS "uses", max("occurredAt") AS "last"
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${projectId}::uuid
+        AND "type" IN ('RECEIPT', 'RETURN_TO_SUPPLIER') AND "voided" = false AND "supplier" <> ''
+      GROUP BY "supplier"
+      ORDER BY "last" DESC, "supplier"
+      LIMIT 1000`;
+    return [...joinSuppliers(rows).values()]
+      .sort((a, b) => b.last.getTime() - a.last.getTime())
+      .slice(0, 200)
+      .map((s) => s.name);
   }
 
   /**

@@ -82,6 +82,14 @@ describe('CardTable, who and which paper (D-217)', () => {
     expect(screen.getByRole('table')).toHaveTextContent('Supplier: Bamburi · Delivery note number: DN-42');
   });
 
+  it("shows the entry's custom values, active fields only, by their label (D-237)", () => {
+    const field = (key: string, labelEn: string) => ({ id: key, entity: 'MOVEMENT' as const, key, labelEn, labelAr: null, type: 'TEXT' as const, required: false, options: [], active: true, sortOrder: 0 });
+    const fields = [field('truck', 'Truck plate'), field('gate', 'Gate')];
+    render(<CardTable rows={[row('t1', { customFields: { truck: 'KDA 123X', gate: null, old: 'gone' } }), row('t2')]} locale="en" timeZone={ZONE} itemId={ITEM} customFields={fields} />);
+    expect(screen.getByRole('table')).toHaveTextContent('Truck plate: KDA 123X');
+    expect(screen.getByRole('table')).not.toHaveTextContent(/Gate|gone/);
+  });
+
   it('says that a change was requested (D-218)', () => {
     render(<CardTable rows={[row('t1', { changeRequested: true }), row('t2')]} locale="en" timeZone={ZONE} itemId={ITEM} />);
     expect(screen.getAllByText('Change requested')).toHaveLength(1);

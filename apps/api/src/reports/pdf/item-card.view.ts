@@ -1,4 +1,4 @@
-import { dayInZone, formatMoney, formatQty, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
 import { localName, reportLabels } from '../report-labels';
 import type { ReportColumn, ReportFilters } from '../report.types';
 import type { PrintableReport } from './report.template';
@@ -23,6 +23,14 @@ export interface CardForPrint {
     reason: string | null;
     returnReason: ReturnReasonValue | null;
     returnNote: string | null;
+    supplier: string | null;
+    docNo: string | null;
+    block: string | null;
+    floor: string | null;
+    apartment: string | null;
+    element: string | null;
+    supervisor: string | null;
+    customFields: unknown;
     runningBalance: BalanceOut | null;
   }[];
   openingBalance: BalanceOut;
@@ -35,9 +43,33 @@ export interface CardPrintInput {
   filters: ReportFilters;
   /** Names of the projects the rows belong to; only read for the consolidated card. */
   projectNames: Map<string, string>;
+  /** The company's active movement fields, in their order (D-237). */
+  customFields: readonly FieldDefinitionDto[];
   locale: LocaleValue;
   timezone: string;
   generatedAt: string;
+}
+
+/**
+ * What an entry recorded beside its quantity (D-237): supplier, delivery note, place, supervisor, then the company's own
+ * fields as "Label: value", active definitions only, as on screen. Null when there is nothing.
+ */
+function detailsOf(row: CardForPrint['rows'][number], input: CardPrintInput, separator: string): string | null {
+  const labels = reportLabels(input.locale).card.details;
+  const custom = (row.customFields ?? {}) as Record<string, unknown>;
+  const labelled = (label: string, value: string | null) => (value ? `${label}: ${value}` : null);
+  const parts = [
+    labelled(labels.supplier, row.supplier),
+    labelled(labels.docNo, row.docNo),
+    labelled(labels.place, [row.block, row.floor, row.apartment, row.element].filter(Boolean).join(' / ')),
+    labelled(labels.supervisor, row.supervisor),
+    ...input.customFields.map((def) => {
+      const value = custom[def.key];
+      const label = (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key;
+      return labelled(label, value === null || value === undefined ? null : String(value));
+    }),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(separator) : null;
 }
 
 /**
@@ -51,10 +83,14 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
   const labels = reportLabels(locale).card;
   const consolidated = filters.projectId === null;
   const col = (key: keyof typeof labels.columns, kind: ReportColumn['kind']): ReportColumn => ({ key, label: labels.columns[key], kind });
+  const separator = locale === 'ar' ? '، ' : ', ';
+  const details = card.rows.map((row) => detailsOf(row, input, separator));
   const columns: ReportColumn[] = [
     col('date', 'date'),
     ...(consolidated ? [col('project', 'text')] : []),
     col('type', 'text'),
+    // Only when a row has one: an empty column would narrow the figures for nothing.
+    ...(details.some((d) => d !== null) ? [col('details', 'text')] : []),
     col('in', 'qty'),
     col('out', 'qty'),
     col('unitCost', 'money'),
@@ -63,8 +99,7 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
     col('runningValue', 'money'),
     col('flags', 'text'),
   ];
-  const separator = locale === 'ar' ? '، ' : ', ';
-  const rows = card.rows.map((r) => {
+  const rows = card.rows.map((r, i) => {
     const flags = [
       r.voided ? labels.voided : null,
       !r.voided && !r.inBalance ? labels.notCounted : null,
@@ -78,6 +113,7 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
       date: dayInZone(r.occurredAt, input.timezone),
       project: input.projectNames.get(r.projectId) ?? null,
       type: labels.types[r.type as MovementTypeValue] ?? r.type,
+      details: details[i]!,
       in: r.direction === 'IN' ? r.qty : null,
       out: r.direction === 'OUT' ? r.qty : null,
       // No price entered yet is unknown, not zero, as on the screen.

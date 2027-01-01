@@ -13,7 +13,9 @@ import { AuditService } from '../audit/audit.service';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
+import { belowMinSql } from '../item-settings/item-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ItemCoder } from './item-codes';
@@ -107,6 +109,7 @@ export class ItemsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly fields: CustomFieldsService,
+    private readonly projects: ProjectAccessService,
   ) {}
 
   /** Cursor-paginated on (code, id). Both names are returned; choosing one is the web app's job (HANDOVER section 12). */
@@ -115,6 +118,7 @@ export class ItemsService {
     if (query.categoryId) and.push({ categoryId: query.categoryId });
     if (query.active !== undefined) and.push({ active: query.active });
     if (query.q) and.push({ id: { in: await this.searchIds(query.q) } });
+    if (query.belowMin) and.push({ id: { in: await this.belowMinIds() } });
     if (query.cursor) {
       const after = decodeCursor(query.cursor);
       and.push({ OR: [{ code: { gt: after.code } }, { code: after.code, id: { gt: after.id } }] });
@@ -151,6 +155,13 @@ export class ItemsService {
         AND (raseed_search_fold("code") LIKE ${pattern}
           OR raseed_search_fold("nameEn") LIKE ${pattern}
           OR raseed_search_fold("nameAr") LIKE ${pattern})`;
+    return rows.map((r) => r.id);
+  }
+
+  /** Items below their minimum in a project the caller reaches: those their low-stock alerts name (D-237). */
+  private async belowMinIds(): Promise<string[]> {
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT i."id" ${belowMinSql(currentTenant().companyId, this.projects.scopeFilter().projectId)}`;
     return rows.map((r) => r.id);
   }
 

@@ -30,6 +30,27 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### Purchases by supplier (D-242)
+
+`CLIENT_LEVEL` stays 2.
+
+- New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+- New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
+
+### All movements in one list (D-241)
+
+`CLIENT_LEVEL` stays 2.
+
+- New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
+  `{ rows, nextCursor }`, newest first.
+
+### Item details and filters (D-237)
+
+`CLIENT_LEVEL` stays 2.
+
+- `GET /catalog/items?belowMin=true`: only items at or below their minimum in an active project the caller reaches.
+- `PATCH /catalog/items/:id`: `dimensions`, `pcsPerBox`, `m2PerBox`, `imageUrl` and `notes` take `null`, which clears them; a blank `dimensions` or `notes` does too.
+
 ### Six slips caught (D-236)
 
 `CLIENT_LEVEL` stays 2.

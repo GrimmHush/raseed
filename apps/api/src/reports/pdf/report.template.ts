@@ -72,7 +72,8 @@ function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: Lo
   }
 }
 
-const cls = (c: ReportColumn) => (isNumeric(c.kind) ? ' class="num"' : '');
+// A date is one word: a wide text column beside it must not break it at a hyphen.
+const cls = (c: ReportColumn) => (isNumeric(c.kind) ? ' class="num"' : c.kind === 'date' || c.kind === 'datetime' ? ' class="day"' : '');
 
 function table(report: PrintableReport, rows: PrintableReport['rows'], withTotals: boolean): string {
   const labels = reportLabels(report.locale);
@@ -134,6 +135,7 @@ tr { break-inside: avoid; }
 th, td { border: 0.5pt solid #9a9a9a; padding: 2pt 4pt; text-align: start; vertical-align: top; }
 th { background: #ececec; font-weight: 700; }
 .num { text-align: end; white-space: nowrap; }
+.day { white-space: nowrap; }
 tr.subtotal td { font-weight: 700; background: #f5f5f5; }
 tr.total td { font-weight: 700; border-block-start: 1.5pt solid #111; }
 td.empty { text-align: center; color: #555; }

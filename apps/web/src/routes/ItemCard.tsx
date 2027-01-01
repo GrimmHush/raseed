@@ -8,7 +8,8 @@ import { useErrorText } from '../auth/formErrors';
 import { useCanWrite } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
-import { CustomFieldList } from '../components/CustomFieldInputs';
+import { CustomFieldList, useCustomFieldDefinitions } from '../components/CustomFieldInputs';
+import { ItemDetailsList } from '../components/ItemDetailsList';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
@@ -268,6 +269,9 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
   // project's or another window's ledger.
   useEffect(() => { setPriceNotice(null); clearPdf(); clearXlsx(); }, [pid, pFrom, pTo, clearPdf, clearXlsx]);
 
+  // Asked for only once a row has custom values; a failed read leaves them out, as on every other screen.
+  const movementFields = useCustomFieldDefinitions(data?.rows.some((row) => row.customFields) ? CustomFieldEntity.MOVEMENT : null);
+
   async function loadMore() {
     if (!data?.nextCursor) return;
     const run = latest.current;
@@ -304,6 +308,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
             </dd>
           </div>
         </dl>
+        <ItemDetailsList item={item} locale={locale} />
         <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
       </Card>
 
@@ -417,6 +422,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               // resolves, and an unnameable one is the server's business, not the reader's.
               projectName={projectId === '' ? (id) => projects.find((p) => p.id === id)?.name ?? DASH : undefined}
               canEnterPrice={canEnterPrice}
+              customFields={movementFields ?? undefined}
               itemId={item.id}
               onVoided={() => { setPriceNotice(null); toast(t('void.done')); void load(); }}
               // The server replayed the ledger from the priced receipt forward, so the card is read

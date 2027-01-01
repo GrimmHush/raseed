@@ -458,6 +458,7 @@ const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: stri
     'GET /users': `projectId=${ownProjectId}`,
     'GET /stock/balance': `itemId=${ids.item}&projectId=${ownProjectId}`,
     'GET /movements/returnable-issues': `projectId=${ownProjectId}&itemId=${ids.item}`,
+    'GET /movements/suppliers': `projectId=${ownProjectId}`,
     'GET /transfers/destinations': `fromProjectId=${ownProjectId}`,
     'GET /custom-fields': 'entity=ITEM',
     'GET /catalog/items/code-suggestion': `categoryId=${ids.category}`,
