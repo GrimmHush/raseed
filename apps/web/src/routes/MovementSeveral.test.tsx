@@ -223,6 +223,120 @@ describe('MovementSeveral (D-240)', () => {
     expect(plain(await screen.findByRole('alert'))).toMatch(/^CEM-01 Cement: This issue exceeds the plan.*record it on its own: there you can ask for approval\. Nothing was recorded\.$/);
   });
 
+  it('nothing on the form can be changed while it is saved; refused, it comes back as it was', async () => {
+    const u = userEvent.setup();
+    let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+    const mock = openOnline({
+      '/projects': reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen')] }),
+      '/movements/receipts': () => new Promise((resolve) => { answer = resolve; }),
+    }, 'STORES_MANAGER', '/movements/several');
+    await u.selectOptions(await screen.findByLabelText('Project'), P1);
+    await fillTwo(u);
+    await u.type(screen.getByLabelText('Supplier'), 'Bamburi');
+    await submit(u);
+    await waitFor(() => expect(posts(mock, '/movements/receipts')).toHaveLength(1));
+    const off = () => [
+      screen.getByRole('button', { name: 'Add item' }), screen.getByRole('button', { name: 'Remove item 1' }), screen.getByLabelText('Supplier'), screen.getByLabelText('Project'),
+      screen.getByRole('radio', { name: 'Issue' }), screen.getByLabelText('Date'), lineBox(1).getByLabelText(/^Quantity/), lineBox(2).getByRole('button', { name: /Change/ }),
+    ];
+    for (const control of off()) expect(control).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Record all' })).toHaveAttribute('aria-busy', 'true');
+    // A browser takes the focus off a button that is turned off.
+    act(() => (document.activeElement as HTMLElement).blur());
+
+    await act(async () => answer(reply(500, { code: 'INTERNAL' })));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    for (const control of off()) expect(control).toBeEnabled();
+    expect([lineBox(1).getByLabelText(/^Quantity/), lineBox(2).getByLabelText(/^Quantity/), screen.getByLabelText('Supplier')].map((el) => (el as HTMLInputElement).value)).toEqual(['4', '6', 'Bamburi']);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Record all' })).toHaveFocus());
+
+    await submit(u);
+    await waitFor(() => expect(posts(mock, '/movements/receipts')).toHaveLength(2));
+    await act(async () => answer(reply(201, { id: 'd', movements: [] })));
+    expect(await screen.findByRole('heading', { name: '2 items recorded.' })).toBeInTheDocument();
+  });
+
+  it('an item that was still being read at the press, and so was not sent, is on the form afterwards', async () => {
+    const u = userEvent.setup();
+    recentItems.push('u', P1, { id: I2, code: 'STL-02', nameEn: 'Steel bar', nameAr: null, unit: 'pc' });
+    let found: (r: ReturnType<typeof reply>) => void = () => undefined;
+    let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+    const mock = openOnline({
+      [`/catalog/items/${I2}`]: () => new Promise((resolve) => { found = resolve; }),
+      '/movements/receipts': () => new Promise((resolve) => { answer = resolve; }),
+    });
+    await pick(u, 1, 'cem');
+    setQty(1, '4');
+    await add(u);
+    await u.click(await lineBox(2).findByRole('option', { name: /STL-02/ }));
+    await submit(u);
+    await waitFor(() => expect(posts(mock, '/movements/receipts')).toHaveLength(1));
+    await act(async () => found(reply(200, steel)));
+    await act(async () => answer(reply(201, { id: 'd', movements: [] })));
+    await screen.findByRole('heading', { name: '1 item recorded.' });
+    await u.click(screen.getByRole('button', { name: 'Record another' }));
+    // Chosen, not merely offered among the recent ones.
+    expect(lineBox(1).getByRole('button', { name: /Change/ })).toBeInTheDocument();
+    expect(lineBox(1).getByText('STL-02')).toBeInTheDocument();
+    await waitFor(() => expect(lineBox(1).getByLabelText(/^Quantity/)).toHaveFocus());
+  });
+
+  describe('Enter', () => {
+    it('goes on to the next field and from the last one to Add item, which opens on its search; it never records', async () => {
+      const u = userEvent.setup();
+      const mock = openOnline({ '/movements/receipts': reply(201, { id: 'd', movements: [] }) }, 'STORES_MANAGER');
+      await pick(u, 1, 'cem');
+      await u.click(screen.getByLabelText('Supplier'));
+      await u.keyboard('Bamburi{Enter}');
+      expect(screen.getByLabelText('Delivery note number')).toHaveFocus();
+      await u.keyboard('DN-7{Enter}');
+      expect(screen.getByLabelText('Date')).toHaveFocus();
+      await u.keyboard('{Enter}');
+      expect(lineBox(1).getByLabelText(/^Quantity/)).toHaveFocus();
+      await u.keyboard('4{Enter}');
+      expect(lineBox(1).getByLabelText(/^Unit price/)).toHaveFocus();
+      await u.keyboard('12{Enter}');
+      expect(lineBox(1).getByLabelText('Expiry date')).toHaveFocus();
+      await u.keyboard('{Enter}');
+      expect(screen.getByRole('button', { name: 'Add item' })).toHaveFocus();
+      await u.keyboard('{Enter}');
+      const search = lineBox(2).getByRole('combobox', { name: 'Find an item' });
+      expect(search).toHaveFocus();
+
+      // The search's own Enter picks, and a second one goes on from there.
+      await u.keyboard('stl');
+      await lineBox(2).findByRole('option');
+      await u.keyboard('{ArrowDown}{Enter}');
+      expect(lineBox(2).getByText('STL-02')).toBeInTheDocument();
+      await u.click(lineBox(2).getByLabelText(/^Quantity/));
+      await u.keyboard('6{Enter}{Enter}');
+      expect(screen.getByRole('button', { name: 'Add item' })).toHaveFocus();
+      for (const field of [screen.getByLabelText('Supplier'), lineBox(2).getByLabelText(/^Quantity/)]) expect(field).toHaveAttribute('enterkeyhint', 'next');
+      expect(posts(mock, '/movements/receipts')).toHaveLength(0);
+      // Nor does a submit the browser starts by itself.
+      fireEvent.submit(screen.getByLabelText('Supplier').closest('form')!);
+      expect(posts(mock, '/movements/receipts')).toHaveLength(0);
+      await submit(u);
+      expect(await screen.findByRole('heading', { name: '2 items recorded.' })).toBeInTheDocument();
+    });
+
+    it('from the last field goes to the line still without an item, as Add item is off; held down it goes one step', async () => {
+      const u = userEvent.setup();
+      openOnline();
+      await screen.findByRole('group', { name: 'Item 1' });
+      const qty = lineBox(1).getByLabelText(/^Quantity/);
+      await u.click(qty);
+      await u.keyboard('4{Enter}');
+      expect(lineBox(1).getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true });
+      expect(lineBox(1).getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter', isComposing: true });
+      expect(lineBox(1).getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
+      await u.keyboard('{Enter}');
+      expect(qty).toHaveFocus();
+    });
+  });
+
   it('opens from Record movement on the same type and project, and leads back', async () => {
     const u = userEvent.setup();
     openOnline({
