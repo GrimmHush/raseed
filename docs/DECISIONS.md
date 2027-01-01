@@ -48,11 +48,12 @@ several ways.
 - **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
   and marked as on the card. As on the card, the list does not say who entered a row.
 - **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
-- **Two indexes,** one for the company and one per project; the type is a plain filter over them. They are built with a plain `CREATE INDEX`, as the
-  table is at pilot size. Cost if wrong: writes wait while they build, and an operator can build them first with `CONCURRENTLY` (`docs/OPERATIONS.md` §4).
+- **No index of its own, on measurement.** An index in the list's order (for the company, or for a project) made the item card of 10,000 movements take
+  9 seconds instead of 0.1 in CI, whenever `movements` had no statistics yet: a new or a just-restored database. The planner then reads the card's ledger
+  through that index. The list sorts the movements in scope instead, which costs little at pilot size (1,983 rows when last counted). Cost if wrong: the
+  list slows as one company's movements grow into the hundreds of thousands. Add the index then, and prove the card first, with and without statistics.
 
-**Consequences.** Each saved movement writes two more index entries. Asking for a rare type in a very large company reads many rows per page. Cost if
-the whole screen is wrong: low, as it only reads and can be removed.
+**Consequences.** Cost if the whole screen is wrong: low, as it only reads and can be removed.
 
 ## D-240 — Several items on one receipt or issue (M38)
 

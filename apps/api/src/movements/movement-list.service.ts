@@ -41,9 +41,7 @@ const ROW_SELECT = {
 } satisfies Prisma.MovementSelect;
 
 /**
- * The rows of one page, for the scope, filters and window already resolved. `type` is a plain filter over the two
- * order indexes: Prisma casts an enum parameter, so an index filtered on a type could not serve it (M24), and none is
- * needed for that.
+ * The rows of one page, for the scope, filters and window already resolved.
  */
 export function movementListWhere(filter: {
   projectId: string | null;
@@ -54,7 +52,7 @@ export function movementListWhere(filter: {
   after: MovementOrderKey | null;
 }): Prisma.MovementWhereInput {
   const { projectId, itemId, type, windowStart, windowEnd, after } = filter;
-  // The cursor's own instant bounds the range too, so a later page starts in the index where the last one ended; the OR
+  // The cursor's own instant bounds the range too, so a later page reads nothing newer than the last one's end; the OR
   // below only settles the ties at that instant.
   const until = after && (!windowEnd || after.occurredAt < windowEnd) ? after.occurredAt : windowEnd;
   return {

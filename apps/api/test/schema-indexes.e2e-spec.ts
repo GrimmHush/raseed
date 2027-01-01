@@ -20,7 +20,6 @@ import { movementsQuery, transfersQuery } from '../src/search/search.service';
  * sequence (M17-m): raseed_app may use it, and it starts above every existing version (M17-s).
  * M24 Task 8 (migration 20261220120000_m24_explain_indexes, D-195): two partial movements indexes, SQL only, each
  * asserted on its predicate and on being usable by the statement it serves as raseed_app under RLS.
- * M38 (migration 20270101210000_m38_movement_list_indexes, D-241): the two orders of GET /movements.
  * M25 Task 2 (migration 20261221100000_m25_drop_docno_search_indexes, D-195): the two M23-b docNo expression indexes are
  * gone because, as raseed_app under RLS, they cannot serve the search; the last describe pins both halves of that.
  */
@@ -61,11 +60,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     [
       'movements_companyId_projectId_itemId_void_idx',
       `ON public.movements USING btree ("companyId", "projectId", "itemId") WHERE (type = 'VOID'::"MovementType")`,
-    ],
-    ['movements_companyId_occurredAt_createdAt_id_idx', 'ON public.movements USING btree ("companyId", "occurredAt", "createdAt", id)'],
-    [
-      'movements_companyId_projectId_occurredAt_createdAt_id_idx',
-      'ON public.movements USING btree ("companyId", "projectId", "occurredAt", "createdAt", id)',
     ],
   ])('%s', async (name, on) => {
     expect(await indexdef(name)).toMatch(new RegExp(` INDEX "?${name}"? ${on.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
@@ -183,15 +177,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
             AND v."type" = 'VOID' AND NOT v."voided"`,
         args: `('${company}', '${project}', '${item}')`,
       },
-      // M38 (D-241): the first page of GET /movements, company-wide. Read in the index's order, so it needs no sort.
-      newest: {
-        index: 'movements_companyId_occurredAt_createdAt_id_idx',
-        types: '(uuid)',
-        sql: `SELECT m."id", m."type", m."qty" FROM "movements" m
-          WHERE m."companyId" = $1::uuid
-          ORDER BY m."occurredAt" DESC, m."createdAt" DESC, m."id" DESC LIMIT 51`,
-        args: `('${company}')`,
-      },
     } as const;
 
     const explain = async (which: keyof typeof statements, mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> => {
@@ -257,12 +242,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       ['void', 'force_generic_plan'],
     ] as const)('%s, %s: the plan uses its partial index', async (which, mode) => {
       expect(await explain(which, mode)).toContain(statements[which].index);
-    });
-
-    it.each(['force_custom_plan', 'force_generic_plan'] as const)('newest first, %s: the plan walks the index and sorts nothing (M38)', async (mode) => {
-      const plan = await explain('newest', mode);
-      expect(plan).toContain(statements.newest.index);
-      expect(plan).not.toContain('Sort');
     });
   });
 
