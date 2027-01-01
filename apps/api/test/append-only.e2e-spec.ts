@@ -85,6 +85,8 @@ describe('movements ledger is append-only for the application role', () => {
     ['replacesMovementId', `UPDATE "movements" SET "replacesMovementId" = NULL WHERE "id" = $1::uuid`],
     ['editRequestId', `UPDATE "movements" SET "editRequestId" = NULL WHERE "id" = $1::uuid`],
     ['sourceMovementId', `UPDATE "movements" SET "sourceMovementId" = NULL WHERE "id" = $1::uuid`],
+    // D-240: the document a line was entered on.
+    ['documentId', `UPDATE "movements" SET "documentId" = NULL WHERE "id" = $1::uuid`],
     // Ruling R7: where the 24h edit window starts. Writable, it would let the app reopen a closed window.
     ['editWindowFrom', `UPDATE "movements" SET "editWindowFrom" = now() WHERE "id" = $1::uuid`],
   ])('refuses to rewrite %s, even to its own value', async (_column, sql) => {
@@ -190,6 +192,8 @@ describe('movements ledger is append-only for the application role', () => {
       'categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests',
       // M3a
       'project_list_entries', 'plan_lines', 'project_item_settings', 'assets', 'asset_assignments',
+      // M38
+      'stock_counts', 'stock_count_lines',
     ];
     for (const table of tables) {
       for (const privilege of privileges) {
@@ -345,6 +349,9 @@ const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
     delete: true,
   },
   asset_assignments: { update: ['condition', 'returnNotes', 'returnedAt', 'returnedById'], delete: false },
+  // M38 (D-243): a count is closed, never removed; a line's item never changes.
+  stock_counts: { update: ['cancelledAt', 'cancelledById', 'postedAt', 'postedById', 'status', 'updatedAt'], delete: false },
+  stock_count_lines: { update: ['adjustmentMovementId', 'countedAt', 'countedById', 'countedQty', 'version'], delete: false },
 };
 
 describe('M3a tables carry least-privilege grants for the application role', () => {

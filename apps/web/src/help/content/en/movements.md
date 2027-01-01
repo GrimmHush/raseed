@@ -14,6 +14,14 @@ Choose the **Movement type** at the top of the screen.
 
 Moving stock to another project is not a movement type here: use [Transfers](/help/transfers).
 
+# Several items at once
+
+One delivery, or one trip to the site, is often several items. On a receipt or an issue choose **Several items**, or open [Record several items](/movements/several). Enter the project, the date, and the supplier and delivery note or the place once, then add up to 50 items, each with its quantity. An item can be on the list once.
+
+They are recorded together or not at all. If one item is refused, for example because there is not enough of it, nothing is recorded and the message names that item: change it or take it off, then record again. Each item then has its own row on its own card, and is corrected there.
+
+An issue beyond the plan that needs approval is recorded on its own, not in a list.
+
 # Dates
 
 The date is today unless you change it. It cannot be in the future. A date before today is recorded as back-dated, and the screen says so. Your company sets a back-dating limit in days on the [Company settings](/settings/company) screen, starting at 7. A date older than the limit is refused, and a stores manager records it for you; a stores manager is not held to the limit.
@@ -37,5 +45,18 @@ Open the item's card, find the row, and use the buttons on it.
 A stores manager can void or correct any movement directly. Management can void any movement but cannot correct one. A storekeeper can void or correct only a movement they recorded, within the 24 hours. Accountants change no quantity. Transfer rows are not changed here: cancel the transfer instead. A project that is archived offers none of these.
 
 A void or correction can be refused if later entries depend on the movement, for example an issue that has returns recorded against it, or stock that has since been issued.
+
+# Counting the stock
+
+A [stock count](/stock-counts) compares what is on the shelves with the books of one project and puts the difference right. It needs a connection.
+
+1. A stores manager chooses **Start a count** and the project. The sheet lists every item the project has had in stock. A project has one open count at a time.
+2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. Use **Add an item** for something on the shelf that is not on the sheet.
+3. The stores manager opens **Review**: what the books held, what was counted, the difference and its value.
+4. **Post count** writes one adjustment for each difference and closes the count. An item nobody counted stays as it is.
+
+You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If more has gone out since than the count allows, posting is refused and names the items to count again.
+
+To undo one adjustment, void it on the item's card. A count that is cancelled changes no stock. When a project is archived, its open count can only be cancelled.
 
 Without a connection you can still record movements; they are sent when it returns, see [working offline](/help/offline).

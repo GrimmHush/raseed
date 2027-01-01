@@ -41,6 +41,7 @@ export const SCREEN_ROUTES: Route[] = [
   { name: 'items-card', path: (s) => `/items/${s.item.id}/card`, roles: ALL_ROLES },
   { name: 'movements', path: () => '/movements', roles: ALL_ROLES },
   { name: 'movements-new', path: () => '/movements/new', roles: ENTRY },
+  { name: 'movements-several', path: () => '/movements/several', roles: ENTRY },
   // The storekeeper has no row he may correct directly in the seed (his issue inside the window carries a pending
   // request; the older one is past the window), so his correction screen is the request one.
   {
@@ -59,6 +60,9 @@ export const SCREEN_ROUTES: Route[] = [
   { name: 'transfers', path: () => '/transfers', roles: ALL_ROLES },
   { name: 'transfers-new', path: () => '/transfers/new', roles: ENTRY },
   { name: 'transfers-detail', path: (s) => `/transfers/${s.transferId}`, roles: ALL_ROLES },
+  { name: 'stock-counts', path: () => '/stock-counts', roles: ALL_ROLES },
+  // On project A, which is not the accountant's: their picture is the refusal.
+  { name: 'stock-count-detail', path: (s) => `/stock-counts/${s.stockCountId}`, roles: ALL_ROLES },
   { name: 'plan', path: () => '/plan', roles: ALL_ROLES },
   { name: 'alerts', path: () => '/alerts', roles: ALL_ROLES },
   { name: 'reports', path: () => '/reports', roles: ALL_ROLES },

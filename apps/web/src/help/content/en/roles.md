@@ -6,11 +6,11 @@ Each role has a short guide with pictures: [storekeeper](/help/guide-storekeeper
 
 # The four roles
 
-**Storekeeper.** Works in their home project only. Records receipts, issues and returns on [Record movement](/movements/new), dispatches transfers from their project and receives transfers sent to it. Can void or correct a movement they recorded themselves, for 24 hours after it was first entered; after that the row offers **Request change** instead. A storekeeper can enter a price only where the project's "Storekeepers may enter prices" setting is on.
+**Storekeeper.** Works in their home project only. Records receipts, issues and returns on [Record movement](/movements/new), dispatches transfers from their project and receives transfers sent to it. Can void or correct a movement they recorded themselves, for 24 hours after it was first entered; after that the row offers **Request change** instead. A storekeeper can enter a price only where the project's "Storekeepers may enter prices" setting is on. They also type the counts of a [stock count](/stock-counts).
 
 **Accountant.** Works in their home project. Enters unit prices, and runs the reports, including stock valuation. An accountant records no quantity: there is no Record movement screen for this role.
 
-**Stores manager.** Sees every project. Looks after the item catalog, the import centre, assets, plans and the project lists, records and corrects movements in any project, and decides the requests on the [Edit requests](/edit-requests) screen. Only a stores manager can record an Adjustment or an Opening balance, and only a stores manager may date a movement older than the company's back-dating limit. The Users screen is view-only for this role.
+**Stores manager.** Sees every project. Looks after the item catalog, the import centre, assets, plans and the project lists, records and corrects movements in any project, and decides the requests on the [Edit requests](/edit-requests) screen. Starts, reviews and posts a [stock count](/stock-counts). Only a stores manager can record an Adjustment or an Opening balance, and only a stores manager may date a movement older than the company's back-dating limit. The Users screen is view-only for this role.
 
 **Management.** Sees every project. Creates, archives and restores projects, adds and manages users, and owns the company settings, custom fields, billing and the audit log. Management can void any movement and cancel a transfer, and can enter a price, but records, corrects, dispatches and receives nothing: it has no Record movement screen.
 

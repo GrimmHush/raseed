@@ -35,6 +35,8 @@ import enReports from '../apps/web/src/locales/en/reports.json' with { type: 'js
 import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
 import enSettings from '../apps/web/src/locales/en/settings.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+import enCounts from '../apps/web/src/locales/en/counts.json' with { type: 'json' };
+import arCounts from '../apps/web/src/locales/ar/counts.json' with { type: 'json' };
 import enTransfers from '../apps/web/src/locales/en/transfers.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
 
@@ -88,8 +90,8 @@ const TEXT_SPACING = [
 ].join('\n');
 
 const COPY = {
-  en: { alerts: enAlerts, assets: enAssets, auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, guide: enGuide, imports: enImports, landing: enLanding, movements: enMovements, offline: enOffline, plan: enPlan, platform: enPlatform, reports: enReports, settings: enSettings, transfers: enTransfers },
-  ar: { alerts: arAlerts, assets: arAssets, auth: arAuth, billing: arBilling, catalog: arCatalog, common: arCommon, guide: arGuide, imports: arImports, landing: arLanding, movements: arMovements, offline: arOffline, plan: arPlan, platform: arPlatform, reports: arReports, settings: arSettings, transfers: arTransfers },
+  en: { alerts: enAlerts, assets: enAssets, auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, counts: enCounts, guide: enGuide, imports: enImports, landing: enLanding, movements: enMovements, offline: enOffline, plan: enPlan, platform: enPlatform, reports: enReports, settings: enSettings, transfers: enTransfers },
+  ar: { alerts: arAlerts, assets: arAssets, auth: arAuth, billing: arBilling, catalog: arCatalog, common: arCommon, counts: arCounts, guide: arGuide, imports: arImports, landing: arLanding, movements: arMovements, offline: arOffline, plan: arPlan, platform: arPlatform, reports: arReports, settings: arSettings, transfers: arTransfers },
 } as const;
 
 /** Fails with `label` when `found` is not empty. */
@@ -540,7 +542,7 @@ test.describe.configure({ mode: 'parallel' });
 
 for (const lang of ['en', 'ar'] as const) {
   const copy = COPY[lang];
-  const { alerts, assets, auth, billing, catalog, common, guide, imports, landing, movements, offline, plan, reports, settings, transfers } = copy;
+  const { alerts, assets, auth, billing, catalog, common, counts, guide, imports, landing, movements, offline, plan, reports, settings, transfers } = copy;
 
   test.describe.serial(`accessibility (axe) in ${lang}`, () => {
     const newPage = pagesIn(lang);
@@ -1152,6 +1154,21 @@ for (const lang of ['en', 'ar'] as const) {
         () => page.getByRole('button', { name: transfers.cancel.open }).click(),
         () => page.getByRole('dialog').getByRole('button', { name: transfers.cancel.keep }).click(),
       );
+    });
+
+    test('a stock count: the list, the sheet, the review and the Cancel count dialog', async () => {
+      await page.goto('/stock-counts');
+      await visit(page, `stock-counts-${lang}`, { url: /\/stock-counts$/, h1: counts.title, loaded: page.getByRole('listitem').filter({ hasText: seeded.projectA.name }) });
+      await page.goto(`/stock-counts/${seeded.stockCountId}`);
+      await visit(page, `stock-count-sheet-${lang}`, { url: /\/stock-counts\/[0-9a-f-]+$/, h1: counts.title, loaded: page.getByLabel(counts.sheet.search) });
+      await dialog(
+        page,
+        `cancel-stock-count-dialog-${lang}`,
+        () => page.getByRole('button', { name: counts.cancel.open }).click(),
+        () => page.getByRole('dialog').getByRole('button', { name: counts.cancel.keep }).click(),
+      );
+      await page.getByRole('button', { name: counts.review.open, exact: true }).click();
+      await visit(page, `stock-count-review-${lang}`, { url: /\/stock-counts\/[0-9a-f-]+$/, h1: counts.review.title, loaded: page.getByRole('table') });
     });
 
     test('import centre', async () => {

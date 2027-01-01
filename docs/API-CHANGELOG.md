@@ -44,6 +44,27 @@ Routes are written without the `/api` prefix the web origin adds.
 - New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
   `{ rows, nextCursor }`, newest first.
 
+### Stock counts (D-243)
+
+`CLIENT_LEVEL` stays 2. No existing route changes.
+
+- New routes: `GET` and `POST /stock-counts`; `GET /stock-counts/:id`, `/:id/review`, `/:id/sheet.pdf` and `/:id/sheet.xlsx`; `POST /stock-counts/:id/items`;
+  `PATCH /stock-counts/:id/lines`; `POST /stock-counts/:id/post` (`{ reviewKey }`) and `POST /stock-counts/:id/cancel`.
+- New codes, all 409: `STOCK_COUNT_ALREADY_OPEN`, `STOCK_COUNT_CLOSED`, `STOCK_COUNT_CHANGED`.
+- `STALE_WRITE` on the lines route: `details.current` is a list of lines. `INSUFFICIENT_STOCK` on the post route: `details` is
+  `{ projectId, items: [{ itemId, itemCode }] }`.
+
+### Several items on one receipt or issue (D-240)
+
+`CLIENT_LEVEL` stays 2. Release the API before the web.
+
+- New routes `POST /movements/receipts` and `POST /movements/issues` (STOREKEEPER, STORES_MANAGER): the fields of the single entry, with `lines` (1 to 50,
+  each item once) holding `itemId`, `qty` and, on a receipt, `unitPrice` and `expiryDate`. They answer 201 `{ id, movements }`, or 200 in the same shape
+  for a replayed `clientCommandId`.
+- `POST /sync/commands` accepts the types `RECEIPT_LINES` and `ISSUE_LINES`; `resultId` is the document's id.
+- Movement answers gain `documentId`, null for a single entry.
+- A refusal caused by one line carries `details.line`, its index as sent. An item sent twice is 422 `VALIDATION_FAILED` at `lines.N.itemId`.
+
 ### Restore a project, receive the rest of a transfer (D-238, D-239)
 
 `CLIENT_LEVEL` stays 2.

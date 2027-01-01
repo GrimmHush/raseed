@@ -86,6 +86,15 @@ import type {
   createItemSchema,
   createProjectSchema,
   createUserSchema,
+  startStockCountSchema,
+  AddStockCountItemInput,
+  PostStockCountInput,
+  SaveStockCountLinesInput,
+  StockCountLine,
+  StockCountLinesSaved,
+  StockCountPage,
+  StockCountReview,
+  StockCountView,
   SchemaInput,
 } from '@raseed/shared';
 import { useAuth, type Session } from '../auth/AuthProvider';
@@ -223,6 +232,9 @@ export type IssueBody = MovementBody & {
   block?: string; floor?: string; apartment?: string; element?: string; supervisor?: string;
   customFields?: Record<string, string | null>;
 };
+/** D-240: several items on one receipt or issue; what is not on a line is shared by them all. */
+export type ReceiptLinesBody = Omit<ReceiptBody, 'itemId' | 'qty' | 'unitPrice' | 'expiryDate'> & { lines: Pick<ReceiptBody, 'itemId' | 'qty' | 'unitPrice' | 'expiryDate'>[] };
+export type IssueLinesBody = Omit<IssueBody, 'itemId' | 'qty'> & { lines: Pick<IssueBody, 'itemId' | 'qty'>[] };
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
 export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string; supplier?: string; docNo?: string };
@@ -638,6 +650,8 @@ export function createApi(fetcher: Fetcher) {
     // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
     createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
     createIssue: (input: IssueBody, options?: FetchOptions) => fetcher<Movement>('/movements/issue', json('POST', input), options),
+    createReceiptLines: (input: ReceiptLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/receipts', json('POST', input), options),
+    createIssueLines: (input: IssueLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/issues', json('POST', input), options),
     createOpeningBalance: (input: OpeningBalanceBody, options?: FetchOptions) => fetcher<Movement>('/movements/opening-balance', json('POST', input), options),
     createReturnFromSite: (input: ReturnFromSiteBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-from-site', json('POST', input), options),
     createReturnToSupplier: (input: ReturnToSupplierBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input), options),
@@ -697,6 +711,16 @@ export function createApi(fetcher: Fetcher) {
     receiveRest: (id: string, input: ReceiveRestBody, options?: FetchOptions) =>
       fetcher<TransferView>(`/transfers/${id}/receive-rest`, json('POST', input), options),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
+    /** Stock counts (D-243). Starting, the review, posting and cancelling are the stores manager's. */
+    listStockCounts: (params: { cursor?: string } = {}) => fetcher<StockCountPage>(`/stock-counts${qs({ ...params })}`),
+    startStockCount: (input: SchemaInput<typeof startStockCountSchema>) => fetcher<StockCountView>('/stock-counts', json('POST', input)),
+    getStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}`),
+    addStockCountItem: (id: string, input: AddStockCountItemInput) => fetcher<StockCountLine>(`/stock-counts/${id}/items`, json('POST', input)),
+    saveStockCountLines: (id: string, input: SaveStockCountLinesInput) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, json('PATCH', input)),
+    stockCountReview: (id: string) => fetcher<StockCountReview>(`/stock-counts/${id}/review`),
+    postStockCount: (id: string, input: PostStockCountInput) => fetcher<StockCountView>(`/stock-counts/${id}/post`, json('POST', input)),
+    cancelStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}/cancel`, json('POST', {})),
+    downloadStockCountSheet: (id: string, format: 'pdf' | 'xlsx') => fetcher<DownloadedFile>(`/stock-counts/${id}/sheet.${format}`),
     /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
     getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
     /** Each item's quantity on hand, and nothing else (M29, D-210). A role scoped to one project must name it (D-031). */

@@ -32,6 +32,7 @@ import { MeModule } from './me/me.module';
 import { CompanyModule } from './company/company.module';
 import { EditRequestsModule } from './edit-requests/edit-requests.module';
 import { NotesModule } from './notes/notes.module';
+import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { TransfersModule } from './transfers/transfers.module';
 import { MovementsModule } from './movements/movements.module';
 import { SyncModule } from './sync/sync.module';
@@ -47,7 +48,7 @@ import { PdfModule } from './reports/pdf/pdf.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv(), undefined, logShipperFromEnv(getEnv())) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, NotesModule, AlertsModule, ReportsModule, DashboardModule, SearchModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
+  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv(), undefined, logShipperFromEnv(getEnv())) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, StockCountsModule, NotesModule, AlertsModule, ReportsModule, DashboardModule, SearchModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.

@@ -43,6 +43,7 @@ const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
 const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
 const ItemForm = lazyRoute(() => import('./routes/ItemForm'), 'ItemForm');
 const MovementEntry = lazyRoute(() => import('./routes/MovementEntry'), 'MovementEntry');
+const MovementSeveral = lazyRoute(() => import('./routes/MovementSeveral'), 'MovementSeveral');
 const Movements = lazyRoute(() => import('./routes/Movements'), 'Movements');
 const NotFound = lazyRoute(() => import('./routes/NotFound'), 'NotFound');
 const Plan = lazyRoute(() => import('./routes/Plan'), 'Plan');
@@ -51,6 +52,8 @@ const Projects = lazyRoute(() => import('./routes/Projects'), 'Projects');
 const Reports = lazyRoute(() => import('./routes/Reports'), 'Reports');
 const ResetPassword = lazyRoute(() => import('./routes/ResetPassword'), 'ResetPassword');
 const Signup = lazyRoute(() => import('./routes/Signup'), 'Signup');
+const StockCountDetail = lazyRoute(() => import('./routes/StockCountDetail'), 'StockCountDetail');
+const StockCounts = lazyRoute(() => import('./routes/StockCounts'), 'StockCounts');
 const SyncIssues = lazyRoute(() => import('./routes/SyncIssues'), 'SyncIssues');
 const Terms = lazyRoute(() => import('./routes/Terms'), 'Terms');
 const Privacy = lazyRoute(() => import('./routes/LegalSectionPage'), 'Privacy');
@@ -140,6 +143,11 @@ export const appRoutes: RouteObject[] = [
     path: '/movements/new',
     element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
+  // D-240: several items on one receipt or issue, for the same roles, offline too.
+  {
+    path: '/movements/several',
+    element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementSeveral /></RequireRole></RequireAuth>,
+  },
   // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
   {
     path: '/movements/:id/correct',
@@ -181,6 +189,9 @@ export const appRoutes: RouteObject[] = [
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth offlineOk><TransferDetail /></RequireAuth> },
+  // Every role reads stock counts in its scope; the API decides who counts and who posts (D-243).
+  { path: '/stock-counts', element: <RequireAuth><StockCounts /></RequireAuth> },
+  { path: '/stock-counts/:id', element: <RequireAuth><StockCountDetail /></RequireAuth> },
   // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
   // every other screen shows "needs connection" in offline mode (RequireAuth).
   { path: '/sync', element: <RequireAuth offlineOk><SyncIssues /></RequireAuth> },
@@ -204,7 +215,7 @@ export function AppRoutes() {
  * The screens marked `offlineOk` above. App.test.tsx checks this list against the route table, so a new
  * offline screen cannot be left out.
  */
-export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, Transfers, TransferDetail, SyncIssues];
+export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, MovementSeveral, Transfers, TransferDetail, SyncIssues];
 
 let offlinePreloaded = false;
 

@@ -67,8 +67,8 @@ describe('offline screens (M12 Task 2)', () => {
       .map((route) => route.element)
       .filter((element) => isValidElement<{ offlineOk?: boolean }>(element) && element.type === RequireAuth && element.props.offlineOk === true)
       .map(screenOf);
-    // Control: the walk finds the five screens D-046 and M8 mark, not an empty list.
-    expect(offlineOk).toHaveLength(5);
+    // Control: the walk finds the six screens D-046, M8 and D-240 mark, not an empty list.
+    expect(offlineOk).toHaveLength(6);
     expect(new Set(offlineOk)).toEqual(new Set(OFFLINE_SCREENS));
   });
 

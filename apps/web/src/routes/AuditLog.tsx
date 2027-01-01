@@ -57,7 +57,7 @@ const PERSISTED = ['entity', 'action'] as const;
 
 /** What an entry can be about, as the API names it (`audit_logs.entity`); each has a label. */
 const ENTITIES = [
-  'Item', 'Category', 'Movement', 'EditRequest', 'Transfer', 'PlanLine', 'Asset', 'AssetAssignment', 'ImportJob', 'Project', 'ProjectItemSetting',
+  'Item', 'Category', 'Movement', 'EditRequest', 'Transfer', 'StockCount', 'PlanLine', 'Asset', 'AssetAssignment', 'ImportJob', 'Project', 'ProjectItemSetting',
   'ProjectListEntry', 'User', 'Company', 'FieldDefinition', 'Report', 'Subscription', 'Invoice', 'Payment', 'ProviderTransaction',
 ] as const;
 

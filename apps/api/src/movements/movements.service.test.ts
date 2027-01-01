@@ -283,6 +283,64 @@ describe('MovementsService ordering', () => {
   });
 });
 
+/** D-240: several items on one receipt or issue go through the steps above, line by line, under one set of locks. */
+describe('MovementsService.createReceiptLines / createIssueLines', () => {
+  const OTHER = '55555555-5555-4555-8555-555555555555';
+  const header = { projectId: PROJECT, occurredAt: new Date() };
+  const lines = [{ itemId: OTHER, qty: '1' }, { itemId: ITEM, qty: '1' }];
+  const inserted = (db: ReturnType<typeof setup>['db']) =>
+    (db.movement.create.mock.calls as unknown as [{ data: { id: string; itemId: string; documentId: string } }][]).map(([arg]) => arg.data);
+
+  it('locks every ledger in one call, then checks and judges each line, and audits only when all have passed', async () => {
+    const { service, calls, valuation } = setup({ available: '10' });
+    await run(() => service.createIssueLines({ ...header, lines }));
+    const one = ['access', 'writable', 'item', 'company', 'insert', 'guard', 'plan'];
+    expect(calls).toEqual(['access', 'access', 'writable', 'lock', ...one, ...one, 'read', 'audit', 'read', 'audit']);
+    expect(valuation.lockLedgers).toHaveBeenCalledTimes(1);
+    expect(valuation.lockLedgers).toHaveBeenCalledWith([{ projectId: PROJECT, itemId: OTHER }, { projectId: PROJECT, itemId: ITEM }]);
+  });
+
+  it('gives the lines one documentId, and ids that sort in the order of the lines', async () => {
+    const { service, db } = setup();
+    const document = await run(() => service.createReceiptLines({ ...header, lines }));
+    const data = inserted(db);
+    expect(data.map((d) => d.itemId)).toEqual([OTHER, ITEM]);
+    expect(data.map((d) => d.documentId)).toEqual([document.id, document.id]);
+    expect(data[0]!.id < data[1]!.id).toBe(true);
+    expect(document.movements).toHaveLength(2);
+  });
+
+  it('names the line that is refused, keeps the details, and audits nothing', async () => {
+    const { service, valuation, audit } = setup({ available: '10' });
+    valuation.assertNoNewNegatives.mockImplementationOnce(async () => undefined);
+    valuation.assertNoNewNegatives.mockImplementationOnce(async () => {
+      throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { addedAt: [MOVEMENT] });
+    });
+    await expect(run(() => service.createIssueLines({ ...header, lines }))).rejects.toMatchObject({
+      code: ERROR_CODES.INSUFFICIENT_STOCK,
+      status: 409,
+      details: { addedAt: [MOVEMENT], line: 1 },
+    });
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('a single entry has no documentId, and its refusal no line', async () => {
+    const { service, db } = setup({ available: '10' });
+    await run(() => service.createIssue(issueInput));
+    expect(inserted(db)[0]).not.toHaveProperty('documentId');
+    const short = setup({ available: '0' });
+    const refusal: unknown = await run(() => short.service.createIssue(issueInput)).catch((e: unknown) => e);
+    expect((refusal as DomainException).details).not.toHaveProperty('line');
+  });
+
+  it('a fault that is no refusal passes through untouched', async () => {
+    const { service, db } = setup();
+    const boom = new Error('connection lost');
+    db.movement.create.mockRejectedValueOnce(boom);
+    await expect(run(() => service.createReceiptLines({ ...header, lines }))).rejects.toBe(boom);
+  });
+});
+
 /**
  * The insert half of `create`, for the M2 flows that write several rows before one guard.
  * It neither locks nor recomputes: its caller holds the locks and judges the final state.

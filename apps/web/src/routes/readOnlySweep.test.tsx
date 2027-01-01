@@ -13,6 +13,7 @@ import { I1, P1, referenceData } from '../test/offlineFixtures';
 import { reply, stubApi } from '../test/stubApi';
 import enBilling from '../locales/en/billing.json';
 import { READ_ONLY, READ_ONLY_REASON, meReply, sessionAs } from '../test/subscriptionFixtures';
+import { COUNT, countView } from '../test/stockCountFixtures';
 import { Assets } from './Assets';
 import { AssetDetail } from './AssetDetail';
 import { Catalog } from './Catalog';
@@ -23,9 +24,12 @@ import { Imports } from './Imports';
 import { ItemCard } from './ItemCard';
 import { ItemForm } from './ItemForm';
 import { MovementEntry } from './MovementEntry';
+import { MovementSeveral } from './MovementSeveral';
 import { Plan } from './Plan';
 import { ProjectLists } from './ProjectLists';
 import { Projects } from './Projects';
+import { StockCountDetail } from './StockCountDetail';
+import { StockCounts } from './StockCounts';
 import { TransferDetail } from './TransferDetail';
 import { TransferNew } from './TransferNew';
 import { Users } from './Users';
@@ -99,6 +103,15 @@ describe('read-only sweep (D-054)', () => {
     await expectLocked(() => screen.getByRole('button', { name: 'Record movement' }));
   });
 
+  it('MovementSeveral: Record all', async () => {
+    mount(<MovementSeveral />, 'STOREKEEPER', {
+      '/projects': reply(200, { projects: [proj(P1, 'Westlands')] }),
+      '/company': reply(200, { hiddenIssueFields: [] }),
+      '/custom-fields?entity=MOVEMENT': reply(200, []),
+    });
+    await expectLocked(() => screen.getByRole('button', { name: 'Record all' }));
+  });
+
   it('Catalog: Add item and Edit are disabled links, with the reason', async () => {
     mount(<Catalog />, 'STORES_MANAGER', {
       '/catalog/items': reply(200, { items: [cement], nextCursor: null }),
@@ -108,6 +121,20 @@ describe('read-only sweep (D-054)', () => {
     await expectLocked(() => screen.getByRole('link', { name: 'Edit CEM-01' }));
     // Reading is not touched: the card link still goes to the card.
     expect(screen.getByRole('link', { name: 'Item card for CEM-01' })).toHaveAttribute('href', `/items/${I1}/card`);
+  });
+
+  it('StockCounts: Start a count', async () => {
+    mount(<StockCounts />, 'STORES_MANAGER', { '/stock-counts': reply(200, { items: [], nextCursor: null }) });
+    await expectLocked(() => screen.getByRole('button', { name: 'Start a count' }));
+  });
+
+  it('StockCountDetail: no box to type in, and Cancel count', async () => {
+    mount(
+      <Routes><Route path="/stock-counts/:id" element={<StockCountDetail />} /></Routes>, 'STORES_MANAGER',
+      { [`/stock-counts/${COUNT}`]: reply(200, countView()) }, `/stock-counts/${COUNT}`,
+    );
+    await expectLocked(() => screen.getByRole('button', { name: 'Cancel count' }), enBilling.readOnly.download);
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
   it('CategoryPanel (in Catalog): Add category', async () => {

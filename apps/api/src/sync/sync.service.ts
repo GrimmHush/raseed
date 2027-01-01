@@ -4,8 +4,10 @@ import type { Request } from 'express';
 import { ZodError, type ZodType } from 'zod';
 import {
   createAdjustmentSchema,
+  createIssueLinesSchema,
   createIssueSchema,
   createOpeningBalanceSchema,
+  createReceiptLinesSchema,
   createReceiptSchema,
   createReturnFromSiteSchema,
   createReturnToSupplierSchema,
@@ -141,6 +143,7 @@ export class SyncService {
   ) {
     this.gate = { access: 'write', subscriptions };
     const m = MovementsController.prototype;
+    // The movement's id, or the document's (D-240).
     const movement = (r: Promise<{ id: string }>) => r.then((row) => ({ resultId: row.id }));
     this.handlers = {
       [SyncCommandType.RECEIPT]: {
@@ -152,6 +155,16 @@ export class SyncService {
         schema: createIssueSchema,
         roles: rolesOf(reflector, m.issue),
         run: (input) => movement(movements.createIssue(input)),
+      },
+      [SyncCommandType.RECEIPT_LINES]: {
+        schema: createReceiptLinesSchema,
+        roles: rolesOf(reflector, m.receipts),
+        run: (input) => movement(movements.createReceiptLines(input)),
+      },
+      [SyncCommandType.ISSUE_LINES]: {
+        schema: createIssueLinesSchema,
+        roles: rolesOf(reflector, m.issues),
+        run: (input) => movement(movements.createIssueLines(input)),
       },
       [SyncCommandType.RETURN_FROM_SITE]: {
         schema: createReturnFromSiteSchema,

@@ -270,6 +270,8 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
         'GET /items/:itemId/card.xlsx',
         'GET /reports/:id.pdf',
         'GET /reports/:id.xlsx',
+        'GET /stock-counts/:id/sheet.pdf',
+        'GET /stock-counts/:id/sheet.xlsx',
         'GET /sync/reference',
         'POST /imports',
         'POST /imports/:id/commit',

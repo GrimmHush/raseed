@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
 import {
-  ArrowLeftRight, Bell, Boxes, Building2, ClipboardList, FileBarChart, FileClock, FolderKanban, History, LayoutDashboard,
+  ArrowLeftRight, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FolderKanban, History, LayoutDashboard,
   Package, PencilLine, Receipt, Settings2, Truck, Upload, Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -34,6 +34,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/items', labelKey: 'nav.items', group: 'stock', icon: Package },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'stock', icon: ArrowLeftRight },
   { to: '/transfers', labelKey: 'nav.transfers', group: 'stock', icon: Truck },
+  { to: '/stock-counts', labelKey: 'nav.counts', group: 'stock', icon: ClipboardCheck },
   { to: '/plan', labelKey: 'nav.plan', group: 'stock', icon: ClipboardList },
   { to: '/assets', labelKey: 'nav.assets', group: 'stock', icon: Boxes },
   // Every role (M38, D-241): the API limits a storekeeper and an accountant to their own project.

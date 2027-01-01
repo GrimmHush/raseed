@@ -1,0 +1,218 @@
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatInt, formatQtyUnit, searchFold, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
+import { useApi, type ItemSummary } from '../../api/queries';
+import { useErrorText } from '../../auth/formErrors';
+import { useCanWrite } from '../../auth/useSubscription';
+import { useUnsavedChanges } from '../../pwa/unsavedChanges';
+import { ItemPicker } from '../ItemPicker';
+import { displayName } from '../itemName';
+import { ReadOnlyReason } from '../ReadOnlyReason';
+import { Alert } from '../ui/Alert';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Field } from '../ui/Field';
+import { FieldError } from '../ui/FieldError';
+import { Quantity } from '../ui/Figures';
+import { Input } from '../ui/Input';
+import { westernDigits } from '../westernDigits';
+import { useCountDrafts } from './useCountDrafts';
+
+/** Rows drawn at once: a phone with a thousand boxes on it types slowly. The search finds the rest. */
+const PAGE = 100;
+
+/** The items to count, one line each. Nobody sees the book quantity here; a reader who may not count sees the counts only. */
+export function CountSheet({ view, onLines, onClosed, onReview }: {
+  view: StockCountView;
+  onLines: (lines: StockCountLine[]) => void;
+  onClosed: (error: unknown) => void;
+  /** Offered to the stores manager, once everything typed is saved. */
+  onReview?: () => void;
+}) {
+  const { t, i18n } = useTranslation('counts');
+  const locale = i18n.language as LocaleValue;
+  const api = useApi();
+  const { forError } = useErrorText();
+  const editable = useCanWrite() && view.canCount;
+  const { drafts, marks, failure, saving, setDraft, discard, save, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0);
+  const [search, setSearch] = useState('');
+  const [onlyUncounted, setOnlyUncounted] = useState(false);
+  // Counted while only the uncounted show: such a line stays until the filter is set again, so nothing moves under the finger.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [limit, setLimit] = useState(PAGE);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  const keys = useMemo(
+    () => new Map(view.lines.map(({ id, item }) => [id, searchFold([item.code, item.nameEn, item.nameAr].join('\n'))])),
+    [view.lines],
+  );
+  const wanted = searchFold(search);
+  const matching = view.lines.filter((line) =>
+    keys.get(line.id)!.includes(wanted) && (!onlyUncounted || line.countedQty === null || line.id in drafts || kept.has(line.id)));
+  const unsaved = Object.keys(drafts).length;
+
+  /** Enter saves and goes on to the next box. */
+  function next(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const boxes = [...(list.current?.querySelectorAll('input') ?? [])];
+    const after = boxes[boxes.indexOf(event.currentTarget) + 1];
+    if (after) after.focus();
+    else event.currentTarget.blur();
+  }
+
+  async function add(item: ItemSummary) {
+    setAddError(null);
+    try {
+      onLines([await api.addStockCountItem(view.id, { itemId: item.id })]);
+      setAdding(false);
+      setOnlyUncounted(false);
+      setSearch(item.code);
+    } catch (error) {
+      setAddError(forError(error));
+    }
+  }
+
+  async function review() {
+    await save();
+    if (!hasDrafts()) onReview?.();
+  }
+
+  return (
+    <Card title={t('sheet.title')}>
+      <div className="space-y-4">
+        {view.canCount && <p className="text-sm text-ink-muted">{t('sheet.hint')}</p>}
+        {view.canCount && <ReadOnlyReason />}
+        <Field id="count-search" label={t('sheet.search')}>
+          <Input type="search" autoComplete="off" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(PAGE); }} />
+        </Field>
+        <label className="flex min-h-11 w-fit items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="size-5 accent-brand-700"
+            checked={onlyUncounted}
+            onChange={(event) => { setOnlyUncounted(event.target.checked); setKept(new Set()); setLimit(PAGE); }}
+          />
+          {t('sheet.uncounted')}
+        </label>
+
+        {matching.length === 0 && (
+          <p className="text-sm text-ink-muted">{t(onlyUncounted && !wanted && view.total > 0 ? 'sheet.allCounted' : 'sheet.none')}</p>
+        )}
+        <ul ref={list} className="divide-y divide-slate-100">
+          {matching.slice(0, limit).map((line) => (
+            <CountLine
+              key={line.id}
+              line={line}
+              locale={locale}
+              editable={editable}
+              draft={drafts[line.id]}
+              mark={marks[line.id]}
+              onType={(text) => { setDraft(line.id, text); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
+              onLeave={() => { if (line.id in drafts) void save([line.id]); }}
+              onKeyDown={next}
+              onMine={() => void save([line.id], true)}
+              onTheirs={() => discard(line.id)}
+            />
+          ))}
+        </ul>
+        {matching.length > limit && (
+          <Button variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>{t('sheet.more')}</Button>
+        )}
+
+        {editable && (
+          <div className="space-y-3">
+            {addError && <Alert>{addError}</Alert>}
+            {adding
+              ? <ItemPicker inputId="count-add" selected={null} onSelect={(item) => void add(item)} onClear={() => undefined} />
+              : <Button variant="ghost" onClick={() => setAdding(true)}>{t('sheet.add')}</Button>}
+          </div>
+        )}
+        {failure !== null && unsaved > 0 && (
+          <Alert>
+            <p>{forError(failure)}</p>
+            <Button variant="secondary" className="mt-2" loading={saving} onClick={() => void save()}>
+              {t('sheet.retry', { count: unsaved, n: formatInt(unsaved, locale) })}
+            </Button>
+          </Alert>
+        )}
+        {onReview && (
+          <Button loading={saving} disabled={view.counted === 0 && unsaved === 0} onClick={() => void review()}>{t('review.open')}</Button>
+        )}
+      </div>
+      {guard}
+    </Card>
+  );
+}
+
+function CountLine({ line, locale, editable, draft, mark, onType, onLeave, onKeyDown, onMine, onTheirs }: {
+  line: StockCountLine;
+  locale: LocaleValue;
+  editable: boolean;
+  draft: string | undefined;
+  mark: 'invalid' | 'stale' | undefined;
+  onType: (text: string) => void;
+  onLeave: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onMine: () => void;
+  onTheirs: () => void;
+}) {
+  const { t } = useTranslation('counts');
+  const { item, countedQty, countedBy } = line;
+  const box = `count-${line.id}`;
+  const note = `${box}-note`;
+  const name = (
+    <>
+      <span className="block font-mono text-xs font-semibold text-ink"><bdi>{item.code}</bdi></span>
+      <span className="block text-md text-ink"><bdi>{displayName(item, locale)}</bdi></span>
+      <span className="block text-xs text-ink-muted"><bdi>{item.unit}</bdi></span>
+    </>
+  );
+  return (
+    <li className="space-y-1 py-3">
+      <div className="flex items-center justify-between gap-3">
+        {editable ? <label htmlFor={box} className="min-w-0 flex-1">{name}</label> : <div className="min-w-0 flex-1">{name}</div>}
+        {editable ? (
+          <div className="w-28 shrink-0">
+            <Input
+              id={box}
+              inputMode="decimal"
+              autoComplete="off"
+              enterKeyHint="next"
+              invalid={mark !== undefined}
+              aria-describedby={note}
+              value={draft ?? countedQty ?? ''}
+              onChange={(event) => onType(westernDigits(event.target.value))}
+              onBlur={onLeave}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+        ) : (
+          <span className="shrink-0 text-md text-ink">
+            {countedQty === null ? <span className="text-ink-muted">{t('sheet.notCounted')}</span> : <Quantity value={countedQty} unit={item.unit} />}
+          </span>
+        )}
+      </div>
+      <div id={note}>
+        {mark === 'invalid' && <FieldError id={`${box}-error`}>{t('sheet.invalid')}</FieldError>}
+        {mark === 'stale' && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-warning-700">
+            <span>
+              {countedQty === null
+                ? t('sheet.staleCleared')
+                : t('sheet.stale', { name: `⁨${countedBy?.name ?? ''}⁩`, qty: formatQtyUnit(countedQty, item.unit, locale) })}
+            </span>
+            <Button variant="secondary" size="sm" onClick={onMine}>{t('sheet.mine')}</Button>
+            <Button variant="ghost" size="sm" onClick={onTheirs}>{t('sheet.theirs')}</Button>
+          </div>
+        )}
+        {mark === undefined && draft === undefined && countedBy && (
+          <p className="text-xs text-ink-muted">{t('sheet.by', { name: `⁨${countedBy.name}⁩` })}</p>
+        )}
+      </div>
+    </li>
+  );
+}

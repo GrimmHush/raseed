@@ -177,8 +177,10 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /movements/:id/void': tenant([M, SM, SK]),
   'POST /movements/adjustment': tenant([SM]),
   'POST /movements/issue': tenant([SM, SK]),
+  'POST /movements/issues': tenant([SM, SK]),
   'POST /movements/opening-balance': tenant([SM]),
   'POST /movements/receipt': tenant([SM, SK]),
+  'POST /movements/receipts': tenant([SM, SK]),
   'POST /movements/return-from-site': tenant([SM, SK]),
   'POST /movements/return-to-supplier': tenant([SM, SK]),
   'GET /movements/returnable-issues': tenant([SM, SK]),
@@ -241,6 +243,18 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // Sync (D-044, D-045): every role; each command is held to its online route's roles.
   'POST /sync/commands': tenant('ANY'),
   'GET /sync/reference': tenant('ANY'),
+
+  // M38 (D-243): the stores manager owns a count; the storekeeper counts; everyone in scope reads it.
+  'GET /stock-counts': tenant('ANY'),
+  'POST /stock-counts': tenant([SM]),
+  'GET /stock-counts/:id': tenant('ANY'),
+  'GET /stock-counts/:id/sheet.pdf': tenant('ANY'),
+  'GET /stock-counts/:id/sheet.xlsx': tenant('ANY'),
+  'POST /stock-counts/:id/items': tenant([SM, SK]),
+  'PATCH /stock-counts/:id/lines': tenant([SM, SK]),
+  'GET /stock-counts/:id/review': tenant([SM]),
+  'POST /stock-counts/:id/post': tenant([SM]),
+  'POST /stock-counts/:id/cancel': tenant([SM]),
 
   'GET /transfers': tenant('ANY'),
   'POST /transfers': tenant([SM, SK]),

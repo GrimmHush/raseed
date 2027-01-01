@@ -320,6 +320,7 @@ export const ERROR_CODES = {
    * /catalog/categories/:id, PATCH /company, PATCH /projects/:id and PUT /items/:itemId/project-settings when the
    * request's `version` is not the row's: someone changed it since it was loaded. Nothing is written.
    * details: { current } (the row as the route answers it, with its current `version`). Reload and save again.
+   * M38 (D-243): also PATCH /stock-counts/:id/lines, where `current` is the list of the lines someone else counted.
    */
   STALE_WRITE: 'STALE_WRITE',
   /**
@@ -343,6 +344,15 @@ export const ERROR_CODES = {
   USER_DE_IDENTIFIED: 'USER_DE_IDENTIFIED',
   /** D-236: a movement's value, or the item's quantity or value after it, is more than can be stored. details: { projectId, itemId }. */
   VALUE_TOO_LARGE: 'VALUE_TOO_LARGE',
+  /** M38 (D-243): POST /stock-counts for a project that has an open count. HTTP 409. details: { projectId }. Open that one, or post or cancel it first. */
+  STOCK_COUNT_ALREADY_OPEN: 'STOCK_COUNT_ALREADY_OPEN',
+  /** M38 (D-243): a change to a stock count that is already posted or cancelled. HTTP 409; nothing is written. details: { status }. */
+  STOCK_COUNT_CLOSED: 'STOCK_COUNT_CLOSED',
+  /**
+   * M38 (D-243): POST /stock-counts/:id/post with a `reviewKey` that no longer fits: a count, or a movement that changes
+   * a difference, was saved since GET /stock-counts/:id/review. HTTP 409; nothing is written. Read the review again.
+   */
+  STOCK_COUNT_CHANGED: 'STOCK_COUNT_CHANGED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -504,5 +514,8 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   TERMS_NOT_ACCEPTED: [422],
   USER_DE_IDENTIFIED: [409],
   VALUE_TOO_LARGE: [422],
+  STOCK_COUNT_ALREADY_OPEN: [409],
+  STOCK_COUNT_CLOSED: [409],
+  STOCK_COUNT_CHANGED: [409],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };
