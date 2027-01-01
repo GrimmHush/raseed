@@ -78,13 +78,20 @@ export function applyStep(now: Holding, next: Holding, change: TimedChange): { n
     case 'EXTRA_PROJECTS':
       return { now: today ? projects(now, change.qty) : now, next: projects(next, change.qty) };
     case 'FEWER_SEATS':
-      // Never below none: the project may have been archived and restored without its extra seats meanwhile (D-238).
-      return { now, next: seats(next, change.projectId, -Math.min(change.qty, next.seats[change.projectId] ?? 0)) };
+      return { now, next: seats(next, change.projectId, -change.qty) };
     case 'FEWER_PROJECTS':
       return { now, next: projects(next, -change.qty) };
     case 'KEEP':
       return { now, next: now };
   }
+}
+
+/**
+ * `applyStep` for a change already accepted and sent to Paddle. Never below none: the project may have been archived and
+ * restored without its extra seats meanwhile (D-238). A change being asked for goes below none instead, and is refused.
+ */
+export function applyAccepted(now: Holding, next: Holding, change: TimedChange): { now: Holding; next: Holding } {
+  return applyStep(now, next, change.kind === 'FEWER_SEATS' ? { ...change, qty: Math.min(change.qty, Math.max(0, next.seats[change.projectId] ?? 0)) } : change);
 }
 
 /** The company's newest card subscription that is not over, if any. */
@@ -128,7 +135,7 @@ export async function waitingHoldings(db: TenantDb): Promise<Holding[]> {
   const sub = await db.subscription.findFirst({ select: { planId: true, interval: true, extraProjects: true } });
   if (!sub) return [];
   const { now, next } = await readHoldings(db, sub, live);
-  return change ? [next, applyStep(now, next, change).next] : [next];
+  return change ? [next, applyAccepted(now, next, change).next] : [next];
 }
 
 /**
