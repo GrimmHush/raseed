@@ -396,6 +396,31 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
       expect(bodyOf(posts(mock, REST)[0]).lines).toEqual([{ lineId: L1, qty: '3', missingQty: '4' }]);
     });
 
+    it('a read begun before a part was received, and answered after it, does not put the old figures back', async () => {
+      let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+      let slow = false;
+      await seedReference();
+      const { mock } = render_({
+        '/auth/refresh': sessionReply('STOREKEEPER'),
+        '/sync/reference': reply(200, referenceData()),
+        '/sync/commands': reply(200, { results: [] }),
+        [`/transfers/${T1}`]: () => (slow ? new Promise((resolve) => { answer = resolve; }) : reply(200, short('6'))),
+        [REST]: reply(201, short('5')),
+      });
+      fireEvent.change(await screen.findByLabelText(/Quantity arrived now/), { target: { value: '1' } });
+      slow = true;
+      await signal(false);
+      const before = reads(mock);
+      await signal(true);
+      await waitFor(() => expect(reads(mock)).toBeGreaterThan(before));
+      await userEvent.setup().click(button());
+      expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
+      await act(async () => answer(reply(200, short('6'))));
+      expect(box()).toHaveValue('5');
+      expect(screen.getByText('The stock was received.')).toBeInTheDocument();
+      expect(screen.queryByText(/Part of this transfer has just been received/)).not.toBeInTheDocument();
+    });
+
     it('a quantity nobody typed follows what is missing now', async () => {
       const { nowMissing } = await openShort();
       await signal(false);

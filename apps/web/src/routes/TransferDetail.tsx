@@ -59,6 +59,11 @@ function isAbove(typed: string, sent: string): boolean {
  */
 export function TransferDetail() {
   const { id = '' } = useParams();
+  // The search opens another transfer from here: a page of its own, so what was typed or said on this one does not go with it.
+  return <TransferPage key={id} id={id} />;
+}
+
+function TransferPage({ id }: { id: string }) {
   const { t, i18n } = useTranslation(['transfers', 'common', 'offline']);
   const api = useApi();
   const { forError } = useErrorText();
@@ -78,26 +83,38 @@ export function TransferDetail() {
   const [parts, setParts] = useState(0);
   const [cancelling, setCancelling] = useState(false);
 
-  /** The transfer on the page, once it came from the server. */
-  const fromServer = useRef<string | null>(null);
+  /** What is on the page came from the server. */
+  const fromServer = useRef(false);
+  /** Reads and answers in order: a read begun before a receipt made here, and answered after it, must not put the old figures back. */
+  const order = useRef({ last: 0, shown: 0 });
+  const show = useCallback((next: TransferView, turn = (order.current.last += 1)) => {
+    if (turn < order.current.shown) return;
+    order.current.shown = turn;
+    setView(next);
+    setLoadError(null);
+  }, []);
   const load = useCallback(async () => {
+    const turn = (order.current.last += 1);
     try {
-      setView(await read(
+      let answered = false;
+      const next = await read(
         async () => {
-          const next = await api.getTransfer(id);
-          fromServer.current = id;
-          return next;
+          const answer = await api.getTransfer(id);
+          answered = true;
+          return answer;
         },
-        (reference) => (fromServer.current === id ? null : transferFromCache(reference, id)),
-      ));
-      setLoadError(null);
+        (reference) => (fromServer.current ? null : transferFromCache(reference, id)),
+      );
+      if (answered) fromServer.current = true;
+      show(next, turn);
     } catch (failure) {
+      if (turn < order.current.last) return;
       if (!isNetworkFailure(failure)) setLoadError(forError(failure));
-      else if (fromServer.current !== id) setLoadError(t('offline:transfer.notCached'));
+      else if (!fromServer.current) setLoadError(t('offline:transfer.notCached'));
       // Still on the page. Offline the app says so itself; online, it may be out of date, and can be read again.
       else setLoadError(offline ? null : forError(failure));
     }
-  }, [api, forError, id, offline, read, t]);
+  }, [api, forError, id, offline, read, show, t]);
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
@@ -149,7 +166,7 @@ export function TransferDetail() {
             {view.canReceive && !queued && (
               <ReceiveForm
                 view={view}
-                onReceived={(next) => { setView(next); setNotice(t('transfers:receive.done')); }}
+                onReceived={(next) => { show(next); setNotice(t('transfers:receive.done')); }}
                 onQueued={(backdate) => { setQueuedBackdate(backdate); setQueued(true); }}
                 onStale={() => void load()}
               />
@@ -161,7 +178,7 @@ export function TransferDetail() {
                 view={view}
                 offline={offline}
                 onAttempt={() => { setChanged(null); setNotice(null); }}
-                onReceived={(next) => { setView(next); setParts((n) => n + 1); setChanged(null); setNotice(t('transfers:rest.done')); }}
+                onReceived={(next) => { show(next); setParts((n) => n + 1); setChanged(null); setNotice(t('transfers:rest.done')); }}
                 onMoved={() => { setChanged(t('transfers:rest.changed')); setNotice(null); }}
                 onStale={(why) => { setChanged(why); void load(); }}
               />
@@ -176,7 +193,7 @@ export function TransferDetail() {
               <CancelDialog
                 transferId={view.id}
                 onClose={() => setCancelling(false)}
-                onCancelled={(next) => { setCancelling(false); setView(next); }}
+                onCancelled={(next) => { setCancelling(false); show(next); }}
                 onStale={() => { setCancelling(false); void load(); }}
               />
             )}

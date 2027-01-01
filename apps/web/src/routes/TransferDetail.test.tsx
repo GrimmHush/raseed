@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router-dom';
@@ -215,6 +215,26 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     open({ '/transfers/t1': get(short({ status: 'RECEIVED', canReceiveRest: false, toArchived: true })) });
     await screen.findByText('CEM-01');
     expect(screen.queryByText(/is archived/)).not.toBeInTheDocument();
+  });
+
+  it('another short transfer, opened from this one, starts with nothing of this one', async () => {
+    const other = short({ id: 't2', docNo: 'DN-8', lines: [{ ...line, id: L2, shortQty: '2', receivedQty: '8' }] });
+    stubApi({ '/auth/refresh': session, '/transfers/t1': get(short()), '/transfers/t2': get(other), [REST]: reply(500, { code: 'INTERNAL' }) });
+    const router = createMemoryRouter([{ path: '/transfers/:id', element: <TransferDetail /> }], { initialEntries: ['/transfers/t1'] });
+    render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+    await qty();
+    const date = () => screen.getByLabelText(/^Date/) as HTMLInputElement;
+    const today = date().value;
+    fireEvent.change(date(), { target: { value: '2026-11-20' } });
+    await send();
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+
+    await act(() => router.navigate('/transfers/t2'));
+    expect(await screen.findByText('DN-8')).toBeInTheDocument();
+    expect(await qty()).toHaveValue('2');
+    expect(date()).toHaveValue(today);
+    expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Part of this transfer has just been received/)).not.toBeInTheDocument();
   });
 
   it('refuses more than is missing, nothing at all, and a day before the first receipt, without calling the server', async () => {
