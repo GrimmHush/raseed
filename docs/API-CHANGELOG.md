@@ -44,6 +44,14 @@ Routes are written without the `/api` prefix the web origin adds.
 - New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
   `{ rows, nextCursor }`, newest first.
 
+### Printed notes (D-244)
+
+`CLIENT_LEVEL` stays 2.
+
+- New routes `GET /movements/:id/note.pdf` (a receipt or an issue, with every line of its entry; 404 for any other type) and `GET /transfers/:id/note.pdf`.
+  Every role that may read the entry; refused in read-only mode, and under the export rate limit.
+- New audit action `NOTE_EXPORTED`.
+
 ### Stock counts (D-243)
 
 `CLIENT_LEVEL` stays 2. No existing route changes.

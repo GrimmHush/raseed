@@ -11,6 +11,7 @@ import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
+import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { instantFor, isValidReason, nearBackdateLimit } from '../components/movementBody';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
@@ -129,7 +130,7 @@ export function TransferDetail() {
         {!view && !loadError && <LoadingStatus shape="record" />}
         {view && (
           <>
-            <Header view={view} locale={locale} />
+            <Header view={view} locale={locale} offline={offline} />
             <LinesTable view={view} locale={locale} />
             {view.canReceive && !queued && (
               <ReceiveForm
@@ -166,7 +167,7 @@ export function TransferDetail() {
   );
 }
 
-function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
+function Header({ view, locale, offline }: { view: TransferView; locale: LocaleValue; offline: boolean }) {
   const { t } = useTranslation('transfers');
   const timeZone = useCompanyTimeZone();
   const row = (label: string, value: string | null) =>
@@ -196,6 +197,7 @@ function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
           {row(t('detail.cancelReason'), view.cancelReason)}
           {view.hasDiscrepancy && row(t('detail.discrepancy'), formatMoney(view.discrepancyValue, locale))}
         </dl>
+        {!offline && <div className="mt-4"><PrintNote of="transfers" id={view.id} /></div>}
       </Card>
     </div>
   );

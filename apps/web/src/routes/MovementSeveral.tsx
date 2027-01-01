@@ -16,6 +16,7 @@ import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customField
 import { useEntrySettings, useProjectLists } from '../components/entryReads';
 import { displayName, isolatedItemName } from '../components/itemName';
 import { recentItems } from '../components/recentItems';
+import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, nearBackdateLimit } from '../components/movementBody';
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
@@ -181,7 +182,7 @@ function stillWrong(shown: Errors, fresh: Errors): Errors {
 }
 
 /** What the confirmation after an online save lists. */
-interface Recorded { type: SeveralType; projectId: string; lines: { item: ItemSummary; qty: string }[] }
+interface Recorded { type: SeveralType; projectId: string; lines: { item: ItemSummary; qty: string }[]; movementId?: string }
 
 const RECORD_ANOTHER_ID = 'several-record-another';
 const SHARED_IDS = { project: 'movement-project', future: 'movement-date', date: 'movement-date' } as const;
@@ -425,15 +426,15 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     }
   }
 
-  /** Recorded, refused (and shown), or in doubt: no answer came, or a proxy's, so the POST may or may not have landed. */
-  async function post(body: ReceiptLinesBody | IssueLinesBody, id: string): Promise<'recorded' | 'refused' | 'doubt'> {
+  /** Recorded (one of its movements), refused (and shown), or in doubt: no answer came, or a proxy's, so the POST may or may not have landed. */
+  async function post(body: ReceiptLinesBody | IssueLinesBody, id: string): Promise<{ movementId?: string } | 'refused' | 'doubt'> {
     setSaving(true);
     try {
       const sending = offlineCtx ? { ...body, clientCommandId: id } : body;
       // Ruling F-2: sent only as the user who submitted it.
       const as = userId ? { expectUserId: userId } : undefined;
-      await (issuing ? api.createIssueLines(sending as IssueLinesBody, as) : api.createReceiptLines(sending as ReceiptLinesBody, as));
-      return 'recorded';
+      const document = await (issuing ? api.createIssueLines(sending as IssueLinesBody, as) : api.createReceiptLines(sending as ReceiptLinesBody, as));
+      return { movementId: document?.movements?.[0]?.id };
     } catch (failure) {
       if (offlineCtx && (isNetworkFailure(failure) || isGatewayError(failure))) return 'doubt';
       show(failure);
@@ -489,9 +490,9 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
       if (outcome === 'refused') return;
       // The POST may have landed before the connection dropped, so the early check cannot refuse it here.
       if (outcome === 'doubt' && !(await queue(body, id, false))) return;
-      if (outcome === 'recorded') {
+      if (typeof outcome === 'object') {
         markUsed();
-        setRecorded({ type, projectId: body.projectId, lines: sent.map((l, i) => ({ item: l.item!, qty: body.lines[i]!.qty })) });
+        setRecorded({ type, projectId: body.projectId, movementId: outcome.movementId, lines: sent.map((l, i) => ({ item: l.item!, qty: body.lines[i]!.qty })) });
         focusNext.current = RECORD_ANOTHER_ID;
         announce(t('movements:entry.several.saved', { count: sent.length }));
       }
@@ -543,6 +544,8 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
         >
           {t('movements:entry.confirm.recordAnother')}
         </Button>
+        {/* Any of its lines names the whole entry (D-244). */}
+        {recorded.movementId && <PrintNote of="movements" id={recorded.movementId} />}
       </section>
     );
   }

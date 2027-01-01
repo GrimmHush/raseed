@@ -11,6 +11,27 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-244 — A receipt, an issue and a transfer print as a note to sign (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-033, D-130 and D-240.
+
+**Context.** Sites work with a signed paper for goods that come in, go out or move. The app printed reports and item cards, nothing to sign.
+
+**Decision.**
+- **No prices, values or currency.** The paper goes with the driver. Cost if wrong: an office that wants a priced copy uses the item card.
+- **One note for the whole entry** when it has several items, with what is left of it after corrections. An entry voided whole, or a cancelled transfer,
+  still prints, marked so.
+- **A transfer on its way has an empty Received column,** filled in by hand. After the receipt it shows what has arrived so far.
+- **The reference is the first eight characters of the entry's id.** There is no running number: that needs a counter per company. Cost if wrong: a
+  company that must number its papers writes its own number in the delivery note field, which the note shows.
+- **Whoever may read the entry may print it,** in their own language. It is a file like the others: refused in read-only mode, rate-limited, and one audit
+  row (`NOTE_EXPORTED`), which is not counted as a report.
+- **Only receipts, issues and transfers.** Returns have no note yet.
+- **Print note is on the confirmation, on All movements and on the transfer.** An entry still waiting to sync has none.
+
+**Consequences.** `PrintableReport.signed` turns the report template into a note. All movements now has one button on a row, which changes nothing (D-241).
+
 ## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
 
 **Date:** 2027-01-01

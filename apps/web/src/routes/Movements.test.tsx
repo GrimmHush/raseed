@@ -113,7 +113,7 @@ describe('Movements, the rows', () => {
     expect(within(pending!).getAllByText('—')).toHaveLength(2);
   });
 
-  it('links a transfer, shows the supplier and a return reason, and offers no row action', async () => {
+  it('links a transfer, shows the supplier and a return reason, and offers only a receipt\'s note (D-244)', async () => {
     open('STORES_MANAGER', {
       '/movements': page([
         row('a', { type: 'TRANSFER_IN', transferId: 't1' }),
@@ -125,7 +125,8 @@ describe('Movements, the rows', () => {
     const table = screen.getByRole('table');
     expect(table).toHaveTextContent('Supplier: Bamburi · Delivery note number: DN-42');
     expect(table).toHaveTextContent('Reason: Other · Wrong size');
-    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('button').map((b) => b.textContent)).toEqual(['Print note']);
+    expect(within(table).getAllByRole('row')[2]).toContainElement(within(table).getByRole('button'));
   });
 
   it('shows the values of active custom fields alone, in the reader\'s language', async () => {

@@ -81,7 +81,8 @@ async function expectLocked(query: () => HTMLElement, reason: string = READ_ONLY
     const element = query();
     expect((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true').toBe(true);
   });
-  expect(screen.getAllByTestId('read-only-reason')[0]).toHaveTextContent(reason);
+  // A screen may lock a change and a download, each with its own reason.
+  expect(screen.getAllByTestId('read-only-reason').map((el) => el.textContent)).toContain(reason);
 }
 
 describe('read-only sweep (D-054)', () => {
@@ -268,6 +269,7 @@ describe('read-only sweep (D-054)', () => {
     );
     await expectLocked(() => screen.getByRole('button', { name: 'Confirm receipt' }));
     await expectLocked(() => screen.getByRole('button', { name: 'Cancel transfer' }));
+    await expectLocked(() => screen.getByRole('button', { name: 'Print note' }), 'Your subscription is read-only, so downloads are turned off.');
   });
 
   it('TransferDetail: Receive the rest (D-239)', async () => {

@@ -8,6 +8,8 @@ A stores manager or a storekeeper chooses **New transfer**, picks the source pro
 
 The stock leaves the source project at once, as a Transfer out dated on the dispatch date. The same back-dating limit as for any movement applies to that date, and it cannot be in the future. You cannot dispatch more than is available.
 
+Open the transfer and choose **Print note** for a PDF to send with the driver. It lists the items, with an empty column for what arrives and room for three signatures. It shows no prices.
+
 # In transit
 
 A dispatched transfer has the status **In transit**. While it is in transit the stock counts in neither project: it has left the sender's balance and has not yet reached the receiver's. The Transfers screen has a tab for All, Incoming and Outgoing transfers, and you can filter by status and project.

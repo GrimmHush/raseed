@@ -4,10 +4,11 @@ import { memo } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { dayInZone, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
+import { dayInZone, MovementType, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import type { MovementListRow } from '../api/queries';
 import { customFieldPairs } from './CustomFieldInputs';
 import { displayName } from './itemName';
+import { PrintNote } from './PrintNote';
 import { Badge } from './ui/Badge';
 import { Money, Quantity } from './ui/Figures';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
@@ -96,6 +97,7 @@ const ListRow = memo(function ListRow({ row, t, locale, timeZone, definitions, p
               {t('card.viewTransfer')}
             </Link>
           )}
+          {(row.type === MovementType.RECEIPT || row.type === MovementType.ISSUE) && <PrintNote of="movements" id={row.id} item={displayName(row.item, locale)} />}
         </div>
       </td>
       <td role="cell" className={`${td} order-first sm:order-none ${STACK_FULL}`}>
@@ -123,7 +125,8 @@ const ListRow = memo(function ListRow({ row, t, locale, timeZone, definitions, p
 
 /**
  * The movements of every item (M38, D-241), marked as the item card marks them. Every figure is the server's. There is no
- * running balance (it has no meaning across items) and no row action: those are on the item's card, which each row opens.
+ * running balance (it has no meaning across items). A receipt or an issue prints its note (D-244); what changes a row is on
+ * the item's card, which each row opens.
  * A row is dated on the company's calendar day (D-024), the day the period filter counts it in.
  */
 export function MovementListTable({ rows, timeZone, definitions, projects }: {

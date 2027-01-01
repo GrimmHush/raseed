@@ -1,4 +1,5 @@
 {
+  "note": { "print": "طباعة الإذن", "printFor": "طباعة إذن {{name}}" },
   "types": {
     "OPENING_BALANCE": "رصيد افتتاحي",
     "RECEIPT": "استلام",

@@ -192,6 +192,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
           'GET /items/:itemId/card.xlsx',
           'GET /reports/:id.pdf',
           'GET /reports/:id.xlsx',
+          'GET /movements/:id/note.pdf',
+          'GET /transfers/:id/note.pdf',
           'GET /stock-counts/:id/sheet.pdf',
           'GET /stock-counts/:id/sheet.xlsx',
         ].sort(),
