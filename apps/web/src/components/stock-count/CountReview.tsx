@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dayInZone, ERROR_CODES, formatInt, formatQtyUnit, timeInZone, type LocaleValue, type StockCountLine, type StockCountReview, type StockCountView } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatInt, formatQtyUnit, timeInZone, type LocaleValue, type StockCountLine, type StockCountReview, type StockCountView } from '@raseed/shared';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/queries';
-import { useCompanyTimeZone } from '../../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ReadOnlyReason } from '../ReadOnlyReason';
@@ -15,6 +15,7 @@ import { Money } from '../ui/Figures';
 import { LoadingStatus } from '../ui/LoadingStatus';
 import { RetryButton } from '../ui/RetryButton';
 import { DifferencesTable, type DifferenceRow } from './DifferencesTable';
+import { timed, toServer } from './serverClock';
 
 /** The codes a refused posting names, each isolated: they are user text in a sentence of either direction. */
 function shortCodes(error: unknown): string | null {
@@ -35,6 +36,7 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
+  const userId = useAuth().session?.user.id;
   const zone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const [review, setReview] = useState<StockCountReview | null>(null);
@@ -89,20 +91,27 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
 
   /** The same number, counted now: the books are then compared with it as of this moment. */
   async function countAgain({ id, countedQty }: DifferenceRow) {
-    const version = view.lines.find((line) => line.id === id)?.version ?? 0;
+    // The line as the review shows it, which others may have counted since the sheet was read.
+    const version = review?.lines.find((line) => line.lineId === id)?.version ?? 0;
     setRecounting(id);
     setFailure(null);
     try {
-      onLines((await api.saveStockCountLines(view.id, { lines: [{ lineId: id, version, countedQty, countedAgoMs: 0 }] })).lines);
+      const saved = await timed(() => api.saveStockCountLines(view.id, {
+        sentAt: new Date(toServer(Date.now())).toISOString(), lines: [{ lineId: id, version, countedQty, countedAgoMs: 0 }],
+      }));
+      onLines(saved.lines);
       await load();
     } catch (error) {
       if (refused(error)) return;
       if (isStaleWrite(error)) {
         // Someone else counted it meanwhile: theirs is shown, and nothing was saved over it.
-        const current = (error as ApiError).details?.current;
-        if (Array.isArray(current)) onLines(current as StockCountLine[]);
+        const details = (error as ApiError).details?.current;
+        const current = Array.isArray(details) ? (details as StockCountLine[]) : [];
+        onLines(current);
         await load();
-        setFailure(`${forError(error)} ${t('review.changed')}`);
+        // An earlier press that was saved though its answer was lost did what this one asks.
+        const mine = current.some((line) => line.id === id && line.version === version + 1 && line.countedBy?.id === userId && line.countedQty !== null && dec(line.countedQty).equals(dec(countedQty)));
+        if (!mine) setFailure(`${forError(error)} ${t('review.changed')}`);
       } else setFailure(forError(error));
     }
     setRecounting(null);
@@ -126,7 +135,7 @@ export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
             <DifferencesTable
               label={t('review.title')}
               projectId={view.project.id}
-              rows={review.lines.map(({ lineId, countedAt, ...row }) => ({
+              rows={review.lines.map(({ lineId, countedAt, version: _version, ...row }) => ({
                 id: lineId, ...row, countedAt: `⁦${dayInZone(countedAt, zone)} ${timeInZone(countedAt, zone)}⁩`,
               }))}
               recount={view.canCount ? (row) => {

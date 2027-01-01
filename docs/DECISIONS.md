@@ -79,17 +79,23 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
 **Decision.**
 - **A count belongs to one project, one open at a time** (a partial unique index). The sheet lists every item with a balance there, and any added by hand.
   It does not show the book quantity, so nobody copies it.
-- **The moment is when the item was counted.** That is the server's time at the save, less the time the screen says has passed since it was typed: a
-  count typed without signal, or from paper, is compared with the books of its own moment. A span is sent, not a time of day, so a wrong clock does
-  not matter, and no count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
+- **The moment is when the item was counted.** That is the server's time when the save was sent, less the time the screen says had passed since it was
+  typed: a count typed without signal, or from paper, is compared with the books of its own moment. When it was sent is said in the server's own time,
+  which the screen learns from the `serverTime` of its answers, so a wrong clock does not matter, nor does a save that is half a minute on its way. A
+  save that says it took over two minutes is taken as sent just now. No count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
   if wrong: a wrong time given for the paper, or a device clock that is off while it is typed in, puts later or earlier entries on the wrong side of
   the count.
-- **The book is the live movements dated by then or already entered by then.** It is worked out at the review and again at the posting, and never
+- **The book is the live movements dated by then or already entered by then.** A correction stands where the row it replaces stood, unless it moves it
+  to a later date. It is worked out at the review and again at the posting, and never
   stored. A line is marked when anything was entered for its item after it was counted.
 - **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
-  a box with Enter is not a recount: it would date an old count anew. Each line shows when it was counted.
+  a box with Enter is not a recount: it would date an old count anew. Going into a box selects its number, so typing replaces it. Each line shows when
+  it was counted.
 - **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
-  A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer is given up after a minute.
+  A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer marks its lines after three
+  seconds and is given up after a minute.
+- **Nobody's count is replaced unasked.** A count typed over a line that someone else saved meanwhile waits for "Save mine" or "Keep theirs", whatever is
+  typed in the box until then. The sheet's own earlier save, landed though its answer was lost, is not someone else's.
 - **The value reviewed is the value posted.** Both come from the valuation engine, at the cost where the adjustment goes in, not at today's cost.
 - **Posting carries a key of what was reviewed.** Anything that changes a difference or its value, a late price included, answers
   `STOCK_COUNT_CHANGED` and writes nothing.
@@ -98,7 +104,7 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   to be counted again. An item with no cost comes in at zero value.
 - **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
 - **A large posting makes other entries for its items wait, and they are told so.** It writes all adjustments in one statement to hold the items for
-  less time. An ordinary request that still waits over 13 of its 15 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock and any route; offline
+  less time. An ordinary request that still waits over 13 of its 15 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock or a free connection, on any route; offline
   entries stay queued and go again. Imports and postings wait as long as they may run.
 - **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
 - **In an archived project an open count can only be cancelled.** Counting needs a connection, but an open sheet stays on screen without one, so that
@@ -144,6 +150,8 @@ several ways.
   summed, so no total can be mislabelled.
 - **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
   and marked as on the card. As on the card, the list does not say who entered a row.
+- **Each part of a place keeps its own direction,** here and on the item card's screen, so an Arabic floor stays between a Latin block and the apartment
+  number. The text holds no invisible marks, so a copy of it is clean.
 - **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
 - **No index of its own, on measurement.** An index in the list's order (for the company, or for a project) made the item card of 10,000 movements take
   9 seconds instead of 0.1 in CI, whenever `movements` had no statistics yet: a new or a just-restored database. The planner then reads the card's ledger
@@ -169,11 +177,13 @@ again.
   wrong: one item at two prices needs two entries.
 - **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
 - **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+  One that will wait on the phone is asked for its required custom fields first, as a single entry is (D-245).
 - **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
   command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
   wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
 - **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
-  entry is saved the form cannot be changed.
+  entry is saved the form cannot be changed. Picking an item leads to its quantity, here, on Record movement and on a new transfer; elsewhere the
+  picked item's Change button keeps the focus. On a new transfer too, Enter in a quantity goes on and does not send.
 - **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
   still does not ask (D-191).
 

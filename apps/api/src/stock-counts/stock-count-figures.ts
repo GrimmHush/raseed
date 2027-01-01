@@ -10,6 +10,19 @@ export interface CountedLine {
   value: Decimal;
 }
 
+/** The longest a save may have been on its way: the screen gives one up after a minute. Further off is a clock that was set. */
+const MAX_ON_ITS_WAY_MS = 120_000;
+
+/**
+ * When a line was counted (D-243): `agoMs` before its save was sent, never after it arrived (`now`) and never before the
+ * count was started. `sentAt` is the client's reckoning of this server's time, so it may be a little past `now`: the span is
+ * still taken from it, or a time read off a paper sheet would fall into the minute before.
+ */
+export function countedMoment({ now, sentAt, agoMs, startedAt }: { now: number; sentAt?: number; agoMs: number; startedAt: number }): Date {
+  const sent = sentAt !== undefined && Math.abs(now - sentAt) <= MAX_ON_ITS_WAY_MS ? sentAt : now;
+  return new Date(Math.max(Math.min(sent - agoMs, now), startedAt));
+}
+
 /** Counted less book: below zero, less was found than the books say. */
 export function differenceOf(line: Pick<CountedLine, 'counted' | 'book'>): Decimal {
   return roundQty(line.counted.minus(line.book));

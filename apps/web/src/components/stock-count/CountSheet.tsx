@@ -18,6 +18,7 @@ import { FieldError } from '../ui/FieldError';
 import { Quantity } from '../ui/Figures';
 import { Input } from '../ui/Input';
 import { westernDigits } from '../westernDigits';
+import { toServer } from './serverClock';
 import { useCountDrafts } from './useCountDrafts';
 
 /** Rows drawn at once: a phone with a thousand boxes on it types slowly. The search finds the rest. */
@@ -58,8 +59,8 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
   const zone = useCompanyTimeZone();
-  const { drafts, marks, failure, setDraft, discard, save, setTyping, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
-  const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0);
+  const { drafts, marks, failure, saving, slow, setDraft, discard, save, setTyping, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0, saving && !slow);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
   // Counted while only the uncounted show: such a line stays until the filter is set again, so nothing moves under the finger.
@@ -75,7 +76,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   /** The button whose saving is awaited. */
   const [busy, setBusy] = useState<'retry' | 'review' | null>(null);
   const paperAt = paper === null ? null : fromLocal(paper, zone);
-  const paperOk = paperAt === null || (paperAt >= fromLocal(toLocal(view.createdAt, zone), zone) && paperAt <= Date.now());
+  const paperOk = paperAt === null || (paperAt >= fromLocal(toLocal(view.createdAt, zone), zone) && paperAt <= toServer(Date.now()));
 
   const keys = useMemo(
     () => new Map(view.lines.map(({ id, item }) => [id, searchFold([item.code, item.nameEn, item.nameAr].join('\n'))])),
@@ -87,7 +88,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   const unsaved = Object.keys(drafts).length;
 
   // What failed is sent again by itself.
-  const waiting = mayPass(failure) && unsaved > Object.keys(marks).length;
+  const waiting = view.canCount && mayPass(failure) && unsaved > Object.keys(marks).length;
   useEffect(() => {
     if (!waiting) return undefined;
     const resend = () => void save();
@@ -174,7 +175,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
         )}
         {paper !== null && (
           <Field id="count-paper-at" label={t('sheet.paperAt')} hint={t('sheet.paperHint')} error={paper !== '' && !paperOk ? t('sheet.paperInvalid') : undefined}>
-            <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(Date.now(), zone)} onChange={(event) => onPaper(event.target.value)} />
+            <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(toServer(Date.now()), zone)} onChange={(event) => onPaper(event.target.value)} />
           </Field>
         )}
 
@@ -189,11 +190,11 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
               locale={locale}
               editable={editable}
               zone={zone}
-              draft={drafts[line.id]?.text}
-              mark={marks[line.id]}
-              unsaved={failure !== null && line.id in drafts}
+              draft={view.canCount ? drafts[line.id]?.text : undefined}
+              mark={view.canCount ? marks[line.id] : undefined}
+              unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
               disabled={!paperOk}
-              onType={(text) => { setDraft(line.id, text, paperAt ?? Date.now()); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
+              onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
               onEnter={() => setTyping(line.id)}
               onLeave={() => { setTyping(null); if (line.id in drafts) void save(); }}
               onKeyDown={next}
@@ -214,7 +215,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
               : <Button variant="ghost" onClick={() => setAdding(true)}>{t('sheet.add')}</Button>}
           </div>
         )}
-        {failure !== null && unsaved > 0 && (
+        {view.canCount && failure !== null && unsaved > 0 && (
           <Alert>
             <p>{forError(failure)}</p>
             <Button variant="secondary" className="mt-2" loading={busy === 'retry'} onMouseDown={keepFocus} onClick={() => void retry()}>
@@ -222,7 +223,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
             </Button>
           </Alert>
         )}
-        {held && Object.keys(marks).length > 0 && <Alert>{t('sheet.held')}</Alert>}
+        {view.canCount && held && Object.keys(marks).length > 0 && <Alert>{t('sheet.held')}</Alert>}
         {onReview && (
           <Button loading={busy === 'review'} onMouseDown={keepFocus} disabled={view.counted === 0 && unsaved === 0} onClick={() => void review()}>{t('review.open')}</Button>
         )}
@@ -241,7 +242,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   disabled: boolean;
   draft: string | undefined;
   mark: 'invalid' | 'stale' | undefined;
-  /** It was typed while counts could not be saved. */
+  /** It was typed while counts could not be saved, or its save takes long. */
   unsaved: boolean;
   onType: (text: string) => void;
   onEnter: () => void;
@@ -254,6 +255,11 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   const { item, countedQty, countedAt, countedBy } = line;
   const box = `count-${line.id}`;
   const note = `${box}-note`;
+  // Going into a box selects its number, so that what is typed replaces it. A press puts the caret down after the focus
+  // came, so the first one selects again; the next one places the caret as usual.
+  const entered = useRef(false);
+  // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left.
+  const away = useRef(false);
   const name = (
     <>
       <span className="block font-mono text-xs font-semibold text-ink"><bdi>{item.code}</bdi></span>
@@ -277,10 +283,19 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               value={draft ?? countedQty ?? ''}
               disabled={disabled}
               // onInput too: the same digit typed over the selected one is a recount, and React has no change to report.
-              onInput={(event) => onType(westernDigits(event.currentTarget.value))}
+              onInput={(event) => { entered.current = false; onType(westernDigits(event.currentTarget.value)); }}
               onChange={(event) => onType(westernDigits(event.target.value))}
-              onFocus={onEnter}
-              onBlur={onLeave}
+              onFocus={(event) => {
+                if (!away.current) { entered.current = true; event.currentTarget.select(); }
+                away.current = false;
+                onEnter();
+              }}
+              onClick={(event) => {
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                if (entered.current && selectionStart === selectionEnd) event.currentTarget.select();
+                entered.current = false;
+              }}
+              onBlur={(event) => { away.current = document.activeElement === event.currentTarget; onLeave(); }}
               onKeyDown={onKeyDown}
             />
           </div>

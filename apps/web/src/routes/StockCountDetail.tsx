@@ -13,6 +13,7 @@ import { CountReview } from '../components/stock-count/CountReview';
 import { CountSheet } from '../components/stock-count/CountSheet';
 import { CountStatusBadge } from '../components/stock-count/CountStatusBadge';
 import { DifferencesTable } from '../components/stock-count/DifferencesTable';
+import { timed } from '../components/stock-count/serverClock';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -53,7 +54,7 @@ export function StockCountDetail() {
 
   const load = useCallback(async () => {
     try {
-      setView(await api.getStockCount(id));
+      setView(await timed(() => api.getStockCount(id)));
       setError(null);
     } catch (failure) {
       setError(forError(failure));

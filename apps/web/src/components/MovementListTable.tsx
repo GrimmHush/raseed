@@ -8,6 +8,7 @@ import { dayInZone, MovementType, type FieldDefinitionDto, type LocaleValue, typ
 import type { MovementListRow } from '../api/queries';
 import { customFieldPairs } from './CustomFieldInputs';
 import { displayName } from './itemName';
+import { Place } from './Place';
 import { NoteReference, PrintNote } from './PrintNote';
 import { Badge } from './ui/Badge';
 import { Money, Quantity } from './ui/Figures';
@@ -22,8 +23,8 @@ const tdNum = `${STACK_TD_NUM} align-top`;
 // Inline-block: a voided row's line-through is not drawn through it (as on the item card).
 const NOTE = 'inline-block text-xs text-ink-muted no-underline';
 
-/** Where an issue went, from the largest part to the smallest. */
-const placeOf = (row: MovementListRow): string => [row.block, row.floor, row.apartment, row.element].filter(Boolean).join(' / ');
+/** The parts of where an issue went that were filled in. */
+const placeOf = (row: MovementListRow): string[] => [row.block, row.floor, row.apartment, row.element].filter((part): part is string => !!part);
 
 /** The row's own custom values as "Label: value", for the active `definitions` only. */
 function RowCustomFields({ values, definitions, locale }: {
@@ -118,7 +119,7 @@ const ListRow = memo(function ListRow({ row, t, locale, timeZone, definitions, p
       {/* Names and places are user text of unknown direction, so each is isolated. */}
       {projects && <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.project'))}><bdi>{row.project.name}</bdi></td>}
       {placed && (
-        <td role="cell" className={`${td} ${place ? STACK_LABEL : STACK_HIDE}`} {...(place ? cellLabel(t('card.place')) : {})}>{place && <bdi>{place}</bdi>}</td>
+        <td role="cell" className={`${td} ${place.length > 0 ? STACK_LABEL : STACK_HIDE}`} {...(place.length > 0 ? cellLabel(t('card.place')) : {})}><Place parts={place} /></td>
       )}
       {quantity('IN')}
       {quantity('OUT')}
@@ -147,7 +148,7 @@ export function MovementListTable({ rows, timeZone, definitions, projects }: {
   const th = `${TH} ${TH_WRAPS}`;
   const thNum = `${TH_END} ${TH_WRAPS}`;
   // No column of empty cells: the place is there once a row has one.
-  const placed = rows.some((row) => placeOf(row) !== '');
+  const placed = rows.some((row) => placeOf(row).length > 0);
   return (
     <TableWrap label={t('card.ledger')} sticky className="rounded-card bg-card shadow-card">
       <table role="table" className={`${TABLE} ${TABLE_DENSE} ${STACK_TABLE}`}>

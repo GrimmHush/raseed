@@ -64,20 +64,28 @@ export function SeveralLine({ n, line, projectId, leavesStock, priceLabel, price
           <Button variant="ghost" className="min-h-11 min-w-11" aria-label={t('movements:entry.several.remove', { n })} onClick={onRemove}>&times;</Button>
         )}
       </div>
-      <ItemPicker
-        inputId={ids.item}
-        required
-        projectId={projectId || undefined}
-        selected={item}
-        onSelect={(picked) => onChange({ item: picked, expiryDate: '' })}
-        onClear={() => onChange({ item: null, expiryDate: '' })}
-        error={error('item')}
-      />
-      {item && message && <div id={ids.message}><FieldError>{message}</FieldError></div>}
-      {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
-      {item && available !== null && (
-        <p className="text-sm font-semibold text-ink">{t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}</p>
-      )}
+      <div>
+        <div className="space-y-3">
+          <ItemPicker
+            inputId={ids.item}
+            nextId={ids.qty}
+            required
+            projectId={projectId || undefined}
+            selected={item}
+            onSelect={(picked) => onChange({ item: picked, expiryDate: '' })}
+            onClear={() => onChange({ item: null, expiryDate: '' })}
+            error={error('item')}
+          />
+          {item && message && <div id={ids.message}><FieldError>{message}</FieldError></div>}
+          {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
+        </div>
+        {/* Said when it arrives: the focus is in the quantity by then, past it. */}
+        <div aria-live="polite">
+          {item && available !== null && (
+            <p className="mt-3 text-sm font-semibold text-ink">{t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}</p>
+          )}
+        </div>
+      </div>
       <Field
         id={ids.qty}
         label={item ? isolateName(t, 'movements:entry.qtyWithUnit', item.unit) : t('movements:entry.qty')}

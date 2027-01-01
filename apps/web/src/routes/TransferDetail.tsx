@@ -1,6 +1,6 @@
 /* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
 /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, noteReference, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, TransferStatus, type LocaleValue } from '@raseed/shared';
@@ -46,6 +46,35 @@ function isBelow(typed: string, sent: string): boolean {
 function isAbove(typed: string, sent: string): boolean {
   if (!/^\d+(\.\d+)?$/.test(typed.trim())) return false;
   return dec(typed.trim()).greaterThan(dec(sent));
+}
+
+/**
+ * Enter goes on to the next quantity, its number selected as Tab selects it, and from the last one to the button. Only
+ * the button sends: a received quantity cannot be taken back.
+ */
+function onEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+  const from = event.target as HTMLElement;
+  // A key held down goes one step, not on into the button.
+  if (event.repeat) event.preventDefault();
+  if (event.repeat || !from.matches('input')) return;
+  event.preventDefault();
+  const boxes = [...event.currentTarget.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')];
+  const at = boxes.indexOf(from as HTMLInputElement);
+  const next = at < 0 ? undefined : boxes[at + 1];
+  if (next) {
+    next.focus();
+    next.select();
+  } else event.currentTarget.querySelector<HTMLElement>('button[type="submit"]')?.focus();
+}
+
+/** The form is off while it is sent, and that took the focus from the button (`id`): it goes back there when the send fails. */
+function useFocusBack(saving: boolean, id: string) {
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !saving && document.activeElement === document.body) document.getElementById(id)?.focus({ preventScroll: true });
+    wasSaving.current = saving;
+  }, [saving, id]);
 }
 
 /**
@@ -311,6 +340,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving, 'receive-submit');
   // D-047 and M22 Task 5: an edited received quantity holds the update banner's Reload and asks before leaving. No
   // allowLeave(): a receipt never navigates; it replaces this form with the result (onReceived, onQueued).
   const { guard } = useUnsavedChanges(view.lines.some((l) => qtys[l.id] !== l.sentQty));
@@ -392,39 +422,44 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
 
   return (
     <Card title={t('transfers:receive.title')}>
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
+      <form onSubmit={(event) => void submit(event)} onKeyDown={onEnter} noValidate className="space-y-4">
         <p className="text-sm text-ink-muted">{t('transfers:receive.hint')}</p>
         {failure && <Alert>{failure}</Alert>}
-        {view.lines.map((line) => {
-          const name = displayName(line.item, locale);
-          const below = isBelow(qtys[line.id] ?? '', line.sentQty);
-          return (
-            <div key={line.id} className={`space-y-1 rounded-control p-2 ${below ? 'border border-danger-700 bg-danger-50' : ''}`} data-short={below ? 'true' : undefined}>
-              <Field
-                id={`receive-${line.id}`}
-                label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
-                hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
-                error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
-                invalid={below}
-                required
-              >
-                <Input
-                  ltr
-                  className="min-h-11"
-                  inputMode="decimal"
-                  value={qtys[line.id] ?? ''}
-                  onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
-                />
-              </Field>
-              {below && <p className="text-xs font-semibold text-danger-700">{t('transfers:receive.belowSent')}</p>}
-            </div>
-          );
-        })}
-        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
-          <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
-        </Field>
+        {/* Nothing changes while it is sent: what was typed meanwhile would be neither in what was received nor on the form after it. */}
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          {view.lines.map((line) => {
+            const name = displayName(line.item, locale);
+            const below = isBelow(qtys[line.id] ?? '', line.sentQty);
+            return (
+              <div key={line.id} className={`space-y-1 rounded-control p-2 ${below ? 'border border-danger-700 bg-danger-50' : ''}`} data-short={below ? 'true' : undefined}>
+                <Field
+                  id={`receive-${line.id}`}
+                  label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
+                  hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
+                  error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
+                  invalid={below}
+                  required
+                >
+                  <Input
+                    ltr
+                    className="min-h-11"
+                    inputMode="decimal"
+                    enterKeyHint="next"
+                    value={qtys[line.id] ?? ''}
+                    onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+                  />
+                </Field>
+                {below && <p className="text-xs font-semibold text-danger-700">{t('transfers:receive.belowSent')}</p>}
+              </div>
+            );
+          })}
+          <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
+            <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
+          </Field>
+        </fieldset>
         <ReadOnlyReason />
-        <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+        <Button id="receive-submit" type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
       </form>
       {guard}
     </Card>
@@ -463,6 +498,7 @@ function RestForm({ view, offline, onAttempt, onReceived, onMoved, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving, 'rest-submit');
   const { guard } = useUnsavedChanges(short.some((l) => qtyOf(l) !== l.shortQty));
 
   const missing = view.lines.map((l) => l.shortQty).join();
@@ -510,40 +546,45 @@ function RestForm({ view, offline, onAttempt, onReceived, onMoved, onStale }: {
 
   return (
     <Card title={t('transfers:rest.title')}>
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
+      <form onSubmit={(event) => void submit(event)} onKeyDown={onEnter} noValidate className="space-y-4">
         <p className="text-sm text-ink-muted">{t('transfers:rest.hint')}</p>
         {failure && <Alert>{failure}</Alert>}
-        {short.map((line) => (
-          <Field
-            key={line.id}
-            id={`rest-${line.id}`}
-            label={t('transfers:rest.qty', { name: `\u2068${displayName(line.item, locale)}\u2069` })}
-            hint={t('transfers:rest.missing', { qty: formatQtyUnit(line.shortQty!, line.item.unit, locale) })}
-            error={bad.has(line.id) ? t('transfers:rest.errors.qty') : undefined}
-          >
+        {/* As in ReceiveForm: off while it is sent, or an edit made meanwhile would be dropped with the form (D-239). */}
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          {short.map((line) => (
+            <Field
+              key={line.id}
+              id={`rest-${line.id}`}
+              label={t('transfers:rest.qty', { name: `\u2068${displayName(line.item, locale)}\u2069` })}
+              hint={t('transfers:rest.missing', { qty: formatQtyUnit(line.shortQty!, line.item.unit, locale) })}
+              error={bad.has(line.id) ? t('transfers:rest.errors.qty') : undefined}
+            >
+              <Input
+                ltr
+                className="min-h-11"
+                inputMode="decimal"
+                enterKeyHint="next"
+                value={qtyOf(line)}
+                onChange={(event) => { commandId.current = null; setTyped((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+              />
+            </Field>
+          ))}
+          <Field id="rest-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:rest.errors.occurredAt') : undefined} required>
             <Input
               ltr
+              type="date"
               className="min-h-11"
-              inputMode="decimal"
-              value={qtyOf(line)}
-              onChange={(event) => { commandId.current = null; setTyped((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+              value={date}
+              min={view.receivedAt ? dayInZone(view.receivedAt, timeZone) : undefined}
+              max={dayInZone(new Date(), timeZone)}
+              onChange={(event) => { commandId.current = null; setDate(event.target.value); }}
             />
           </Field>
-        ))}
-        <Field id="rest-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:rest.errors.occurredAt') : undefined} required>
-          <Input
-            ltr
-            type="date"
-            className="min-h-11"
-            value={date}
-            min={view.receivedAt ? dayInZone(view.receivedAt, timeZone) : undefined}
-            max={dayInZone(new Date(), timeZone)}
-            onChange={(event) => { commandId.current = null; setDate(event.target.value); }}
-          />
-        </Field>
+        </fieldset>
         <ReadOnlyReason />
         {offline && <p role="status" className="text-sm text-warning-700">{t('transfers:rest.offline')}</p>}
-        <Button type="submit" writes loading={saving} disabled={offline} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
+        <Button id="rest-submit" type="submit" writes loading={saving} disabled={offline} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
       </form>
       {guard}
     </Card>

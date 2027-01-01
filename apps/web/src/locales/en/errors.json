@@ -121,7 +121,7 @@
   "STOCK_COUNT_ALREADY_OPEN": "This project already has an open stock count. Open it from the list, or cancel it to start another.",
   "STOCK_COUNT_CLOSED": "This stock count is already posted or cancelled, so it can no longer be changed.",
   "STOCK_COUNT_CHANGED": "The count or the stock changed since you reviewed it, so nothing was posted.",
-  "SERVER_BUSY": "Other entries are being saved right now, so this one was not. Wait a moment, then try again.",
+  "SERVER_BUSY": "The server is busy. Wait a moment, then try again.",
   "PAYMENT_ALREADY_RESOLVED": "This payment is already marked resolved. Reload the company page to see it.",
   "TERMS_NOT_ACCEPTED": "Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first.",
   "USER_DE_IDENTIFIED": "This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user.",

@@ -57,7 +57,7 @@ import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
+import { blurIntoSubmit, ignoreHeldEnter, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
@@ -1033,15 +1033,22 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
 
-          <ItemPicker required projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
-          {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
-          {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
-          {/* Not in a correction: the movement being replaced is still in the balance, so the figure would be short by it. */}
-          {mode === 'create' && item && available !== null && (
-            <p id={availableId} className="text-sm font-semibold text-ink">
-              {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
-            </p>
-          )}
+          <div>
+            <div className="space-y-5">
+              <ItemPicker required nextId="movement-qty" projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+              {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
+              {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
+            </div>
+            {/* Said when it arrives: the focus is in the quantity by then, past it. Not in a correction: the movement being
+                replaced is still in the balance, so the figure would be short by it. */}
+            <div aria-live="polite">
+              {mode === 'create' && item && available !== null && (
+                <p id={availableId} className="mt-5 text-sm font-semibold text-ink">
+                  {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
+                </p>
+              )}
+            </div>
+          </div>
 
           {type === MovementType.ISSUE && projectLists && (
             <IssueFields
@@ -1065,7 +1072,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             invalid={overIssue}
             describedBy={[mode === 'create' && item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
-            <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
+            <QtyInput value={qty} onBlur={onQtyBlur} onKeyDown={ignoreHeldEnter} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
           </Field>
           {left !== null && item && (
             <p data-testid="movement-left" className="text-md text-ink-muted">{t('movements:entry.left', { qty: formatQtyUnit(left, item.unit, locale) })}</p>

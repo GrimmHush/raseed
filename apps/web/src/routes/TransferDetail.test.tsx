@@ -114,6 +114,29 @@ describe('TransferDetail', () => {
     expect(callsTo(mock, '/transfers/t1/receive')).toHaveLength(0);
   });
 
+  it('the receive form is off while it is sent and comes back as it was; Enter in a quantity goes to the button, never sends', async () => {
+    const u = userEvent.setup();
+    let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+    const mock = open({ '/transfers/t1': get(view()), '/transfers/t1/receive': () => new Promise((resolve) => { answer = resolve; }) });
+    const input = await screen.findByLabelText(/Received quantity for/);
+    await u.clear(input);
+    await u.type(input, '6{Enter}');
+    const button = screen.getByRole('button', { name: 'Confirm receipt' });
+    expect(button).toHaveFocus();
+    expect(callsTo(mock, '/transfers/t1/receive')).toHaveLength(0);
+
+    await u.keyboard('{Enter}');
+    await waitFor(() => expect(callsTo(mock, '/transfers/t1/receive')).toHaveLength(1));
+    expect(input).toBeDisabled();
+    expect(screen.getByLabelText('Date received')).toBeDisabled();
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => answer(reply(500, { code: 'INTERNAL' })));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(input).toBeEnabled();
+    expect(input).toHaveValue('6');
+    expect(button).toHaveFocus();
+  });
+
   it('canReceive false hides the receive form', async () => {
     open({ '/transfers/t1': get(view({ canReceive: false })) });
     expect(await screen.findByText('CEM-01')).toBeInTheDocument();
@@ -286,6 +309,48 @@ describe('TransferDetail: the rest of a short transfer (D-239)', () => {
     expect(ids[2]).not.toBe(ids[0]);
     // The edited one says what it thought was missing, so the server refuses it if the first did land.
     expect(bodyOf(callsTo(mock, REST)[2]).lines).toEqual([{ lineId: L1, qty: '2', missingQty: '4' }]);
+  });
+
+  it('nothing on the form can be changed while it is sent; when the send fails, it comes back as it was', async () => {
+    let answer: (r: ReturnType<typeof reply>) => void = () => undefined;
+    const mock = open({ '/transfers/t1': get(short()), [REST]: () => new Promise((resolve) => { answer = resolve; }) });
+    fireEvent.change(await qty(), { target: { value: '1' } });
+    await send();
+    await waitFor(() => expect(callsTo(mock, REST)).toHaveLength(1));
+    expect(await qty()).toBeDisabled();
+    expect(screen.getByLabelText('Date received')).toBeDisabled();
+    // A browser takes the focus off a button that is turned off.
+    act(() => (document.activeElement as HTMLElement).blur());
+
+    await act(async () => answer(reply(500, { code: 'INTERNAL' })));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(await qty()).toBeEnabled();
+    expect(await qty()).toHaveValue('1');
+    expect(screen.getByRole('button', { name: 'Receive the rest' })).toHaveFocus();
+  });
+
+  it('Enter goes on to the next quantity and from the last to the button, held down one step only; it never sends', async () => {
+    const both = short({ lines: [line, { ...full, receivedQty: '8', shortQty: '2', shortValue: '40.00' }] });
+    const mock = open({ '/transfers/t1': get(both), [REST]: reply(500, { code: 'INTERNAL' }) });
+    const u = userEvent.setup();
+    const [first, second] = await screen.findAllByLabelText(/Quantity arrived now/);
+    const button = screen.getByRole('button', { name: 'Receive the rest' });
+    for (const box of [first, second]) expect(box).toHaveAttribute('enterkeyhint', 'next');
+    await u.clear(first!);
+    await u.type(first!, '3{Enter}');
+    expect(second).toHaveFocus();
+    // What is typed replaces the figure filled in, as after Tab.
+    await u.keyboard('1');
+    expect(second).toHaveValue('1');
+    await u.keyboard('{Enter}');
+    expect(button).toHaveFocus();
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    await u.type(screen.getByLabelText('Date received'), '{Enter}');
+    expect(button).toHaveFocus();
+    expect(callsTo(mock, REST)).toHaveLength(0);
+    await u.keyboard('{Enter}');
+    await waitFor(() => expect(callsTo(mock, REST)).toHaveLength(1));
+    expect(bodyOf(callsTo(mock, REST)[0]).lines).toEqual([{ lineId: L1, qty: '3', missingQty: '4' }, { lineId: L2, qty: '1', missingQty: '2' }]);
   });
 
   it('is not offered when the server says the reader may not, or says nothing (a copy from before)', async () => {

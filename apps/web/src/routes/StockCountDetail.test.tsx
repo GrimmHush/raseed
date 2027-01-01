@@ -32,6 +32,7 @@ function open(handlers: Parameters<typeof stubApi>[0], role = 'STORES_MANAGER', 
 const saves = (init: RequestInit) => {
   const { lines } = bodyOf([null, init]) as { lines: { lineId: string; version: number; countedQty: string | null }[] };
   return reply(200, {
+    serverTime: new Date().toISOString(),
     lines: lines.map(({ lineId, version, countedQty }): StockCountLine => {
       const line = { ...(lineId === 'l1' ? CEMENT : SAND), version };
       return countedQty === null ? { ...line, version: version + 1 } : countedLine(line, countedQty, 'Saif');
@@ -45,6 +46,8 @@ const sentWhole = (mock: ReturnType<typeof stubApi>) => callsTo(mock, LINES).map
 const sent = (mock: ReturnType<typeof stubApi>) => sentWhole(mock).map((lines) => lines.map(({ countedAgoMs: _ago, ...line }) => line));
 /** The clock `ms` later, for what reads `Date.now()`. */
 const later = (ms: number) => { const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + ms); };
+/** Cement as this user's own save leaves it. */
+const own = (countedQty: string): StockCountLine => ({ ...countedLine(CEMENT, countedQty), countedBy: { id: 'u', name: 'Saif' } });
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('StockCountDetail', () => {
@@ -89,6 +92,196 @@ describe('StockCountDetail', () => {
       await userEvent.type(cement, '5', { initialSelectionStart: 0, initialSelectionEnd: 1 });
       await userEvent.tab();
       await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 1, countedQty: '5' }]]));
+    });
+
+    it('going into a box selects its number, so that typing it again replaces it; a second press places the caret', async () => {
+      const mock = open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '5'), countedLine(SAND, '12')] })), [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.click(cement);
+      await userEvent.keyboard('5{Enter}12{Enter}');
+      await waitFor(() => expect(sent(mock).flat().map((l) => l.countedQty)).toEqual(['5', '12']));
+      await userEvent.click(cement);
+      await userEvent.click(cement);
+      await userEvent.keyboard('0');
+      expect(cement).toHaveValue('50');
+    });
+
+    it('a save says when it was sent in the server\'s time, whatever this device\'s clock says', async () => {
+      const ahead = () => new Date(Date.now() + 3_600_000).toISOString();
+      const mock = open({ [AT]: () => reply(200, countView({ serverTime: ahead() })), [LINES]: saves });
+      await userEvent.type(await box(/CEM-01/), '97{Enter}');
+      await waitFor(() => expect(sent(mock)).toHaveLength(1));
+      const sentAt = Date.parse(bodyOf(callsTo(mock, LINES)[0]).sentAt as string);
+      expect(Math.abs(sentAt - Date.parse(ahead()))).toBeLessThan(5_000);
+    });
+
+    it('a save that takes long marks its counts before it is given up', async () => {
+      const slow = deferred<Reply>();
+      open({ [LINES]: () => slow.promise });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '97');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        fireEvent.blur(cement);
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(screen.queryByText('Not saved yet')).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+      slow.resolve(reply(200, { serverTime: new Date().toISOString(), lines: [own('97')] }));
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+    });
+
+    it('a finished count is sent though the focus came back to its box, and the connection is not said to be missing', async () => {
+      let down = true;
+      const mock = open({ [LINES]: (init) => { if (down) throw new TypeError('offline'); return saves(init); } });
+      await userEvent.type(await box(/SND-01/), '22{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.type(await box(/CEM-01/), '11{Enter}');
+      expect(await box(/SND-01/)).toHaveFocus();
+      down = false;
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l2', version: 0, countedQty: '22' }, { lineId: 'l1', version: 0, countedQty: '11' }]));
+      await waitFor(() => expect(screen.queryByText(/No connection/)).toBeNull());
+      expect(screen.getByText('2 of 2 counted')).toBeInTheDocument();
+    });
+
+    it('a clash stays until it is answered, whatever is typed in the box meanwhile', async () => {
+      let calls = 0;
+      const mock = open({ [LINES]: (init) => (++calls === 1 ? reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '30', 'Otieno')] } }) : saves(init)) });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '7{Enter}');
+      await screen.findByText(/here meanwhile/);
+      await userEvent.type(cement, '12{Enter}');
+      expect(screen.getByText(/here meanwhile/)).toBeInTheDocument();
+      expect(calls).toBe(1);
+      await userEvent.click(button('Save mine'));
+      await waitFor(() => expect(sent(mock)[1]).toEqual([{ lineId: 'l1', version: 1, countedQty: '12' }]));
+    });
+
+    it('a count of someone else that arrives with Add an item under an unsaved one is a clash too', async () => {
+      let down = true;
+      const theirs = countedLine(CEMENT, '40', 'Otieno');
+      const mock = open({
+        [`${AT}/items`]: reply(201, theirs),
+        '/catalog/items?q=cem': reply(200, { items: [{ ...CEMENT.item, categoryId: 'c', minQty: null, active: true }], nextCursor: null }),
+        [LINES]: () => { if (down) throw new TypeError('offline'); return reply(409, { code: 'STALE_WRITE', details: { current: [theirs] } }); },
+      });
+      await userEvent.type(await box(/CEM-01/), '77{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.click(button('Add an item'));
+      await userEvent.type(await screen.findByRole('combobox'), 'cem');
+      await userEvent.click(await screen.findByRole('option', { name: /CEM-01/ }));
+      await waitFor(async () => expect(await box(/CEM-01/)).toHaveFocus());
+      down = false;
+      await userEvent.keyboard('{Enter}');
+      expect(await screen.findByText(/counted .*40.* here meanwhile/)).toHaveTextContent('Otieno');
+      expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 0, countedQty: '77' }]);
+    });
+
+    it('a correction replaces this sheet\'s own count whose answer was lost, without a question', async () => {
+      let calls = 0;
+      const mock = open({ [LINES]: (init) => {
+        calls += 1;
+        if (calls === 1) throw new TypeError('offline');
+        return calls === 2 ? reply(409, { code: 'STALE_WRITE', details: { current: [own('5')] } }) : saves(init);
+      } });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '5{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.type(cement, '57{Enter}');
+      await waitFor(() => expect(sent(mock)).toEqual([
+        [{ lineId: 'l1', version: 0, countedQty: '5' }], [{ lineId: 'l1', version: 0, countedQty: '57' }], [{ lineId: 'l1', version: 1, countedQty: '57' }],
+      ]));
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+      expect(screen.queryByText(/here meanwhile/)).toBeNull();
+    });
+
+    it.each([['the first', '5', 4], ['the second', '57', 3]])('two saves lost in a row, of which %s was saved: no question, and the last number stands', async (_which, landed, needed) => {
+      let calls = 0;
+      const mock = open({ [LINES]: (init) => {
+        calls += 1;
+        if (calls <= 2) throw new TypeError('offline');
+        return calls === 3 ? reply(409, { code: 'STALE_WRITE', details: { current: [own(landed)] } }) : saves(init);
+      } });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '5{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.type(cement, '57{Enter}');
+      await waitFor(() => expect(calls).toBe(2));
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+      expect(cement).toHaveValue('57');
+      expect(screen.queryByText(/here meanwhile/)).toBeNull();
+      expect(sent(mock)).toHaveLength(needed);
+    });
+
+    it('a count taken back after its answer was lost is cleared on the server too', async () => {
+      let calls = 0;
+      const mock = open({ [LINES]: (init) => {
+        calls += 1;
+        if (calls === 1) throw new TypeError('offline');
+        return calls === 2 ? reply(409, { code: 'STALE_WRITE', details: { current: [own('5')] } }) : saves(init);
+      } });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '5{Enter}');
+      await screen.findByText('Not saved yet');
+      await userEvent.clear(cement);
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock).slice(1)).toEqual([
+        [{ lineId: 'l1', version: 0, countedQty: null }], [{ lineId: 'l1', version: 1, countedQty: null }],
+      ]));
+      expect(await screen.findByText('0 of 2 counted')).toBeInTheDocument();
+      expect(cement).toHaveValue('');
+      expect(screen.queryByText('Not saved yet')).toBeNull();
+    });
+
+    it('"Save mine" that finds no connection is not asked about again when it is sent later', async () => {
+      let calls = 0;
+      const theirs = countedLine(CEMENT, '30', 'Otieno');
+      const mock = open({ [LINES]: (init) => {
+        calls += 1;
+        if (calls === 2) throw new TypeError('offline');
+        const [line] = bodyOf([null, init]).lines as SentLine[];
+        return line!.version === 0 ? reply(409, { code: 'STALE_WRITE', details: { current: [theirs] } }) : saves(init);
+      } });
+      await userEvent.type(await box(/CEM-01/), '7{Enter}');
+      await userEvent.click(await screen.findByRole('button', { name: 'Save mine' }));
+      await screen.findByText('Not saved yet');
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 1, countedQty: '7' }]));
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+      expect(calls).toBe(3);
+      expect(screen.queryByText(/here meanwhile/)).toBeNull();
+    });
+
+    it('a number interrupted by another app goes on where it was left', async () => {
+      const mock = open({ [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '1');
+      // The window loses the focus and gets it back; the box stays the page's active element.
+      fireEvent.blur(cement);
+      await waitFor(() => expect(sent(mock)).toHaveLength(1));
+      fireEvent.focus(cement);
+      await userEvent.keyboard('2{Enter}');
+      await waitFor(() => expect(sent(mock)[1]).toEqual([{ lineId: 'l1', version: 1, countedQty: '12' }]));
+    });
+
+    it('a count cancelled by someone else while it is typed in leaves nothing to save', async () => {
+      let reads = 0;
+      const lines = [countedLine(CEMENT, '5', 'Otieno'), SAND];
+      open({
+        [AT]: () => reply(200, ++reads === 1 ? countView({ lines }) : countView({ lines, status: 'CANCELLED', canCount: false, canPost: false, canCancel: false })),
+        [LINES]: reply(409, { code: 'STOCK_COUNT_CLOSED', details: { status: 'CANCELLED' } }),
+      });
+      await userEvent.type(await box(/CEM-01/), '51{Enter}');
+      expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+      expect(screen.queryByText('Not saved yet')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+      expect(screen.getByText(/^Counted by .*Otieno/)).toBeInTheDocument();
+      expect(screen.getAllByText(/already posted or cancelled/)).toHaveLength(1);
     });
 
     it('a count that failed is marked, goes with the next one that is saved, and keeps its own moment', async () => {
@@ -136,12 +329,12 @@ describe('StockCountDetail', () => {
       await userEvent.type(await box(/SND-01/), '40');
       await userEvent.tab();
       await userEvent.type(cement, '7');
-      slow.resolve(reply(200, { lines: [countedLine(CEMENT, '9', 'Saif')] }));
+      slow.resolve(reply(200, { serverTime: new Date().toISOString(), lines: [countedLine(CEMENT, '9', 'Saif')] }));
       expect(await screen.findByText('2 of 2 counted')).toBeInTheDocument();
       expect(sent(mock)[1]).toEqual([{ lineId: 'l2', version: 0, countedQty: '40' }]);
       await userEvent.type(cement, '5');
       await userEvent.tab();
-      await waitFor(() => expect(sent(mock)[2]).toEqual([{ lineId: 'l1', version: 1, countedQty: '975' }]));
+      await waitFor(() => expect(sent(mock)[2]).toEqual([{ lineId: 'l1', version: 1, countedQty: '75' }]));
     });
 
     it('a phone put down with the last box still active sends its count when the connection returns', async () => {
@@ -171,8 +364,8 @@ describe('StockCountDetail', () => {
       expect(sent(mock)).toHaveLength(2);
     });
 
-    it('a failed count that is taken back leaves no failure behind for the next one', async () => {
-      open({ [LINES]: () => { throw new TypeError('offline'); } });
+    it('a refused count that is taken back leaves no failure behind for the next one', async () => {
+      open({ [LINES]: reply(429, { code: 'RATE_LIMITED' }) });
       const cement = await box(/CEM-01/);
       await userEvent.type(cement, '97');
       await userEvent.tab();
@@ -234,6 +427,27 @@ describe('StockCountDetail', () => {
       expect(sentWhole(mock)[1]![0]!.countedAgoMs).toBeLessThan(5_000);
     });
 
+    it('a paper count is dated to the time given, whatever the screen learns of the clocks before it is sent', async () => {
+      const slow = deferred<Reply>();
+      const inServerTime = (apart: number) => new Date(Date.now() + apart).toISOString();
+      const mock = open({
+        [AT]: () => reply(200, countView({ createdAt: '2026-12-20T07:00:00.000Z', serverTime: inServerTime(7_000) })),
+        [LINES]: (init) => (sentWhole(mock).length === 1 ? slow.promise : saves(init)),
+      });
+      const cement = await box(/CEM-01/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'I am typing in a paper sheet' }));
+      fireEvent.change(screen.getByLabelText('When the paper was counted'), { target: { value: '2026-12-20T11:00' } });
+      await userEvent.type(cement, '97{Enter}40');
+      slow.resolve(reply(200, { serverTime: inServerTime(3_000), lines: [own('97')] }));
+      expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(sentWhole(mock)).toHaveLength(2));
+      for (const call of callsTo(mock, LINES)) {
+        const { sentAt, lines } = bodyOf(call) as unknown as { sentAt: string; lines: SentLine[] };
+        expect(Date.parse(sentAt) - lines[0]!.countedAgoMs).toBe(Date.parse('2026-12-20T08:00:00.000Z'));
+      }
+    });
+
     it('the same number someone else counted earlier is saved again, for its time', async () => {
       const mock = open({ [LINES]: (init) => (sentWhole(mock).length === 1 ? reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '97', 'Otieno')] } }) : saves(init)) });
       await userEvent.type(await box(/CEM-01/), '97');
@@ -262,10 +476,10 @@ describe('StockCountDetail', () => {
       await userEvent.type(cement, '9');
       await userEvent.tab();
       await waitFor(() => expect(calls).toBe(1));
-      await userEvent.type(cement, '7');
+      await userEvent.type(cement, '97');
       await userEvent.tab();
       expect(calls).toBe(1);
-      slow.resolve(reply(200, { lines: [countedLine(CEMENT, '9', 'Saif')] }));
+      slow.resolve(reply(200, { serverTime: new Date().toISOString(), lines: [countedLine(CEMENT, '9', 'Saif')] }));
       await waitFor(() => expect(sent(mock)).toHaveLength(2));
       expect(sent(mock)[1]).toEqual([{ lineId: 'l1', version: 1, countedQty: '97' }]);
       await waitFor(() => expect(cement).toHaveValue('97'));
@@ -455,13 +669,27 @@ describe('StockCountDetail', () => {
       const mock = open({
         [AT]: counted,
         [LINES]: saves,
-        [`${AT}/review`]: () => reply(200, ++reads === 1 ? countReview({ lines: [{ ...cement!, enteredSince: true }, sand!] }) : countReview({ differences: 0, value: '0', lines: [{ ...cement!, bookQty: '97', difference: '0', value: '0' }, sand!] })),
+        [`${AT}/review`]: () => reply(200, ++reads === 1 ? countReview({ lines: [{ ...cement!, version: 4, enteredSince: true }, sand!] }) : countReview({ differences: 0, value: '0', lines: [{ ...cement!, bookQty: '97', difference: '0', value: '0' }, sand!] })),
       });
       await toReview();
       expect(await screen.findByText('Counted \u20662026-12-20 11:00\u2069')).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: /^Counted again: still .*97/ }));
       expect(await screen.findByText(/Every counted item agrees/)).toBeInTheDocument();
-      expect(sentWhole(mock)).toEqual([[{ lineId: 'l1', version: 1, countedQty: '97', countedAgoMs: 0 }]]);
+      // At the version the review shows: someone counted it after this sheet was read.
+      expect(sentWhole(mock)).toEqual([[{ lineId: 'l1', version: 4, countedQty: '97', countedAgoMs: 0 }]]);
+    });
+
+    it('counting again after a press that was saved though its answer was lost is no clash', async () => {
+      const [cement, sand] = countReview().lines;
+      open({
+        [AT]: counted,
+        [LINES]: () => reply(409, { code: 'STALE_WRITE', details: { current: [{ ...own('97.000'), version: 2 }] } }),
+        [`${AT}/review`]: reply(200, countReview({ lines: [{ ...cement!, enteredSince: true }, sand!] })),
+      });
+      await toReview();
+      await userEvent.click(await screen.findByRole('button', { name: /^Counted again: still .*97/ }));
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Counted again: still .*97/ })).toBeEnabled());
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('a stock that changed since is read again before it can be posted', async () => {
