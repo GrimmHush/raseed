@@ -68,7 +68,9 @@ function detailsOf(row: CardForPrint['rows'][number], input: CardPrintInput, sep
     ...input.customFields.map((def) => {
       const value = ownField(custom, def.key);
       const label = (input.locale === 'ar' ? def.labelAr || def.labelEn : def.labelEn || def.labelAr) || def.key;
-      return labelled(label, value === null || value === undefined ? null : String(value));
+      const part = labelled(label, value === null || value === undefined ? null : String(value));
+      // The whole part too: two labels in the other language side by side would otherwise run together, and a value with the wrong one.
+      return part && isolated(part);
     }),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(separator) : null;

@@ -23,8 +23,9 @@ but no screen showed them. Items had a search and no filters.
 - **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
   with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
   wants them as separate Excel columns has to split the text.
-  In the PDF each value, and each part of a place, keeps its own direction, so a floor number stays after an Arabic block; the workbook's cells have no
-  invisible marks. A field's value is read only where the entry itself holds it (`ownField`), so a field named "Constructor" is blank until filled in.
+  In the PDF each value, each part of a place and each custom field keeps its own direction, so a floor number stays after an Arabic block and a value
+  beside its label; the workbook's cells have no invisible marks. A field's value is read only where the entry itself holds it (`ownField`), so a field
+  named "Constructor" is blank until filled in.
 - **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
 - **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
   checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.

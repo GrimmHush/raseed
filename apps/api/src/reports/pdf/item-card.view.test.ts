@@ -34,15 +34,15 @@ describe('itemCardReport details (D-237)', () => {
     ]);
     expect(printed.columns.map((c) => c.key)).toContain('details');
     expect(printed.rows.map((r) => r.details)).toEqual([
-      'Supplier: \u2068Bamburi\u2069, Delivery note: \u2068DN-42\u2069, Truck plate: \u2068KDA 123X\u2069',
+      'Supplier: \u2068Bamburi\u2069, Delivery note: \u2068DN-42\u2069, \u2068Truck plate: \u2068KDA 123X\u2069\u2069',
       'Location: \u2068A\u2069 / \u20682\u2069 / \u2068Slab\u2069, Supervisor: \u2068Omar\u2069',
       null,
     ]);
   });
 
   it("uses the reader's language, and the other label when a field has one only", () => {
-    expect(report([row({ customFields: { truck: '7', gate: '3' } })], 'ar').rows[0]!.details).toBe('رقم الشاحنة: \u20687\u2069، البوابة: \u20683\u2069');
-    expect(report([row({ customFields: { gate: '3' } })]).rows[0]!.details).toBe('البوابة: \u20683\u2069');
+    expect(report([row({ customFields: { truck: '7', gate: '3' } })], 'ar').rows[0]!.details).toBe('\u2068رقم الشاحنة: \u20687\u2069\u2069، \u2068البوابة: \u20683\u2069\u2069');
+    expect(report([row({ customFields: { gate: '3' } })]).rows[0]!.details).toBe('\u2068البوابة: \u20683\u2069\u2069');
   });
 
   it.each(['en', 'ar'] as const)('keeps an Arabic block before the floor number after it (%s)', (locale) => {
@@ -50,8 +50,14 @@ describe('itemCardReport details (D-237)', () => {
     expect(details).toContain(': \u2068عمارة ب\u2069 / \u20682\u2069 / \u206812\u2069 / \u2068Slab 3\u2069');
   });
 
+  // Unisolated, an Arabic reader gets "Ali :Truck plate: KDA 123X، Driver": the last value beside the first label.
+  it('keeps each value beside its own label when the fields are labelled in the other language only', () => {
+    const gateAndConstructor = report([row({ customFields: { gate: '3', constructor: 'Ali' } })], 'ar').rows[0]!.details!;
+    expect(gateAndConstructor.split('، ')).toEqual(['\u2068البوابة: \u20683\u2069\u2069', '\u2068Constructor: \u2068Ali\u2069\u2069']);
+  });
+
   it('prints nothing for a field whose key is "constructor" until an entry holds a value for it', () => {
-    expect(report([row({ customFields: { truck: '7' } })]).rows[0]!.details).toBe('Truck plate: \u20687\u2069');
-    expect(report([row({ customFields: { constructor: 'Ali' } })]).rows[0]!.details).toBe('Constructor: \u2068Ali\u2069');
+    expect(report([row({ customFields: { truck: '7' } })]).rows[0]!.details).toBe('\u2068Truck plate: \u20687\u2069\u2069');
+    expect(report([row({ customFields: { constructor: 'Ali' } })]).rows[0]!.details).toBe('\u2068Constructor: \u2068Ali\u2069\u2069');
   });
 });
