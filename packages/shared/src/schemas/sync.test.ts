@@ -52,8 +52,26 @@ describe('syncResponseSchema (final wave M-3)', () => {
     expect(parsed.success).toBe(true);
     expect(parsed.data?.results.map((r) => r.status)).toEqual(['DEFERRED', 'APPLIED']);
   });
-  it('still refuses a result with no status or no id', () => {
-    expect(syncResponseSchema.safeParse({ results: [{ id: 'a' }] }).success).toBe(false);
-    expect(syncResponseSchema.safeParse({ results: [{ status: 'APPLIED' }] }).success).toBe(false);
+  it('leaves out a result with no status or no id, and keeps the ones beside it (D-245)', () => {
+    const parsed = syncResponseSchema.safeParse({
+      results: [{ id: 'a' }, { id: 'b', status: 'APPLIED' }, { status: 'APPLIED' }, null, 'text', { id: 'c', status: 'REJECTED', code: 'X' }],
+    });
+    expect(parsed.data?.results.map((r) => r.id)).toEqual(['b', 'c']);
+  });
+  it('keeps a refusal whose explanation it cannot read, without the explanation (D-245)', () => {
+    const parsed = syncResponseSchema.safeParse({
+      results: [
+        { id: 'a', status: 'REJECTED', code: 'CUSTOM_FIELD_INVALID', fields: [{ key: 'gate', reason: 'REQUIRED' }] },
+        { id: 'b', status: 'REJECTED', code: 'X', details: 'text' },
+      ],
+    });
+    expect(parsed.data?.results).toEqual([
+      { id: 'a', status: 'REJECTED', code: 'CUSTOM_FIELD_INVALID' },
+      { id: 'b', status: 'REJECTED', code: 'X' },
+    ]);
+  });
+  it('still refuses an answer that is not a list of results', () => {
+    expect(syncResponseSchema.safeParse({}).success).toBe(false);
+    expect(syncResponseSchema.safeParse({ results: 'text' }).success).toBe(false);
   });
 });
