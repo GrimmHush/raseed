@@ -34,6 +34,7 @@ import { MovementsService } from './movements.service';
 const returnableQuery = new ZodValidationPipe(
   z.object({ projectId: z.string().uuid(), itemId: z.string().uuid() }),
 );
+const suppliersQuery = new ZodValidationPipe(z.object({ projectId: z.string().uuid() }));
 const idParam = new ZodValidationPipe(z.string().uuid());
 
 type Movement = Awaited<ReturnType<MovementsService['read']>>;
@@ -120,6 +121,13 @@ export class MovementsController {
   @Roles(...RETURNABLE_ISSUE_READERS)
   returnableIssues(@Query(returnableQuery) q: { projectId: string; itemId: string }) {
     return this.movements.returnableIssues(q.projectId, q.itemId);
+  }
+
+  /** M38 (D-242): supplier names already used in the project, for the entry screen to suggest. */
+  @Get('suppliers')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  async suppliers(@Query(suppliersQuery) q: { projectId: string }) {
+    return { suppliers: await this.movements.suppliers(q.projectId) };
   }
 
   /**

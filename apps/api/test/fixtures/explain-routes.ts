@@ -16,6 +16,7 @@ export const EXPLAIN_ROUTES: readonly string[] = [
   'GET /items/:itemId/project-settings',
   'GET /stock/balance',
   'GET /movements/returnable-issues',
+  'GET /movements/suppliers',
   'GET /transfers',
   'GET /transfers/destinations',
   'GET /transfers/:id',

@@ -10,7 +10,7 @@ import { FONT_STACK, fontFaceCss } from '../src/reports/pdf/fonts';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { readPdfText } from './helpers/pdf-text';
-import { forgeAccess } from './helpers/tenants';
+import { forgeAccess, makeTenant } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
 const EASTERN_DIGITS = new RegExp('[\u0660-\u0669\u06F0-\u06F9]');
@@ -570,7 +570,7 @@ describe('reports', () => {
     }
     const sumOf = (values: (string | null | undefined)[]) => values.reduce((s, v) => s.plus(dec(v ?? 0)), dec(0)).toString();
 
-    it('stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void', async () => {
+    it('stock on hand, valuation, movers, purchases and consumption equal the item card for two items in two projects, one with a transfer and a void', async () => {
       await stockFixture();
       // The transfer A -> B (2 bags) arrives whole; B issues one of them.
       const transferId = ((await get('/transfers', sm.token).expect(200)).body.items as { id: string }[])[0]!.id;
@@ -587,11 +587,12 @@ describe('reports', () => {
       const scopes: (string | null)[] = [projectA, projectB, null];
       for (const scope of scopes) {
         const q: Record<string, string> = scope ? { projectId: scope } : {};
-        const [soh, valuation, movers, consumption] = await Promise.all([
+        const [soh, valuation, movers, consumption, purchases] = await Promise.all([
           report('STOCK_ON_HAND', q, sm.token),
           report('STOCK_VALUATION', q, sm.token),
           report('MOVERS', { ...q, ...period }, sm.token),
           report('CONSUMPTION', { ...q, ...period }, sm.token),
+          report('PURCHASES', { ...q, ...period }, sm.token),
         ]);
         for (const [itemId, code] of [[tile, 'TIL-01'], [cem, 'CEM-01']] as const) {
           // The card over the same 30-day window as movers and consumption (T16 minor), so its rows are what they summed.
@@ -614,6 +615,16 @@ describe('reports', () => {
             issues: String(issues.length),
             qty: sumOf(issues.map((r) => r.qty)),
             value: sumOf(issues.map((r) => r.totalValue)),
+          });
+
+          // Purchases (D-242): the card's live receipts; a transfer in is not one.
+          const receipts = live('RECEIPT');
+          const bought = byCode(purchases.rows, code);
+          expect({ where, n: sumOf(bought.map((l) => l.receipts)), qty: sumOf(bought.map((l) => l.qty)), value: sumOf(bought.map((l) => l.value)) }).toEqual({
+            where,
+            n: String(receipts.length),
+            qty: sumOf(receipts.map((r) => r.qty)),
+            value: sumOf(receipts.map((r) => r.totalValue)),
           });
 
           // Consumption: the card's live issues less its live returns from site, over every block and element.
@@ -780,6 +791,189 @@ describe('reports', () => {
       expect(ar.title).toBe('المرتجعات');
       expect(one(ar.rows, 'TIL-01')).toMatchObject({ reason: 'تالف', type: 'مرتجع من الموقع', name: 'بلاط أرضي' });
       expect(one(ar.rows, 'CEM-01').reason).toBe('أخرى');
+    });
+  });
+
+  describe('purchases by supplier (D-242)', () => {
+    const november = { from: '2026-11-01', to: '2026-11-30' };
+    const at = (day: number, time = '08:00:00.000') => `2026-11-${String(day).padStart(2, '0')}T${time}Z`;
+    /** A receipt in project A on a day of November, of tiles at 10 unless it says otherwise; its id. */
+    const bought = async (supplier: string | undefined, day: number, body: Record<string, unknown> = {}) =>
+      (await receipt({ itemId: tile, qty: '1', occurredAt: at(day), ...(supplier === undefined ? {} : { supplier }), ...body })).body.id as string;
+    const unpriced = { unitPrice: undefined };
+    const figures = (r: Result) => r.rows.map((x) => [x.supplier, x.code, x.receipts, x.qty, x.value, x.unpricedReceipts]);
+    const isolated = (name: string) => `\u2068${name}\u2069`;
+
+    it('adds up receipts per supplier and item: spellings joined in both languages, other names apart, no supplier last', async () => {
+      await bought('Bamburi Cement', 10, { qty: '10' });
+      await bought('BAMBURI cement', 11, { qty: '5', unitPrice: '12' });
+      await bought('Bamburi Cement', 12, { itemId: cem, qty: '3', unitPrice: '500' });
+      await bought('Bamburi Cement Ltd', 12, { qty: '2' });
+      // Used once each, so the later one is shown.
+      await bought('شركة الأمل', 13, { unitPrice: '1' });
+      await bought('شركه الامل', 14, { qty: '2', unitPrice: '1' });
+      await bought('مؤسسة الأمل', 14, { unitPrice: '2' });
+      // The largest value, and still last: it is no supplier.
+      await bought(undefined, 15, { qty: '900' });
+      // Not bought from anyone: none of these is a purchase.
+      await issue({ itemId: tile, qty: '1', occurredAt: at(16) });
+      await post(
+        '/movements/return-to-supplier',
+        { projectId: projectA, itemId: tile, qty: '4', occurredAt: at(17), returnReason: 'DAMAGED', supplier: 'Bamburi Cement' },
+        sm.token,
+      ).expect(201);
+
+      const r = await report('PURCHASES', { projectId: projectA, ...november }, sm.token);
+      expect(r.title).toBe('Purchases by supplier');
+      expect(r.filters).toMatchObject({ ...november, projectName: 'Site A' });
+      expect(r.columns.map((c) => c.key)).toEqual(['supplier', 'code', 'name', 'unit', 'receipts', 'qty', 'value', 'unpricedReceipts']);
+      expect(figures(r)).toEqual([
+        ['Bamburi Cement', 'CEM-01', '1', '3', '1500', '0'],
+        ['Bamburi Cement', 'TIL-01', '2', '15', '160', '0'],
+        ['Bamburi Cement', null, '3', null, '1660', '0'],
+        ['Bamburi Cement Ltd', 'TIL-01', '1', '2', '20', '0'],
+        ['Bamburi Cement Ltd', null, '1', null, '20', '0'],
+        ['شركه الامل', 'TIL-01', '2', '3', '3', '0'],
+        ['شركه الامل', null, '2', null, '3', '0'],
+        ['مؤسسة الأمل', 'TIL-01', '1', '1', '2', '0'],
+        ['مؤسسة الأمل', null, '1', null, '2', '0'],
+        ['No supplier', 'TIL-01', '1', '900', '9000', '0'],
+        ['No supplier', null, '1', null, '9000', '0'],
+      ]);
+      expect(r.rows[0]).toMatchObject({ rowKind: 'ITEM', itemId: cem, name: 'Cement bag', unit: 'bag' });
+      expect(r.rows[2]).toMatchObject({ rowKind: 'SUBTOTAL', itemId: null, name: 'Subtotal', unit: null });
+      expect(r.totals).toEqual({ receipts: '8', value: '10685', unpricedReceipts: '0' });
+      expect(r.provisional).toBe(false);
+      expect(r.notes).toEqual([
+        'Goods returned to suppliers are not taken off.',
+        `Spellings counted as one supplier: ${isolated('Bamburi Cement')} (${isolated('BAMBURI cement')}) · ${isolated('شركه الامل')} (${isolated('شركة الأمل')})`,
+      ]);
+
+      // Nothing stored changed.
+      expect(await ctx.owner.movement.count({ where: { companyId, type: 'RECEIPT', supplier: 'BAMBURI cement' } })).toBe(1);
+
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const ar = await report('PURCHASES', november, founder.token);
+      expect(ar.title).toBe('المشتريات حسب المورد');
+      expect(ar.rows[0]).toMatchObject({ supplier: 'Bamburi Cement', name: 'كيس أسمنت' });
+      expect(ar.rows.at(-1)).toMatchObject({ supplier: 'بدون مورد', name: 'المجموع الفرعي' });
+    });
+
+    it('a voided receipt is out, a corrected one counts once as corrected, and every line equals the item card', async () => {
+      await bought('Simba', 10, { qty: '10' });
+      const twice = await bought('Simba', 11, { qty: '10' });
+      await post(`/movements/${twice}/void`, { reason: 'entered twice' }, sm.token).expect(201);
+      const wrong = await bought('Twiga', 12, { qty: '7' });
+      await post(
+        `/movements/${wrong}/correct`,
+        {
+          reason: 'wrong supplier and quantity',
+          replacement: { projectId: projectA, itemId: tile, qty: '4', unitPrice: '12.3456', supplier: 'simba', occurredAt: at(12) },
+        },
+        sm.token,
+      ).expect(201);
+
+      const r = await report('PURCHASES', { projectId: projectA, ...november }, sm.token);
+      // 4 x 12.3456 = 49.3824, stored as 49.38.
+      expect(figures(r).map((x) => x.slice(1))).toEqual([
+        ['TIL-01', '2', '14', '149.38', '0'],
+        [null, '2', null, '149.38', '0'],
+      ]);
+      const card = (await get(`/items/${tile}/card?${new URLSearchParams({ projectId: projectA, ...november }).toString()}`, sm.token).expect(200)).body as {
+        rows: { type: string; voided: boolean; qty: string; totalValue: string }[];
+      };
+      const live = card.rows.filter((x) => x.type === 'RECEIPT' && !x.voided);
+      expect(live).toHaveLength(2);
+      expect(live.reduce((s, x) => s.plus(x.totalValue), dec(0)).toString()).toBe(r.rows[0]!.value);
+      expect(live.reduce((s, x) => s.plus(x.qty), dec(0)).toString()).toBe(r.rows[0]!.qty);
+    });
+
+    it('a receipt without a price is counted, its value blank and never 0.00, until the price comes', async () => {
+      const waiting = await bought('Simba', 10, { qty: '6', ...unpriced });
+      const query = { projectId: projectA, ...november };
+      const none = await report('PURCHASES', query, accA.token);
+      expect(figures(none)).toEqual([
+        ['Simba', 'TIL-01', '1', '6', null, '1'],
+        ['Simba', null, '1', null, null, '1'],
+      ]);
+      expect(none.totals).toEqual({ receipts: '1', unpricedReceipts: '1' });
+      expect(none.provisional).toBe(true);
+      expect(none.notes).toContain('Receipts without a price count in the receipts and the quantity. Their value is not included.');
+
+      // One priced beside it: the priced part shows, and a supplier with a value comes before one with none.
+      await bought('Simba', 11, { qty: '2' });
+      await bought('Abdi', 11, { qty: '1', ...unpriced });
+      const some = await report('PURCHASES', query, accA.token);
+      expect(figures(some)).toEqual([
+        ['Simba', 'TIL-01', '2', '8', '20', '1'],
+        ['Simba', null, '2', null, '20', '1'],
+        ['Abdi', 'TIL-01', '1', '1', null, '1'],
+        ['Abdi', null, '1', null, null, '1'],
+      ]);
+      expect(some.totals).toEqual({ receipts: '3', value: '20', unpricedReceipts: '2' });
+
+      await http().patch(`/movements/${waiting}/price`).set('authorization', `Bearer ${accA.token}`).send({ unitPrice: '5' }).expect(200);
+      const late = await report('PURCHASES', query, accA.token);
+      expect(late.rows[0]).toMatchObject({ supplier: 'Simba', receipts: '2', qty: '8', value: '50', unpricedReceipts: '0' });
+      expect(late.provisional).toBe(true);
+
+      // The one still waiting is on the 11th, so a period without it is settled.
+      expect((await report('PURCHASES', { projectId: projectA, from: '2026-11-10', to: '2026-11-10' }, accA.token)).provisional).toBe(false);
+    });
+
+    it('the period is company days: both edges of a day in Nairobi', async () => {
+      // 2026-11-19 in Nairobi runs from 21:00Z on the 18th to 20:59:59.999Z on the 19th.
+      await bought('Before', 18, { occurredAt: at(18, '20:59:59.999') });
+      await bought('First', 18, { occurredAt: at(18, '21:00:00.000') });
+      await bought('Last', 19, { occurredAt: at(19, '20:59:59.999') });
+      await bought('After', 19, { occurredAt: at(19, '21:00:00.000') });
+      const r = await report('PURCHASES', { projectId: projectA, from: '2026-11-19', to: '2026-11-19' }, sm.token);
+      expect(r.rows.filter((x) => x.rowKind === 'ITEM').map((x) => x.supplier)).toEqual(['First', 'Last']);
+      await get(`/reports/PURCHASES?projectId=${projectA}`, sm.token).expect(422);
+      expect(await report('PURCHASES', { from: '2020-01-01', to: '2020-01-31' }, sm.token)).toMatchObject({
+        rows: [],
+        totals: { receipts: '0', value: '0', unpricedReceipts: '0' },
+        provisional: false,
+      });
+    });
+
+    it('one project or all, by role, and never another company', async () => {
+      await bought('Simba', 10, { qty: '2' });
+      await bought('SIMBA', 11, { projectId: projectB, qty: '3' });
+      const other = await makeTenant(app, ctx, 'other');
+      const category = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Theirs' } });
+      const theirs = await ctx.owner.item.create({ data: { companyId: other.companyId, categoryId: category.id, code: 'THEIRS', nameEn: 'Theirs', unit: 'pcs' } });
+      await ctx.owner.movement.create({
+        data: {
+          companyId: other.companyId, projectId: other.projectId, itemId: theirs.id, type: 'RECEIPT', direction: 'IN', qty: 9, unitPrice: 9,
+          supplier: 'Simba', occurredAt: new Date(at(12)), createdById: other.userId,
+        },
+      });
+
+      for (const t of [sm.token, founder.token]) {
+        const all = await report('PURCHASES', november, t);
+        expect(all.rows.filter((x) => x.rowKind === 'ITEM').map((x) => [x.code, x.receipts, x.qty, x.value])).toEqual([['TIL-01', '2', '5', '50']]);
+        // One spelling in each project: alone, each is shown as it is written there, with nothing joined.
+        const b = await report('PURCHASES', { projectId: projectB, ...november }, t);
+        expect(b.rows[0]).toMatchObject({ supplier: 'SIMBA', qty: '3' });
+        expect(b.notes).toHaveLength(1);
+      }
+      const qs = (q: Record<string, string>) => new URLSearchParams({ ...q, ...november }).toString();
+      expect((await report('PURCHASES', { projectId: projectA, ...november }, accA.token)).rows[0]).toMatchObject({ supplier: 'Simba', qty: '2' });
+      await get(`/reports/PURCHASES?${qs({ projectId: projectB })}`, accA.token).expect(403);
+      await get(`/reports/PURCHASES?${qs({})}`, accA.token).expect(403);
+      for (const suffix of ['', '.xlsx', '.pdf']) {
+        await get(`/reports/PURCHASES${suffix}?${qs({ projectId: projectA })}`, skA.token).expect(403);
+      }
+      await get(`/reports/PURCHASES?${qs({ projectId: other.projectId })}`, sm.token).expect(404);
+    });
+
+    it('over the row cap is refused, subtotals counted', async () => {
+      await bought('Simba', 10);
+      await bought('Twiga', 10);
+      jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(3);
+      const res = await get(`/reports/PURCHASES?${new URLSearchParams(november).toString()}`, sm.token).expect(422);
+      expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { count: 4, limit: 3 } });
     });
   });
 
@@ -1024,6 +1218,7 @@ describe('reports', () => {
         'PLAN_VS_ACTUAL',
         'TRANSFERS',
         'RETURNS',
+        'PURCHASES',
         'AUDIT_LOG',
       ]) {
         const { res, wb } = await xlsx(id, period, founder.token);
@@ -1048,6 +1243,27 @@ describe('reports', () => {
       const sub = json.rows.findIndex((r) => r.rowKind === 'SUBTOTAL');
       expect(ws.getRow(sub + 2).font?.bold).toBe(true);
       expect(ws.getRow(json.rows.length + 3).getCell(valueCol).value).toBe(Number(json.totals!.value));
+    });
+
+    it('purchases by supplier: the JSON rows, a blank cell for an unpriced value, totals and notes (D-242)', async () => {
+      await receipt({ itemId: tile, supplier: 'Simba' });
+      await receipt({ itemId: cem, supplier: 'SIMBA', unitPrice: undefined });
+      const json = await report('PURCHASES', period, sm.token);
+      const { wb } = await xlsx('PURCHASES', period, sm.token);
+      const ws = wb.worksheets[0]!;
+      const col = (key: string) => json.columns.findIndex((c) => c.key === key) + 1;
+      expect(json.rows.map((r) => r.code)).toEqual(['CEM-01', 'TIL-01', null]);
+      json.rows.forEach((row, i) => {
+        expect(ws.getRow(i + 2).getCell(col('supplier')).value).toBe(row.supplier);
+        expect(ws.getRow(i + 2).getCell(col('value')).value).toBe(row.value === null ? null : Number(row.value));
+      });
+      const total = ws.getRow(json.rows.length + 3);
+      expect(total.getCell(1).value).toBe('Total');
+      expect(total.getCell(col('value')).value).toBe(1000);
+      expect(total.getCell(col('receipts')).value).toBe(2);
+      const firstCells: string[] = [];
+      ws.eachRow((row) => firstCells.push(String(row.getCell(1).value)));
+      for (const note of json.notes!) expect(firstCells).toContain(note);
     });
 
     it('movers: one sheet per section', async () => {
@@ -1138,9 +1354,16 @@ describe('reports', () => {
       expect(rtlRuns).not.toContain('كيس أسمنت');
     });
 
+    it('purchases by supplier prints its suppliers, subtotals and total (D-242)', async () => {
+      await receipt({ itemId: tile, supplier: 'Simba Traders' });
+      const json = await report('PURCHASES', period, sm.token);
+      const text = textOf((await pdf(`/reports/PURCHASES.pdf?${new URLSearchParams(period).toString()}`, sm.token)).body);
+      for (const word of ['Purchases by supplier', 'Simba Traders', 'Floor tile', 'Subtotal', formatMoney(json.totals!.value!, 'en')]) expect(text).toContain(word);
+    });
+
     it('routes .pdf for every report id and never lets :id swallow it', async () => {
       await stockFixture();
-      for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS', 'AUDIT_LOG']) {
+      for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS', 'PURCHASES', 'AUDIT_LOG']) {
         const { res, body } = await pdf(`/reports/${id}.pdf?${new URLSearchParams(period).toString()}`, founder.token);
         expect(res.headers['content-disposition']).toMatch(new RegExp(`filename="${id.toLowerCase().replace(/_/g, '-')}_[0-9]{4}-[0-9]{2}-[0-9]{2}[.]pdf"`));
         expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');

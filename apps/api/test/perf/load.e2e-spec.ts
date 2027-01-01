@@ -238,6 +238,7 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
       { route: 'GET /items/:itemId/project-settings', name: 'item-project-settings', path: `/items/${hotItemId}/project-settings`, caller: sm },
       { route: 'GET /stock/balance', name: 'stock-balance', path: `/stock/balance?itemId=${hotItemId}`, caller: sm },
       { route: 'GET /movements/returnable-issues', name: 'returnable-issues', path: `/movements/returnable-issues?projectId=${returnProject}&itemId=${returnItem}`, caller: sm },
+      { route: 'GET /movements/suppliers', name: 'movement-suppliers', path: `/movements/suppliers?projectId=${projectIds[0]}`, caller: sm },
       { route: 'GET /transfers', name: 'transfers', path: '/transfers', caller: sm },
       { route: 'GET /transfers/destinations', name: 'transfer-destinations', path: `/transfers/destinations?fromProjectId=${projectIds[0]}`, caller: sm },
       { route: 'GET /transfers/:id', name: 'transfer', path: `/transfers/${breadth.sampleTransferId}`, caller: sm },

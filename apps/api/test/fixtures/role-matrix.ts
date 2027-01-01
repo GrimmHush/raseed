@@ -182,6 +182,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /movements/return-from-site': tenant([SM, SK]),
   'POST /movements/return-to-supplier': tenant([SM, SK]),
   'GET /movements/returnable-issues': tenant([SM, SK]),
+  'GET /movements/suppliers': tenant([SM, SK]),
 
   'GET /plans': tenant('ANY'),
   'POST /plans': tenant([SM]),

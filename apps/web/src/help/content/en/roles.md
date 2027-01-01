@@ -26,6 +26,6 @@ Each project has a set number of seats, one for each person, and the Users scree
 
 # Reports by role
 
-Everyone can run stock on hand, plan against actual, transfers and returns. The accountant, stores manager and management also run stock valuation, fast and slow movers and consumption. The asset reports are for the stores manager and management, and the audit log is for management only.
+Everyone can run stock on hand, plan against actual, transfers and returns. The accountant, stores manager and management also run stock valuation, fast and slow movers, consumption and purchases by supplier. The asset reports are for the stores manager and management, and the audit log is for management only.
 
 See also [Recording movements](/help/movements) and [Billing](/help/billing).
