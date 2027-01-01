@@ -54,6 +54,47 @@ several ways.
 **Consequences.** Each saved movement writes two more index entries. Asking for a rare type in a very large company reads many rows per page. Cost if
 the whole screen is wrong: low, as it only reads and can be removed.
 
+## D-239 — The rest of a short transfer can be received (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-018, D-022 and D-126.
+
+**Context.** A transfer received short was final. Goods that came later could only be entered as an adjustment, without the sender's cost, and the
+shortfall stayed on the report.
+
+**Decision.**
+- **`POST /transfers/:id/receive-rest`** takes any of the short lines, each up to what is still missing, as often as needed. The transfer becomes
+  RECEIVED when nothing is missing, so the shortfall and its alert go by themselves. `receivedAt` and `receivedBy` stay the first receipt's. Cost if
+  wrong: who received a later part is on its movement and in the audit log only.
+- **Each part is one more TRANSFER_IN at the line's unit cost.** A later price at the sender re-costs every part, and `ledger-reconcile` checks every
+  part. The propagation bound stays "transfer lines plus one": a hop is a TRANSFER_OUT, and all its receipts are re-sourced in one step.
+- **Not dated before the first receipt,** to the instant. Cost if wrong: two phones whose clocks differ by minutes may see a refusal just after the
+  first receipt.
+- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`).
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+- New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
+
+**Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.
+
+## D-238 — An archived project can be restored (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Amends HANDOVER 5.5 and 5.6 in practice; extends D-049 and D-050.
+
+**Context.** Archiving was one way, and the screens said so. A project archived by mistake, or to fit a smaller plan for a while, was lost for new
+entries.
+
+**Decision.**
+- **Management restores,** not in read-only mode: unlike archiving, it adds usage.
+- **The plan's project limit and the project's seats must allow it,** today and from the next payment when a smaller plan is waiting (D-229).
+- **Extra seats return in the trial only.** After it they return as none: the card subscription was lowered at the archive, and a raise is bought
+  (D-050). The confirm says so. Cost if wrong: a company that archives by mistake buys its seats again for the rest of the period.
+- **Seats that waited for this project's next payment are forgotten,** or that payment would raise and charge for them.
+- **An open subscription quote is voided only when seats came back.** Invoices voided by the archive stay void.
+
+**Consequences.** ARCHIVED is no longer final: an unlocked read of it may refuse, and may never decide a write. An import refused because its project
+was archived stays refused; the file is uploaded again.
+
 ## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
 
 **Date:** 2027-01-01
