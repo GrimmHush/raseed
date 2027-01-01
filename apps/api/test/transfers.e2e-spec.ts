@@ -603,10 +603,10 @@ describe('transfers', () => {
       const { id, lineId } = await short();
       await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'PROFESSIONAL' } });
       await post(`/projects/${projectB}/archive`, {}, mgmt.token).expect(201);
-      expect((await get(`/transfers/${id}`, skB.token).expect(200)).body.canReceiveRest).toBe(false);
+      expect((await get(`/transfers/${id}`, skB.token).expect(200)).body).toMatchObject({ canReceiveRest: false, toArchived: true });
       expect((await rest(id, [{ lineId, qty: '10' }]).expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
       await post(`/projects/${projectB}/restore`, {}, mgmt.token).expect(201);
-      expect((await rest(id, [{ lineId, qty: '10' }]).expect(201)).body.status).toBe('RECEIVED');
+      expect((await rest(id, [{ lineId, qty: '10' }]).expect(201)).body).toMatchObject({ status: 'RECEIVED', toArchived: false });
     });
 
     it('a read-only company is refused', async () => {
@@ -886,6 +886,22 @@ describe('transfers', () => {
       const page2 = (await get(`/transfers?limit=1&cursor=${page1.nextCursor}`, mgmt.token).expect(200)).body;
       expect(page2.items.map((r: { id: string }) => r.id)).toEqual([first]);
       expect(page2.nextCursor).toBeNull();
+    });
+
+    it('refuses a cursor whose date the database cannot hold with 422, never a 500', async () => {
+      for (const far of ['+275760-09-13T00:00:00.000Z', '-271821-04-20T00:00:00.000Z', '+010000-01-01T00:00:00.000Z']) {
+        const cursor = Buffer.from(JSON.stringify([far, itemId])).toString('base64url');
+        const res = await get(`/transfers?cursor=${cursor}`, mgmt.token).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
+    });
+
+    it('the list refuses a cursor whose id is no uuid with 422, never a 500', async () => {
+      for (const id of ['-'.repeat(36), 'a'.repeat(36)]) {
+        const cursor = Buffer.from(JSON.stringify([new Date().toISOString(), id])).toString('base64url');
+        const res = await get(`/transfers?cursor=${cursor}`, mgmt.token).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
     });
   });
 

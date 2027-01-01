@@ -282,6 +282,15 @@ describe('MovementSeveral (D-240)', () => {
   });
 
   describe('Enter', () => {
+    it('a search that has no list yet keeps the focus', async () => {
+      const u = userEvent.setup();
+      openOnline({}, 'STORES_MANAGER');
+      const search = await screen.findByRole('combobox', { name: 'Find an item' });
+      await u.type(search, 'zzz{Enter}');
+      expect(search).toHaveFocus();
+      expect(search).toHaveValue('zzz');
+    });
+
     it('goes on to the next field and from the last one to Add item, which opens on its search; it never records', async () => {
       const u = userEvent.setup();
       const mock = openOnline({ '/movements/receipts': reply(201, { id: 'd', movements: [] }) }, 'STORES_MANAGER');

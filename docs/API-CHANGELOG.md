@@ -35,6 +35,7 @@ Routes are written without the `/api` prefix the web origin adds.
 `CLIENT_LEVEL` stays 2.
 
 - New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+  `receipts` counts receipt lines, one per item received.
 - New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
 
 ### All movements in one list (D-241)
@@ -43,6 +44,8 @@ Routes are written without the `/api` prefix the web origin adds.
 
 - New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
   `{ rows, nextCursor }`, newest first.
+- A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
+  So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
 ### Several items on one receipt or issue (D-240)
 
@@ -66,7 +69,7 @@ Routes are written without the `/api` prefix the web origin adds.
 - New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty, missingQty? }], clientCommandId? }`. 201 with the
   transfer, 200 on a replay. 409 `TRANSFER_NOT_SHORT` (new, `{ status }`) or `TRANSFER_LINES_MISMATCH`; 422 on `lines.N.qty` above what is missing, or
   when `missingQty` is no longer what is missing, or on `occurredAt` before the first receipt.
-- A transfer's view gains `canReceiveRest`, also in `GET /sync/reference`.
+- A transfer's view gains `canReceiveRest` and `toArchived`, also in `GET /sync/reference`.
 - New audit actions `PROJECT_RESTORED` and `TRANSFER_REST_RECEIVED`.
 
 ### Item details and filters (D-237)

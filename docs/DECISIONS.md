@@ -27,6 +27,7 @@ several ways.
   Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
 - **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
   elsewhere does.
+- **The count is of receipt lines and is named so.** A delivery of three items is three lines. The API field stays `receipts`.
 - **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
 - **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
   says so.
@@ -101,7 +102,9 @@ shortfall stayed on the report.
   first receipt.
 - **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
   the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
-- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
+  Without a signal the form stays, with its button off. What was typed outlives a lost signal and a re-read of the transfer; only a part received here
+  starts the form afresh.
+- **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored, and the page says so.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 
 **Consequences.** A line may have several TRANSFER_INs: code that looks for "the" TRANSFER_IN of a line is wrong.
@@ -137,6 +140,9 @@ but no screen showed them. Items had a search and no filters.
 - **Custom fields show under the movement on the item card,** as "Label: value", active fields only. The card's PDF and Excel gain a **Details** column
   with supplier, delivery note, place, supervisor and those fields, only when a row has any. Aggregated reports carry none. Cost if wrong: someone who
   wants them as separate Excel columns has to split the text.
+  In the PDF each value, each part of a place and each custom field keeps its own direction, so a floor number stays after an Arabic block and a value
+  beside its label; the workbook's cells have no invisible marks. A field's value is read only where the entry itself holds it (`ownField`), so a field
+  named "Constructor" is blank until filled in.
 - **The item's details are on its form and its card.** An edit sends only those that changed; `null` clears one.
 - **The picture is a link, never an image.** It is on someone else's server: the CSP allows no outside image and is not widened for it. The address is
   checked again where it is shown, and only http and https make a link. Cost if wrong: one more press to see the picture.

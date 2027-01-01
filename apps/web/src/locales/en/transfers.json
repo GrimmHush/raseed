@@ -93,6 +93,8 @@
     "done": "The stock was received.",
     "none": "Enter a quantity for at least one item.",
     "changed": "Part of this transfer has just been received. Check what is still missing.",
+    "offline": "This needs a connection. What you typed stays here.",
+    "archived": "{{project}} is archived. Once it is restored, the rest can be received here.",
     "errors": {
       "occurredAt": "Choose a date that is not before the first receipt and not in the future.",
       "qty": "Enter a quantity, no more than is missing."

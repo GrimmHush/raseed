@@ -296,6 +296,8 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     if (event.repeat) event.preventDefault();
     if (event.repeat || !from.matches('input, select')) return;
     event.preventDefault();
+    // A search still waiting for its list keeps the focus: going on would leave the words behind and no item chosen.
+    if (from.matches('[role="combobox"]') && (from as HTMLInputElement).value.trim() !== '') return;
     const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(`input, select, #${ADD_ID}:enabled`)];
     // Add item is off while a line has no item: on to that line's search.
     const open = lines.find((l) => l.item === null);

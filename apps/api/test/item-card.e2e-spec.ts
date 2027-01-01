@@ -696,6 +696,19 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
+    it.each(['+275760-09-13T00:00:00.000Z', '-271821-04-20T00:00:00.000Z', '+010000-01-01T00:00:00.000Z'])(
+      'rejects a cursor whose date the database cannot hold (%s) with 422, never a 500',
+      async (far) => {
+        await receipt(5, '10', '100');
+        const now = new Date().toISOString();
+        for (const instants of [[far, now], [now, far]]) {
+          const cursor = Buffer.from(JSON.stringify([...instants, itemId])).toString('base64url');
+          const res = await card(`?projectId=${projectId}&order=desc&cursor=${cursor}`).expect(422);
+          expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+        }
+      },
+    );
+
     it('rejects an itemId that is not a uuid, on the card and the balance', async () => {
       await card('', 'nope').expect(422);
       await get('/stock/balance?itemId=nope').expect(422);
