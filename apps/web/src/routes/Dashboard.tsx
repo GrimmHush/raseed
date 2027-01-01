@@ -42,6 +42,8 @@ export function shareOf(value: string, all: readonly { value: string }[]): numbe
 }
 
 type Ranking = 'topMovers' | 'bottomMovers';
+/** A line with nothing on it, as tall as the words that will take its place. */
+const KEPT_LINE = '\u00a0';
 
 /** The way on from a card, at its foot. */
 const CARD_LINK = 'mt-3 flex min-h-11 w-fit items-center text-md font-semibold text-brand-700 underline-offset-4 transition duration-150 hover:text-brand-800 hover:underline';
@@ -129,6 +131,8 @@ export function Dashboard() {
   const projectCount = data?.valueByProject.length ?? 0;
   // Known and none urgent, so it can be said; while the tiers are unknown the tile says nothing about them.
   const calm = data !== null && alertCounts !== null && urgent === 0;
+  // The line under a figure keeps its place until it is known, or three of them push the page down as they arrive.
+  const awaited = companyWide && data === null ? KEPT_LINE : undefined;
   const manager = session.user.role === Role.STORES_MANAGER;
   const showing = data?.[shown] ?? [];
 
@@ -156,7 +160,7 @@ export function Dashboard() {
             value={data ? money(data.totalStockValue) : dash}
             unit={data ? currencyLabel : undefined}
             to={companyWide ? valuationLink() : undefined}
-            hint={projectCount > 0 ? t('common:dashboard.inProjects', { count: projectCount, n: formatInt(projectCount, locale) }) : undefined}
+            hint={projectCount > 0 ? t('common:dashboard.inProjects', { count: projectCount, n: formatInt(projectCount, locale) }) : awaited}
             note={provisional(data?.totalStockValue)}
             noteTestId="provisional-badge"
           />
@@ -165,7 +169,7 @@ export function Dashboard() {
             value={data ? money(data.inTransitValue) : dash}
             unit={data ? currencyLabel : undefined}
             to={companyWide ? '/transfers?status=IN_TRANSIT' : undefined}
-            hint={data ? t('common:dashboard.inTransitHint') : undefined}
+            hint={data ? t('common:dashboard.inTransitHint') : awaited}
             note={provisional(data?.inTransitValue)}
             noteTestId="provisional-badge"
           />
@@ -175,7 +179,7 @@ export function Dashboard() {
             value={data ? formatInt(data.openAlertsCount, locale) : dash}
             to="/alerts"
             tone={data && urgent > 0 ? 'danger' : 'default'}
-            hint={calm ? t('common:dashboard.noUrgent') : undefined}
+            hint={calm ? t('common:dashboard.noUrgent') : companyWide && (data === null || alertCounts === null) ? KEPT_LINE : undefined}
             note={data && urgent > 0 ? t('common:dashboard.urgentAlerts', { count: urgent, n: formatInt(urgent, locale) }) : undefined}
             noteTone="danger"
             noteTestId="urgent-alerts"

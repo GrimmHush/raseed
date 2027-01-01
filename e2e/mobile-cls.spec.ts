@@ -110,6 +110,20 @@ test.describe('layout shift on a phone', () => {
       expect(cls).toBeLessThan(LIMIT);
     });
 
+    // The shell waits for the banners' reads, not for the figures: on a slow answer the page is up first, and the line under
+    // each figure once pushed it down (0.42, seen by chance in one CI run of many). Late on purpose, so it is seen each time.
+    test('/, verified, the figures late', async ({ page, context }) => {
+      await setVerified(true);
+      const fresh = await signedInPage(page, context);
+      await fresh.route(/\/api\/dashboard(\?|$)/, async (route) => {
+        await new Promise((done) => setTimeout(done, 1_200));
+        await route.continue();
+      });
+      const cls = await measureCls(fresh, '/');
+      await expect(fresh.getByText(enCommon.dashboard.inTransitHint)).toBeVisible();
+      expect(cls).toBeLessThan(LIMIT);
+    });
+
     test('/, unverified (the dashboard with the verify-email banner, cold load)', async ({ page, context }) => {
       await setVerified(false);
       const fresh = await signedInPage(page, context);
