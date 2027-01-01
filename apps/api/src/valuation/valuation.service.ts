@@ -455,9 +455,9 @@ export class ValuationService {
    * lock: a caller that writes on the answer holds the items' locks (`lockItems`, `lockLedgers`).
    *
    * A row counts when it is dated at or before `at`, or was already entered by then: a phone whose clock runs a few
-   * minutes ahead dates what it records after the count that followed it. A correction stands where the row it replaces
-   * stood: it counts when that one was entered by then and the correction moved it to no later date. An item with no
-   * movement reads zero.
+   * minutes ahead dates what it records after the count that followed it. A correction counts as entered when
+   * the row it replaces was, whatever it changed: what was in the books when the shelf was counted had happened by then. An
+   * item with no movement reads zero.
    */
   async positionsAt(projectId: string, points: readonly { itemId: string; at: Date }[]): Promise<Map<string, LedgerPosition>> {
     if (points.length === 0) return new Map();
@@ -465,17 +465,9 @@ export class ValuationService {
     const itemIds = points.map((p) => p.itemId);
     const moments = points.map((p) => p.at.toISOString());
     const signed = Prisma.sql`CASE WHEN m."direction" = 'IN' THEN m."qty" ELSE -m."qty" END`;
-    // The rows `m` replaces, back to the first; asked only of a correction dated and entered after the moment.
-    const replacesEntered = Prisma.sql`m."replacesMovementId" IS NOT NULL AND EXISTS (
-      WITH RECURSIVE "replaced" AS (
-        SELECT o."projectId", o."itemId", o."occurredAt", o."createdAt", o."replacesMovementId"
-        FROM "movements" o WHERE o."companyId" = ${companyId}::uuid AND o."id" = m."replacesMovementId"
-        UNION ALL
-        SELECT o."projectId", o."itemId", o."occurredAt", o."createdAt", o."replacesMovementId"
-        FROM "replaced" r JOIN "movements" o ON o."companyId" = ${companyId}::uuid AND o."id" = r."replacesMovementId")
-      SELECT 1 FROM "replaced" r
-      WHERE r."createdAt" <= p.at AND r."occurredAt" >= m."occurredAt" AND r."projectId" = m."projectId" AND r."itemId" = m."itemId")`;
-    const counts = Prisma.sql`${LIVE_MOVEMENT} AND (m."occurredAt" <= p.at OR m."createdAt" <= p.at OR (${replacesEntered}))`;
+    // `editWindowFrom` is when the first of the rows a correction replaces was entered (ruling R7); null on any other row.
+    const entered = Prisma.sql`COALESCE(m."editWindowFrom", m."createdAt")`;
+    const counts = Prisma.sql`${LIVE_MOVEMENT} AND (m."occurredAt" <= p.at OR ${entered} <= p.at)`;
     const rows = await this.prisma.db.$queryRaw<{ itemId: string; qty: string; last: Date | null; now: string; enteredSince: boolean }[]>`
       SELECT p."itemId"::text AS "itemId",
         COALESCE(SUM(${signed}) FILTER (WHERE ${counts}), 0)::text AS qty,

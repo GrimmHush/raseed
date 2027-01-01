@@ -52,11 +52,12 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   save that says it took over two minutes is taken as sent just now. No count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
   if wrong: a wrong time given for the paper, or a device clock that is off while it is typed in, puts later or earlier entries on the wrong side of
   the count.
-- **The book is the live movements dated by then or already entered by then.** A correction stands where the row it replaces stood, unless it moves it
-  to a later date. It is worked out at the review and again at the posting, and never
+- **The book is the live movements dated by then or already entered by then.** A correction counts as entered when the row
+  it replaces was, whatever it changes, its date and item included. It is worked out at the review and again at the posting, and never
   stored. A line is marked when anything was entered for its item after it was counted.
 - **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
-  a box with Enter is not a recount: it would date an old count anew. Going into a box selects its number, so typing replaces it. Each line shows when
+  a box with Enter is not a recount: it would date an old count anew. Going into a box selects its number, and the first digit
+  typed there begins a new one even where a browser drops the selection; a second press places the caret. Each line shows when
   it was counted.
 - **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
   A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer marks its lines after three

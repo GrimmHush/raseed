@@ -197,8 +197,17 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     setDraft,
     discard,
     save,
-    /** The line whose box has the focus, or null once it is left. */
-    setTyping: useCallback((id: string | null) => { typing.current = id === null ? null : { id, typed: false }; }, []),
+    /** The line whose box has the focus now. */
+    enter: useCallback((id: string) => { typing.current = { id, typed: false }; }, []),
+    /**
+     * Its box is left: what was typed in it is saved. Passing through sends nothing, or a save that fails would be repeated
+     * as fast as the focus moves; what failed has its own times to go again.
+     */
+    leave: useCallback(() => {
+      const typed = typing.current?.typed;
+      typing.current = null;
+      if (typed) void save();
+    }, [save]),
     /** The lines whose count waits for the person, read after an awaited `save`. */
     marked: useCallback(() => Object.keys(marksNow.current), []),
     /** Whether anything typed is still unsaved, read after an awaited `save`. */

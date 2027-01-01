@@ -87,7 +87,14 @@ function BlockerPrompt({ when, leaveAllowed, settling }: GuardProps) {
   useEffect(() => {
     if (blocker.state === 'blocked' && allSaved) blocker.proceed();
   }, [blocker, allSaved]);
-  if (blocker.state !== 'blocked' || settling || allSaved) return null;
+  // Once asked, it stays until it is answered or all is saved: opening it takes the focus from a box, which may start a save.
+  const [asking, setAsking] = useState(false);
+  const ask = blocker.state === 'blocked' && !settling;
+  useEffect(() => {
+    if (ask) setAsking(true);
+    else if (blocker.state !== 'blocked') setAsking(false);
+  }, [ask, blocker.state]);
+  if (blocker.state !== 'blocked' || allSaved || (settling && !asking)) return null;
   return (
     <ConfirmDialog
       title={t('unsaved.title')}

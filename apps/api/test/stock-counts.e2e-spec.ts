@@ -301,29 +301,36 @@ describe('stock counts', () => {
       expect((await review(id)).lines[0]).toMatchObject({ bookQty: '150', difference: '0', enteredSince: false });
     });
 
-    it('a correction of such a receipt stands where it stood, unless it moves it to a later date', async () => {
+    it('a correction counts as entered when the row it replaces was, whatever it changes', async () => {
       const at = Date.now();
       const ahead = new Date(at + 3 * MINUTE).toISOString();
-      const moved = await itemNamed('MOV-01');
-      const [first, second] = [(await receipt(cement, '50', { occurredAt: ahead })).body.id, (await receipt(moved, '50', { occurredAt: ahead })).body.id];
+      const [wrong, right, day] = [await itemNamed('ITM-01'), await itemNamed('ITM-02'), await itemNamed('DAY-01')];
+      const entered = async (itemId: string, occurredAt: string) => (await receipt(itemId, '50', { occurredAt })).body.id as string;
+      const [supplier, item, date] = [await entered(cement, ahead), await entered(wrong, ahead), await entered(day, ago(30 * HOUR))];
       const { id } = await start();
+      await post(`/stock-counts/${id}/items`, { itemId: right }).expect(201);
       await tick();
       await count(id, cement, '150');
-      await count(id, moved, '50');
+      await count(id, wrong, '0');
+      await count(id, right, '50');
+      await count(id, day, '50');
       await tick();
-      const correct = async (movementId: string, itemId: string, occurredAt: string) =>
-        (await post(`/movements/${movementId}/correct`, {
-          reason: 'Supplier name', replacement: { projectId, itemId, qty: '50', unitPrice: '800', occurredAt, supplier: 'Bamburi' },
-        }).expect(201)).body;
-      await correct(first, cement, ahead);
-      await correct(second, moved, new Date(at + 4 * MINUTE).toISOString());
-      const r = await review(id);
-      expect(r.lines.map((l) => [l.item.code, l.bookQty, l.difference, l.enteredSince])).toEqual([['CEM-01', '150', '0', true], ['MOV-01', '0', '50', true]]);
-
-      // A correction of the correction too.
-      const again = await ctx.owner.movement.findFirstOrThrow({ where: { replacesMovementId: first } });
+      const correct = (movementId: string, itemId: string, occurredAt: string) =>
+        post(`/movements/${movementId}/correct`, {
+          reason: 'Entered wrong', replacement: { projectId, itemId, qty: '50', unitPrice: '800', occurredAt, supplier: 'Bamburi' },
+        }).expect(201);
+      await correct(supplier, cement, ahead);
+      await correct(item, right, ahead);
+      // Entered under the wrong day: put right, it is dated after the count, though it was on the shelf.
+      await correct(date, day, ago());
+      // A correction of a correction too.
+      const again = await ctx.owner.movement.findFirstOrThrow({ where: { replacesMovementId: supplier } });
       await correct(again.id, cement, ahead);
-      expect((await review(id)).lines[0]).toMatchObject({ bookQty: '150', difference: '0' });
+
+      const r = await review(id);
+      expect(r.lines.map((l) => [l.item.code, l.bookQty, l.difference, l.enteredSince])).toEqual([
+        ['CEM-01', '150', '0', true], ['DAY-01', '50', '0', true], ['ITM-01', '0', '0', true], ['ITM-02', '50', '0', true],
+      ]);
     });
 
     it('a save that was long on its way is dated when it was sent', async () => {

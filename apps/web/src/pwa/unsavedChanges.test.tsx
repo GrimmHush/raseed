@@ -71,6 +71,7 @@ function SelfSaving() {
     <>
       <button type="button" onClick={() => setState('saved')}>It is saved</button>
       <button type="button" onClick={() => setState('failed')}>It failed</button>
+      <button type="button" onClick={() => setState('saving')}>It is sent again</button>
       <Link to="/elsewhere">Elsewhere</Link>
       {guard}
     </>
@@ -152,6 +153,19 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     expect(await screen.findByText(LEAVE_TITLE)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: '' } });
     expect(screen.getByText(LEAVE_TITLE)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Leave without saving'));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
+  });
+
+  it('once asked, the question stays while another save starts and fails: opening it may have started that save', async () => {
+    openForm('/saving');
+    fireEvent.click(screen.getByText('It failed'));
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    const question = await screen.findByText(LEAVE_TITLE);
+    fireEvent.click(screen.getByText('It is sent again'));
+    expect(question).toBeInTheDocument();
+    fireEvent.click(screen.getByText('It failed'));
+    expect(question).toBeInTheDocument();
     fireEvent.click(screen.getByText('Leave without saving'));
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeInTheDocument();
   });
