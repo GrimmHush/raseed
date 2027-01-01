@@ -26,12 +26,13 @@ export function statementTimeoutFor(timeoutMs: number): string {
 }
 
 /**
- * The `lock_timeout` of such a transaction (M38, D-243): an ordinary request that waits for a lock gives up after two
- * thirds of its time, while it can still answer SERVER_BUSY, and not when its transaction dies under it. A long job (an
- * import, a count being posted) waits as long as it may run: `0` is no limit of its own.
+ * The `lock_timeout` of such a transaction (M38, D-243): an ordinary request that waits for a lock gives up just before
+ * its transaction would die under it, so that it can answer SERVER_BUSY. No sooner: a save behind an import must not fail
+ * where it could still have gone through (D-101). A long job (an import, a count being posted) waits as long as it may
+ * run: `0` is no limit of its own.
  */
 export function lockTimeoutFor(timeoutMs: number): string {
-  return timeoutMs > DEFAULT_TX_TIMEOUT_MS ? '0' : `${Math.ceil((timeoutMs * 2) / 3)}ms`;
+  return timeoutMs > DEFAULT_TX_TIMEOUT_MS ? '0' : `${Math.ceil(Math.max(timeoutMs - 2_000, timeoutMs / 2))}ms`;
 }
 
 @Injectable()

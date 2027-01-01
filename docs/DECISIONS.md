@@ -14,7 +14,7 @@ Find the change by its symbol, file or commit subject instead.
 ## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
 
 **Date:** 2027-01-01
-**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024. Amends D-101, which set no `lock_timeout`.
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-016 and D-024. Amends D-101, which set no `lock_timeout`; its reason is kept.
 
 **Context.** Putting the books right after a count meant working out each difference by hand and entering an adjustment for it. Stock also keeps moving
 during a count, so one cut-off for the whole sheet would be wrong for most lines.
@@ -41,7 +41,7 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   to be counted again. An item with no cost comes in at zero value.
 - **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
 - **A large posting makes other entries for its items wait, and they are told so.** It writes all adjustments in one statement to hold the items for
-  less time. An ordinary request that still waits over 10 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock and any route; offline
+  less time. An ordinary request that still waits over 13 of its 15 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock and any route; offline
   entries stay queued and go again. Imports and postings wait as long as they may run.
 - **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
 - **In an archived project an open count can only be cancelled.** Counting needs a connection, but an open sheet stays on screen without one, so that
