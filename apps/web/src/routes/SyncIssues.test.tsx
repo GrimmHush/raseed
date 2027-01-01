@@ -143,6 +143,8 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
     const gate = await screen.findByLabelText('Gate');
     expect(gate).toHaveAccessibleDescription('This field is required.');
+    // Named at the top too: on a phone the field is below the first screen.
+    expect(screen.getByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
     await u.click(screen.getByRole('button', { name: 'Save and retry' }));
     expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
     expect(await listMine('u')).toEqual([]);

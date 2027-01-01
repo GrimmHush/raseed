@@ -126,7 +126,7 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
         const value = ownField(values, def.key) ?? '';
         if (def.type === CustomFieldType.SELECT) {
           return (
-            <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} required={def.required} onChange={(event) => set(def.key, event.target.value)}>
+            <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} error={error} required={def.required} onChange={(event) => set(def.key, event.target.value)}>
               {/* Required too: a blank is the server's REQUIRED to answer, not a first option chosen for the user. */}
               <option value="">{t(def.required ? 'customFields.choose' : 'customFields.none')}</option>
               {def.options.map((option) => <option key={option} value={option}>{option}</option>)}

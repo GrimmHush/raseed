@@ -407,7 +407,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const focusNext = useRef<'confirmation' | 'picker' | null>(null);
   // M23 Task 13: a failed submit shows the error summary and hands it the focus (`submitCount` is its focus key). A blur
   // before any submit has failed never shows it, so nothing appears above the form to shift it under a tap.
-  const [summaryShown, setSummaryShown] = useState(false);
+  // Edit and retry opens with what the server refused, so its summary is there from the start: the field may be off the screen.
+  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0);
   const [submitCount, setSubmitCount] = useState(0);
   // M22 Task 3: the quantity is checked on blur only after it was edited since its last check.
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<'qty'>();
