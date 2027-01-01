@@ -293,6 +293,24 @@ describe('MovementEntry', () => {
       expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Issue, ${qu('4', 'bag')} of CEM-01. New balance ${qu('1', 'bag')}.`]);
     });
 
+    it('picking an item leads to its quantity, where a key still held down records nothing; what is available is said', async () => {
+      const mock = open('STOREKEEPER', { [BALANCE]: stock('5') });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      expect(screen.getByLabelText(/^Quantity/)).not.toHaveFocus();
+      await u.type(screen.getByRole('combobox', { name: 'Find an item' }), 'ce');
+      await screen.findByRole('option', { name: /CEM-01/ });
+      await u.keyboard('{ArrowDown}{Enter}');
+      const qty = screen.getByLabelText(/^Quantity/);
+      expect(qty).toHaveFocus();
+      expect(fireEvent.keyDown(qty, { key: 'Enter', repeat: true })).toBe(false);
+      const available = await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
+      expect(available.parentElement).toHaveAttribute('aria-live', 'polite');
+      await u.keyboard('4');
+      expect(qty).toHaveValue('4');
+      expect(posts(mock, '/movements/issue')).toHaveLength(0);
+    });
+
     it('a failed balance re-read leaves the confirmation standing, without a balance', async () => {
       let call = 0;
       const announced: string[] = [];

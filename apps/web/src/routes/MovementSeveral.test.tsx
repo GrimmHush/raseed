@@ -137,7 +137,10 @@ describe('MovementSeveral (D-240)', () => {
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await u.type(await screen.findByLabelText('Block'), 'Block A');
     await fillTwo(u);
-    expect(plain(await lineBox(1).findByText(/^Available/))).toBe('Available: 5 bag');
+    const available = await lineBox(1).findByText(/^Available/);
+    expect(plain(available)).toBe('Available: 5 bag');
+    // Said when it arrives: a pick leads past it, to the quantity.
+    expect(available.parentElement).toHaveAttribute('aria-live', 'polite');
     setQty(1, '9');
     expect(plain(await lineBox(1).findByRole('status'))).toMatch(/^This is more than the 5 bag available here/);
     setQty(1, '4');
@@ -317,8 +320,12 @@ describe('MovementSeveral (D-240)', () => {
       await lineBox(2).findByRole('option');
       await u.keyboard('{ArrowDown}{Enter}');
       expect(lineBox(2).getByText('STL-02')).toBeInTheDocument();
-      await u.click(lineBox(2).getByLabelText(/^Quantity/));
+      expect(lineBox(2).getByLabelText(/^Quantity/)).toHaveFocus();
+      // The key still held down from the pick goes no further.
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true });
+      expect(lineBox(2).getByLabelText(/^Quantity/)).toHaveFocus();
       await u.keyboard('6{Enter}{Enter}');
+      expect(lineBox(2).getByLabelText(/^Quantity/)).toHaveValue('6');
       expect(screen.getByRole('button', { name: 'Add item' })).toHaveFocus();
       for (const field of [screen.getByLabelText('Supplier'), lineBox(2).getByLabelText(/^Quantity/)]) expect(field).toHaveAttribute('enterkeyhint', 'next');
       expect(posts(mock, '/movements/receipts')).toHaveLength(0);

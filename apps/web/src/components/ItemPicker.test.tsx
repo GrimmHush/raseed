@@ -27,23 +27,24 @@ const session = sessionFor();
 
 const submitted = vi.fn();
 
-function Harness({ projectId: initialProject, inputId }: { projectId?: string; inputId?: string }) {
+function Harness({ projectId: initialProject, inputId, qty }: { projectId?: string; inputId?: string; qty?: string }) {
   const [picked, setPicked] = useState<ItemSummary | null>(null);
   const [projectId, setProjectId] = useState(initialProject);
   // Inside a form, as on every screen that uses it: Enter on the list must pick, never submit.
   const onSubmit = (event: FormEvent) => { event.preventDefault(); submitted(); };
   return (
     <form onSubmit={onSubmit}>
-      <ItemPicker selected={picked} onSelect={setPicked} onClear={() => setPicked(null)} projectId={projectId} inputId={inputId} />
+      <ItemPicker selected={picked} onSelect={setPicked} onClear={() => setPicked(null)} projectId={projectId} inputId={inputId} nextId={qty === undefined ? undefined : 'qty'} />
+      {qty !== undefined && <><label>Quantity<input id="qty" defaultValue={qty} /></label><label>Supplier<input /></label></>}
       {/* The entry screen's project select, reduced to the one change these tests need. */}
       {projectId && <button type="button" onClick={() => setProjectId('p2')}>Switch project</button>}
     </form>
   );
 }
 
-function open(handlers: Parameters<typeof stubApi>[0], projectId?: string, inputId?: string) {
+function open(handlers: Parameters<typeof stubApi>[0], projectId?: string, inputId?: string, qty?: string) {
   const mock = stubApi({ '/auth/refresh': session, ...handlers });
-  render(<LiveAnnouncer><AuthProvider><Harness projectId={projectId} inputId={inputId} /></AuthProvider></LiveAnnouncer>);
+  render(<LiveAnnouncer><AuthProvider><Harness projectId={projectId} inputId={inputId} qty={qty} /></AuthProvider></LiveAnnouncer>);
   return mock;
 }
 
@@ -139,6 +140,25 @@ describe('ItemPicker', () => {
     expect(screen.getByText('Cement')).toBeInTheDocument();
     // The picked item's Change button takes the focus the unmounted box had, and gives it back.
     expect(screen.getByRole('button', { name: 'Change item' })).toHaveFocus();
+    await u.click(screen.getByRole('button', { name: 'Change item' }));
+    expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
+  });
+
+  it.each([['the keyboard', true], ['a tap', false]])('where a quantity follows, a pick by %s leads to it, and what is typed replaces what it held', async (_name, byKey) => {
+    open({ '/catalog/items?q=ce': three }, undefined, undefined, '12');
+    const u = userEvent.setup();
+    const box = await screen.findByRole('combobox', { name: 'Find an item' });
+    // Not before something is picked.
+    expect(screen.getByLabelText('Quantity')).not.toHaveFocus();
+    await u.type(box, 'ce');
+    const option = await screen.findByRole('option', { name: /CEM-01/ });
+    if (byKey) await u.keyboard('{ArrowDown}{Enter}');
+    else await u.click(option);
+    expect(screen.getByLabelText('Quantity')).toHaveFocus();
+    await u.keyboard('7');
+    expect(screen.getByLabelText('Quantity')).toHaveValue('7');
+    expect(screen.getByText('CEM-01')).toBeInTheDocument();
+    expect(submitted).not.toHaveBeenCalled();
     await u.click(screen.getByRole('button', { name: 'Change item' }));
     expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveFocus();
   });
@@ -326,10 +346,10 @@ describe('ItemPicker', () => {
     const sand = { id: 'i9', code: 'SND-09', nameEn: 'Sand', nameAr: null, unit: 'm3' };
 
     /** Picks the recent item Sand, whose full read hangs until `release` answers it. */
-    async function pickSlowRecent() {
+    async function pickSlowRecent(qty?: string) {
       recentItems.push('u', 'p1', sand);
       const slow = deferred<Reply>();
-      const mock = open({ '/catalog/items/i9': () => slow.promise, '/catalog/items?q=ce': three }, 'p1');
+      const mock = open({ '/catalog/items/i9': () => slow.promise, '/catalog/items?q=ce': three }, 'p1', undefined, qty);
       const u = userEvent.setup();
       const box = await screen.findByRole('combobox', { name: 'Find an item' });
       await u.click(box);
@@ -342,6 +362,20 @@ describe('ItemPicker', () => {
       };
       return { u, box, release };
     }
+
+    it('leads to the quantity when it arrives', async () => {
+      const { release } = await pickSlowRecent('');
+      await release();
+      expect(screen.getByLabelText('Quantity')).toHaveFocus();
+    });
+
+    it('arriving while the person types elsewhere, leaves the focus there', async () => {
+      const { u, release } = await pickSlowRecent('');
+      await u.click(screen.getByLabelText('Supplier'));
+      await release();
+      expect(screen.getByText('SND-09')).toBeInTheDocument();
+      expect(screen.getByLabelText('Supplier')).toHaveFocus();
+    });
 
     it('a typed result picked meanwhile stays picked when the late answer arrives', async () => {
       const { u, box, release } = await pickSlowRecent();

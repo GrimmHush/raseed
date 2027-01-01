@@ -118,7 +118,11 @@ describe('TransferNew', () => {
     await screen.findByRole('option', { name: 'Karen' });
     await u.selectOptions(to, P2);
     await pickCement(u);
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`)).toBeInTheDocument();
+    // Picking an item leads to its quantity, where a key still held down sends nothing; what is available is said.
+    expect(screen.getByLabelText('Quantity')).toHaveFocus();
+    expect(fireEvent.keyDown(screen.getByLabelText('Quantity'), { key: 'Enter', repeat: true })).toBe(false);
+    const available = await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`);
+    expect(available.parentElement).toHaveAttribute('aria-live', 'polite');
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
     await u.click(screen.getByRole('button', { name: 'Dispatch' }));
     await screen.findByText('detail screen');

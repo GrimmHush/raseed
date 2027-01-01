@@ -15,7 +15,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
+import { blurIntoSubmit, ignoreHeldEnter, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { FieldError } from '../components/ui/FieldError';
 import { Input } from '../components/ui/Input';
@@ -438,14 +438,19 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
           </Button>
         )}
       </div>
-      <ItemPicker inputId={pickerId(line.key)} required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
-      {line.item && available !== null && (
-        <p className="text-sm font-semibold text-ink">
-          {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
-        </p>
-      )}
+      <div>
+        <ItemPicker inputId={pickerId(line.key)} nextId={qtyId(line.key)} required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
+        {/* Said when it arrives: the focus is in the quantity by then, past it. */}
+        <div aria-live="polite">
+          {line.item && available !== null && (
+            <p className="mt-3 text-sm font-semibold text-ink">
+              {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
+            </p>
+          )}
+        </div>
+      </div>
       <Field id={qtyId(line.key)} label={t('transfers:new.qty')} required error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
-        <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onChange={(event) => onQty(westernDigits(event.target.value))} />
+        <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onKeyDown={ignoreHeldEnter} onChange={(event) => onQty(westernDigits(event.target.value))} />
       </Field>
     </div>
   );
