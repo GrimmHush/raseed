@@ -22,12 +22,25 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
 **Decision.**
 - **A count belongs to one project, one open at a time** (a partial unique index). The sheet lists every item with a balance there, and any added by hand.
   It does not show the book quantity, so nobody copies it.
-- **The moment is the server's time at the save.** The book is the live movements dated by then or already entered by then. It is worked out at the
-  review and again at the posting, and never stored. A line is marked when anything was entered for its item after it was counted.
-- **Posting carries a key of what was reviewed.** Anything that changes a difference answers `STOCK_COUNT_CHANGED` and writes nothing.
-- **One ADJUSTMENT per difference, dated at the count, all or none.** If an item would fall below zero, nothing is posted and every such item is named,
+- **The moment is when the item was counted.** That is the server's time at the save, less the time the screen says has passed since it was typed: a
+  count typed without signal, or from paper, is compared with the books of its own moment. A span is sent, not a time of day, so a wrong clock does
+  not matter, and no count is dated before its sheet was started. For a paper sheet the screen asks when it was counted before it takes a number. Cost
+  if wrong: a wrong time given for the paper puts later or earlier entries on the wrong side of the count.
+- **The book is the live movements dated by then or already entered by then.** It is worked out at the review and again at the posting, and never
+  stored. A line is marked when anything was entered for its item after it was counted.
+- **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
+  a box with Enter is not a recount: it would date an old count anew. Each line shows when it was counted.
+- **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
+- **The value reviewed is the value posted.** Both come from the valuation engine, at the cost where the adjustment goes in, not at today's cost.
+- **Posting carries a key of what was reviewed.** Anything that changes a difference or its value, a late price included, answers
+  `STOCK_COUNT_CHANGED` and writes nothing.
+- **One ADJUSTMENT per difference, dated at the count, all or none.** When the book already held stock under a later date (a phone clock minutes fast),
+  it goes in right after that stock, or there would be none to take. If an item would fall below zero, nothing is posted and every such item is named,
   to be counted again. An item with no cost comes in at zero value.
 - **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
+- **A large posting makes other entries for its items wait, and they are told so.** It writes all adjustments in one statement to hold the items for
+  less time. An ordinary request that still waits over 10 seconds answers 503 `SERVER_BUSY` with nothing written, for any lock and any route; offline
+  entries stay queued and go again. Imports and postings wait as long as they may run.
 - **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
 - **In an archived project an open count can only be cancelled.** Counting needs a connection, but an open sheet stays on screen without one, so that
   what is typed is not lost.

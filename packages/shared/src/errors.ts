@@ -349,10 +349,16 @@ export const ERROR_CODES = {
   /** M38 (D-243): a change to a stock count that is already posted or cancelled. HTTP 409; nothing is written. details: { status }. */
   STOCK_COUNT_CLOSED: 'STOCK_COUNT_CLOSED',
   /**
-   * M38 (D-243): POST /stock-counts/:id/post with a `reviewKey` that no longer fits: a count, or a movement that changes
-   * a difference, was saved since GET /stock-counts/:id/review. HTTP 409; nothing is written. Read the review again.
+   * M38 (D-243): POST /stock-counts/:id/post with a `reviewKey` that no longer fits: a count, a movement or a price that
+   * changes a difference or its value was saved since GET /stock-counts/:id/review. HTTP 409; nothing is written. Read
+   * the review again.
    */
   STOCK_COUNT_CHANGED: 'STOCK_COUNT_CHANGED',
+  /**
+   * M38 (D-243): the request waited too long for others to finish (a large count being posted holds its items), so it was
+   * given up. HTTP 503; nothing is written, and the same request works a moment later.
+   */
+  SERVER_BUSY: 'SERVER_BUSY',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -517,5 +523,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   STOCK_COUNT_ALREADY_OPEN: [409],
   STOCK_COUNT_CLOSED: [409],
   STOCK_COUNT_CHANGED: [409],
+  SERVER_BUSY: [503],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };

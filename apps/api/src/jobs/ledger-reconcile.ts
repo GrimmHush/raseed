@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MovementType, dec } from '@raseed/shared';
+import { isLockTimeout } from '../common/errors/busy';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -276,14 +277,6 @@ export function unconfirmedLines(companyId: string, unconfirmed: { busy: number;
     );
   }
   return lines;
-}
-
-/** Postgres 55P03 (lock_not_available: `lock_timeout` expired), as Prisma reports a failed raw query. */
-function isLockTimeout(error: unknown): boolean {
-  const meta = (error as { meta?: { code?: unknown } } | null)?.meta;
-  if (meta?.code === '55P03') return true;
-  const message = error instanceof Error ? error.message : '';
-  return /55P03|lock timeout/i.test(message);
 }
 
 /** Ledgers per `readLedgers` call, rounded up to a whole item: one company's movements are never all in memory at once. */

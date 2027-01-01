@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { MovementDirection, dec, roundMoney, roundQty, type Decimal, type MovementDirectionValue } from '@raseed/shared';
+import { MovementDirection, roundQty, type Decimal, type MovementDirectionValue } from '@raseed/shared';
 
 /** One counted line with what its ledger held at the moment it was counted. */
 export interface CountedLine {
   lineId: string;
   counted: Decimal;
   book: Decimal;
+  /** What its adjustment is worth, signed like the difference. */
+  value: Decimal;
 }
 
 /** Counted less book: below zero, less was found than the books say. */
@@ -20,16 +22,11 @@ export function adjustmentFor(line: Pick<CountedLine, 'counted' | 'book'>): { di
   return { direction: difference.isPositive() ? MovementDirection.IN : MovementDirection.OUT, qty: difference.abs() };
 }
 
-/** A difference at a unit cost, signed like the difference. */
-export function valueOf(difference: Decimal, unitCost: Decimal.Value): Decimal {
-  return roundMoney(difference.times(dec(unitCost)));
-}
-
 /**
- * What the reviewer saw, as one value the posting can compare (D-243): every counted line with its count and its
- * difference, whatever order they come in. A later movement that changes no difference does not change it.
+ * What the reviewer saw, as one value the posting can compare (D-243): every counted line with its count, its difference
+ * and what that is worth, whatever order they come in. A later movement that changes none of them does not change it.
  */
 export function reviewKeyOf(lines: readonly CountedLine[]): string {
-  const parts = lines.map((l) => `${l.lineId}:${l.counted.toFixed(3)}:${differenceOf(l).toFixed(3)}`).sort();
+  const parts = lines.map((l) => `${l.lineId}:${l.counted.toFixed(3)}:${differenceOf(l).toFixed(3)}:${l.value.toFixed(2)}`).sort();
   return createHash('sha256').update(parts.join('\n')).digest('hex');
 }

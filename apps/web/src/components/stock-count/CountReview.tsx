@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, formatInt, type LocaleValue, type StockCountReview, type StockCountView } from '@raseed/shared';
+import { dayInZone, ERROR_CODES, formatInt, formatQtyUnit, timeInZone, type LocaleValue, type StockCountLine, type StockCountReview, type StockCountView } from '@raseed/shared';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/queries';
+import { useCompanyTimeZone } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ReadOnlyReason } from '../ReadOnlyReason';
+import { isStaleWrite } from '../StaleWriteAlert';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Money } from '../ui/Figures';
 import { LoadingStatus } from '../ui/LoadingStatus';
 import { RetryButton } from '../ui/RetryButton';
-import { DifferencesTable } from './DifferencesTable';
+import { DifferencesTable, type DifferenceRow } from './DifferencesTable';
 
 /** The codes a refused posting names, each isolated: they are user text in a sentence of either direction. */
 function shortCodes(error: unknown): string | null {
@@ -21,8 +23,9 @@ function shortCodes(error: unknown): string | null {
 }
 
 /** The count beside the books, and the posting. What is posted is exactly what is on screen: the server compares the key. */
-export function CountReview({ view, onBack, onPosted, onClosed }: {
+export function CountReview({ view, onLines, onBack, onPosted, onClosed }: {
   view: StockCountView;
+  onLines: (lines: StockCountLine[]) => void;
   onBack: () => void;
   onPosted: (next: StockCountView) => void;
   /** The count was closed, or its project archived, meanwhile. */
@@ -31,12 +34,15 @@ export function CountReview({ view, onBack, onPosted, onClosed }: {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
+  const zone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const [review, setReview] = useState<StockCountReview | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [asking, setAsking] = useState(false);
   const [posting, setPosting] = useState(false);
+  /** The line being counted again at the same number. */
+  const [recounting, setRecounting] = useState<string | null>(null);
 
   const refused = useCallback((error: unknown): boolean => {
     const code = error instanceof ApiError ? error.code : null;
@@ -79,6 +85,27 @@ export function CountReview({ view, onBack, onPosted, onClosed }: {
     setAsking(false);
   }
 
+  /** The same number, counted now: the books are then compared with it as of this moment. */
+  async function countAgain({ id, countedQty }: DifferenceRow) {
+    const version = view.lines.find((line) => line.id === id)?.version ?? 0;
+    setRecounting(id);
+    setFailure(null);
+    try {
+      onLines((await api.saveStockCountLines(view.id, { lines: [{ lineId: id, version, countedQty, countedAgoMs: 0 }] })).lines);
+      await load();
+    } catch (error) {
+      if (refused(error)) return;
+      if (isStaleWrite(error)) {
+        // Someone else counted it meanwhile: theirs is shown, and nothing was saved over it.
+        const current = (error as ApiError).details?.current;
+        if (Array.isArray(current)) onLines(current as StockCountLine[]);
+        await load();
+        setFailure(`${forError(error)} ${t('review.changed')}`);
+      } else setFailure(forError(error));
+    }
+    setRecounting(null);
+  }
+
   const left = review !== null && review.uncounted > 0 ? t('left', { count: review.uncounted, n: formatInt(review.uncounted, locale) }) : null;
   return (
     <Card>
@@ -92,7 +119,17 @@ export function CountReview({ view, onBack, onPosted, onClosed }: {
             <DifferencesTable
               label={t('review.title')}
               projectId={view.project.id}
-              rows={review.lines.map(({ lineId, ...row }) => ({ id: lineId, ...row }))}
+              rows={review.lines.map(({ lineId, countedAt, ...row }) => ({
+                id: lineId, ...row, countedAt: `⁦${dayInZone(countedAt, zone)} ${timeInZone(countedAt, zone)}⁩`,
+              }))}
+              recount={view.canCount ? (row) => {
+                const text = t('review.same', { qty: formatQtyUnit(row.countedQty, row.item.unit, locale) });
+                return (
+                  <Button variant="secondary" size="sm" writes aria-label={`${text} (⁨${row.item.code}⁩)`} loading={recounting === row.id} disabled={recounting !== null} onClick={() => void countAgain(row)}>
+                    {text}
+                  </Button>
+                );
+              } : undefined}
             />
             <p className="text-md font-semibold text-ink">{t('review.worth')}: <Money value={review.value} /></p>
           </>
@@ -100,7 +137,7 @@ export function CountReview({ view, onBack, onPosted, onClosed }: {
         <ReadOnlyReason />
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={onBack}>{t('review.back')}</Button>
-          <Button writes disabled={!review || loadFailed} onClick={() => setAsking(true)}>{t('review.post')}</Button>
+          <Button writes disabled={!review || loadFailed || recounting !== null} onClick={() => setAsking(true)}>{t('review.post')}</Button>
         </div>
       </div>
       {asking && review && (

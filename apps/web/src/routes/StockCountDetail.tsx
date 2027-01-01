@@ -153,7 +153,9 @@ export function StockCountDetail() {
             {reviewing && (
               <CountReview
                 view={view}
-                onBack={() => setReviewing(false)}
+                onLines={onLines}
+                // Read again: others may have counted meanwhile, and the review has shown it.
+                onBack={() => { setReviewing(false); void load(); }}
                 onPosted={(next) => { setView(next); setReviewing(false); setError(null); setNotice(t('post.done')); }}
                 onClosed={onClosed}
               />

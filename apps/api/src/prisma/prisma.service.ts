@@ -25,6 +25,15 @@ export function statementTimeoutFor(timeoutMs: number): string {
   return `${Math.ceil(timeoutMs)}ms`;
 }
 
+/**
+ * The `lock_timeout` of such a transaction (M38, D-243): an ordinary request that waits for a lock gives up after two
+ * thirds of its time, while it can still answer SERVER_BUSY, and not when its transaction dies under it. A long job (an
+ * import, a count being posted) waits as long as it may run: `0` is no limit of its own.
+ */
+export function lockTimeoutFor(timeoutMs: number): string {
+  return timeoutMs > DEFAULT_TX_TIMEOUT_MS ? '0' : `${Math.ceil((timeoutMs * 2) / 3)}ms`;
+}
+
 @Injectable()
 export class PrismaService implements OnModuleInit {
   private readonly logger = new Logger(PrismaService.name);
@@ -337,11 +346,11 @@ export class PrismaService implements OnModuleInit {
     const scoped = applyTenantExtension(this.raw, partial.companyId);
     return scoped.$transaction(
       async (tx) => {
-        // One round trip. All three are transaction-local (is_local = true): they end with the transaction and never
+        // One round trip. All four are transaction-local (is_local = true): they end with the transaction and never
         // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a); the
         // TimeZone makes every ledger write's DEFAULT CURRENT_TIMESTAMP and now() UTC, whatever the session's
         // default (C2, D-119; withUtcSession covers the work outside a transaction).
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true), set_config('TimeZone', 'UTC', true)`;
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true), set_config('lock_timeout', ${lockTimeoutFor(timeoutMs)}, true), set_config('TimeZone', 'UTC', true)`;
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },
