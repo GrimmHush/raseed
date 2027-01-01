@@ -377,6 +377,14 @@ describe('edit requests', () => {
     await get('/edit-requests/pending-count', sk.token).expect(403);
   });
 
+  it('the list refuses a cursor whose date the database cannot hold with 422, never a 500', async () => {
+    for (const far of ['+275760-09-13T00:00:00.000Z', '-271821-04-20T00:00:00.000Z', '+010000-01-01T00:00:00.000Z']) {
+      const cursor = Buffer.from(JSON.stringify([far, itemId])).toString('base64url');
+      const res = await get(`/edit-requests?cursor=${cursor}`, sm.token).expect(422);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+    }
+  });
+
   it("cross-tenant: another company's request id is NOT_FOUND on approve", async () => {
     const rec = await oldReceipt();
     const created = await requestVoid(rec.id).expect(201);

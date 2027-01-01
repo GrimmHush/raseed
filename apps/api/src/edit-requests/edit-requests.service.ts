@@ -13,6 +13,7 @@ import {
   type EditRequestListQuery,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { cursorInstant } from '../common/cursor-instant';
 import { DomainException } from '../common/errors/domain.exception';
 import { CorrectionsService, assertVoidableState, parseReplacementFor } from '../movements/corrections.service';
 import { MovementsService } from '../movements/movements.service';
@@ -400,8 +401,8 @@ function decodeCursor(cursor: string): { createdAt: Date; id: string } {
   try {
     const [createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
     if (typeof createdAt === 'string' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) {
-      const date = new Date(createdAt);
-      if (!Number.isNaN(date.getTime())) return { createdAt: date, id };
+      const date = cursorInstant(createdAt);
+      if (date) return { createdAt: date, id };
     }
   } catch {
     // falls through to the refusal below

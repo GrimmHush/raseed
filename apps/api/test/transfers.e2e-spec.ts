@@ -661,6 +661,14 @@ describe('transfers', () => {
       expect(page2.items.map((r: { id: string }) => r.id)).toEqual([first]);
       expect(page2.nextCursor).toBeNull();
     });
+
+    it('refuses a cursor whose date the database cannot hold with 422, never a 500', async () => {
+      for (const far of ['+275760-09-13T00:00:00.000Z', '-271821-04-20T00:00:00.000Z', '+010000-01-01T00:00:00.000Z']) {
+        const cursor = Buffer.from(JSON.stringify([far, itemId])).toString('base64url');
+        const res = await get(`/transfers?cursor=${cursor}`, mgmt.token).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
+    });
   });
 
   describe('audit', () => {
