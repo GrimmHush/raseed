@@ -134,6 +134,19 @@ describe('sync commands', () => {
     await http().patch('/company').set('authorization', `Bearer ${c.mgmt.token}`).send({ currency: 'USD' }).expect(409);
   });
 
+  it('a refused custom field says which one in details, and the entries around it are applied (D-245)', async () => {
+    const gate = { entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', type: 'TEXT', required: true };
+    await post('/custom-fields', gate, c.founderToken).expect(201);
+    const batch = [receiptCmd('10', { customFields: { gate: 'North' } }), receiptCmd('5'), issueCmd('4', { customFields: { gate: 'North' } })];
+    const res = await sync(batch, c.skA.token).expect(200);
+    const results = res.body.results as SyncResult[];
+    expect(results.map((r) => r.status)).toEqual(['APPLIED', 'REJECTED', 'APPLIED']);
+    expect(results[1]).toEqual({
+      id: batch[1]!.id, status: 'REJECTED', code: ERROR_CODES.CUSTOM_FIELD_INVALID, details: { fields: [{ key: 'gate', reason: 'REQUIRED' }] },
+    });
+    expect(await qtyOf()).toBe('6');
+  });
+
   it('applies commands in order, each judged on its own: receipt 10, issue 4, issue 20 leaves 6', async () => {
     const batch = [receiptCmd('10'), issueCmd('4'), issueCmd('20')];
     const res = await sync(batch, c.skA.token).expect(200);
