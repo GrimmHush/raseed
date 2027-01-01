@@ -37,6 +37,7 @@ Routes are written without the `/api` prefix the web origin adds.
 - New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
   `{ rows, nextCursor }`, newest first.
 - A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
+  So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
 ### Item details and filters (D-237)
 

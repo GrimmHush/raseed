@@ -669,6 +669,14 @@ describe('transfers', () => {
         expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
       }
     });
+
+    it('the list refuses a cursor whose id is no uuid with 422, never a 500', async () => {
+      for (const id of ['-'.repeat(36), 'a'.repeat(36)]) {
+        const cursor = Buffer.from(JSON.stringify([new Date().toISOString(), id])).toString('base64url');
+        const res = await get(`/transfers?cursor=${cursor}`, mgmt.token).expect(422);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'cursor' }] } });
+      }
+    });
   });
 
   describe('audit', () => {
