@@ -108,6 +108,12 @@ describe('printed notes', () => {
     expect(left).toContain('CEM-01');
     expect(left).not.toContain('SND-01');
     expect(left).not.toContain('Voided');
+    // The rest voided too: each line as it last was, never the corrected one beside its replacement.
+    const row = await ctx.owner.movement.findFirstOrThrow({ where: { companyId, replacesMovementId: cement } });
+    await post(`/movements/${row.id}/void`, { reason: 'Never came' }).expect(201);
+    const whole = (await print(`/movements/${cement}/note.pdf`)).text;
+    for (const part of ['1,111', 'SND-01', 'Voided']) expect(whole).toContain(part);
+    expect(whole).not.toContain('1,250');
 
     const alone = (await post('/movements/receipt', { projectId: siteA, itemId: items[2], qty: '4', occurredAt: ago(2 * HOUR) }).expect(201)).body.id as string;
     await post(`/movements/${alone}/void`, { reason: 'Mistake' }).expect(201);

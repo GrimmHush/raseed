@@ -15,6 +15,7 @@ const LINE_SELECT = {
   type: true,
   voided: true,
   documentId: true,
+  replacesMovementId: true,
   occurredAt: true,
   project: { select: { id: true, name: true } },
   item: { select: { code: true, nameEn: true, nameAr: true, unit: true } },
@@ -66,7 +67,9 @@ export class NotesService {
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             select: LINE_SELECT,
           });
-    // What still counts; a line voided and entered again is its replacement. An entry voided whole prints as it was, marked.
+    // What still counts; a line voided and entered again is its replacement. An entry voided whole prints as it last
+    // was, marked: a line that was corrected first is its replacement there too.
+    const replaced = new Set(all.map((l) => l.replacesMovementId));
     const live = all.filter((l) => !l.voided);
     const voided = live.length === 0;
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
@@ -74,7 +77,7 @@ export class NotesService {
       id: one.documentId ?? one.id,
       type,
       project: one.project.name,
-      lines: (voided ? all : live).map((l) => ({ ...l, qty: l.qty.toString(), occurredAt: l.occurredAt.toISOString() })),
+      lines: (voided ? all.filter((l) => !replaced.has(l.id)) : live).map((l) => ({ ...l, qty: l.qty.toString(), occurredAt: l.occurredAt.toISOString() })),
       voided,
       customFields: await this.fields.listActive(CustomFieldEntity.MOVEMENT),
       locale: await callerLocale(this.prisma),
