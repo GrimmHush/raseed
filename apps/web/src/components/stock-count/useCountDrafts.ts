@@ -69,7 +69,7 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   const setDraft = useCallback((id: string, text: string, when: CountedWhen) => {
     const version = typedNow.current[id]?.version ?? known.current.get(id)?.version ?? 0;
     writeDrafts({ ...typedNow.current, [id]: { text, ...when, version } });
-    if (typing.current?.id === id) typing.current.typed = true;
+    typing.current = { id, typed: true };
     // A clash stays until it is answered.
     if (marksNow.current[id] === 'invalid') writeMarks(without(marksNow.current, [id]));
   }, [writeDrafts, writeMarks]);
