@@ -2,12 +2,13 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatPercent, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue,
+  CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatPercent, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue,
 } from '@raseed/shared';
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
 import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
-import { useErrorText } from '../auth/formErrors';
+import { customFieldIssuesIn, useErrorText } from '../auth/formErrors';
+import { customFieldReasonText, fieldLabel } from '../components/CustomFieldInputs';
 import { AppShell } from '../components/shell/AppShell';
 import { isolateName, isolateValues } from '../components/isolateName';
 import { displayName, isolatedItemName } from '../components/itemName';
@@ -404,6 +405,11 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
 
   // A VALIDATION_FAILED refusal names its fields; the entry form's words for them are reused.
   const fieldTexts = several ? severalTexts() : Object.keys(movementFieldErrors(issue.fields ?? [])).map((key) => t(`movements:entry.errors.${key}`));
+  // A refused custom field is named by its label where this phone knows it; a field it has never read, by its key.
+  const customTexts = customFieldIssuesIn(code, details).map(({ key, reason }) => {
+    const def = reference?.data.customFields.find((d) => d.entity === CustomFieldEntity.MOVEMENT && d.key === key);
+    return { key, label: def ? fieldLabel(def, locale) : key, text: customFieldReasonText(i18n, reason) };
+  });
   const overPlanLines = canRequestApproval && Array.isArray(details.lines) ? (details.lines as OverPlanLine[]) : [];
 
   /** The same for several items: a line's problem is said with its item. */
@@ -495,6 +501,9 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
         <p className="font-semibold">{reasonText}</p>
         {fieldTexts.length > 0 && (
           <ul className="list-disc ps-5">{fieldTexts.map((text) => <li key={text}>{text}</li>)}</ul>
+        )}
+        {customTexts.length > 0 && (
+          <ul className="list-disc ps-5">{customTexts.map(({ key, label, text }) => <li key={key}><bdi>{t('common:table.cellLabel', { label })}</bdi> {text}</li>)}</ul>
         )}
         {overPlanLines.length > 0 && (
           <ul className="list-disc ps-5" data-testid="over-plan-lines">
