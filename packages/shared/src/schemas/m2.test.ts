@@ -100,6 +100,7 @@ describe('receiveRestSchema (D-239)', () => {
     for (const qty of ['0', '-1', '1.0001', '']) {
       expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty }] }).success).toBe(false);
     }
+    expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty: '1', missingQty: '4' }] }).success).toBe(true);
     expect(receiveRestSchema.safeParse({ occurredAt: at, lines: [] }).success).toBe(false);
     const twice = receiveRestSchema.safeParse({ occurredAt: at, lines: [{ lineId: id(5), qty: '1' }, { lineId: id(5), qty: '1' }] });
     expect(paths(twice)).toContainEqual(['lines']);

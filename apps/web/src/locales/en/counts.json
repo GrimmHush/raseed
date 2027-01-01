@@ -33,6 +33,7 @@
     "theirs": "Keep theirs",
     "retry_one": "Save {{n}} count",
     "retry_other": "Save {{n}} counts",
+    "held": "Some counts are not saved. Put the marked lines right, then review again.",
     "add": "Add an item"
   },
   "table": { "item": "Item", "book": "In the books", "counted": "Counted", "difference": "Difference", "value": "Value", "all": "Show the items that agree too", "none": "Every counted item agrees with the books.", "voided": "Voided", "since": "Something was entered for this item after it was counted. Check its card, or count it again." },

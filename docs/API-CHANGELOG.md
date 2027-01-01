@@ -79,9 +79,9 @@ Routes are written without the `/api` prefix the web origin adds.
 
 - New route `POST /projects/:id/restore` (MANAGEMENT): 201 with the project. 409 `PROJECT_NOT_ARCHIVED` (new), `PLAN_PROJECT_LIMIT`, `SEAT_LIMIT` or
   `NEXT_PAYMENT_LIMIT`.
-- New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty }], clientCommandId? }`. 201 with the
+- New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty, missingQty? }], clientCommandId? }`. 201 with the
   transfer, 200 on a replay. 409 `TRANSFER_NOT_SHORT` (new, `{ status }`) or `TRANSFER_LINES_MISMATCH`; 422 on `lines.N.qty` above what is missing, or
-  on `occurredAt` before the first receipt.
+  when `missingQty` is no longer what is missing, or on `occurredAt` before the first receipt.
 - A transfer's view gains `canReceiveRest`, also in `GET /sync/reference`.
 - New audit actions `PROJECT_RESTORED` and `TRANSFER_REST_RECEIVED`.
 

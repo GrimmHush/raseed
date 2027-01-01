@@ -15,6 +15,11 @@ export class DomainException extends HttpException {
     super({ code, details }, status);
   }
 
+  /** The same refusal, same code and status, saying more about where it happened. */
+  withDetails(extra: Record<string, unknown>): DomainException {
+    return new DomainException(this.code, this.getStatus(), { ...this.details, ...extra });
+  }
+
   static notFound(entity: string): DomainException {
     return new DomainException(ERROR_CODES.NOT_FOUND, HttpStatus.NOT_FOUND, { entity });
   }

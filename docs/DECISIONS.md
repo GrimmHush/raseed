@@ -50,7 +50,8 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   to be counted again. An item with no cost comes in at zero value.
 - **Lines not counted are left alone.** A posted count is not reopened; its adjustments are voided or corrected like any other.
 - **The storekeeper and the stores manager count;** only the stores manager starts, reviews, posts and cancels. The accountant and management read.
-- **In an archived project an open count can only be cancelled.** Counting needs a connection.
+- **In an archived project an open count can only be cancelled.** Counting needs a connection, but an open sheet stays on screen without one, so that
+  what is typed is not lost.
 
 **Consequences.** Cost if wrong: a wrong moment or live rule would write wrong adjustments across a project. They are ordinary movements, so each can be
 voided and the ledger replays. Other people's counts appear on the sheet only on a reload, or when two saves clash.
@@ -136,7 +137,8 @@ shortfall stayed on the report.
   part. The propagation bound stays "transfer lines plus one": a hop is a TRANSFER_OUT, and all its receipts are re-sourced in one step.
 - **Not dated before the first receipt,** to the instant. Cost if wrong: two phones whose clocks differ by minutes may see a refusal just after the
   first receipt.
-- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`).
+- **Online only,** with an optional command id (`TRANSFER_RECEIVE_REST`). The form also sends what it showed as missing (`missingQty`). If that has changed,
+  the line is refused and the form reads the transfer again: otherwise a quantity edited after a lost answer would be added to the one that landed.
 - **A short transfer does not hold an archive back.** An archived destination refuses the rest until it is restored.
 - New code `TRANSFER_NOT_SHORT`. New audit action `TRANSFER_REST_RECEIVED`, so `transfersReceived` still counts transfers, not parts.
 
