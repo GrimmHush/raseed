@@ -9,6 +9,7 @@ import { SyncLedgerModule } from '../sync/sync-ledger.module';
 import { ValuationModule } from '../valuation/valuation.module';
 import { ItemCardController } from './item-card.controller';
 import { ItemCardService } from './item-card.service';
+import { MovementListService } from './movement-list.service';
 import { MovementsController } from './movements.controller';
 import { CorrectionsService } from './corrections.service';
 import { MovementsService } from './movements.service';
@@ -17,7 +18,7 @@ import { MovementsService } from './movements.service';
 @Module({
   imports: [CustomFieldsModule, ProjectsModule, ProjectListsModule, PlansModule, CatalogModule, ValuationModule, PdfModule, SyncLedgerModule],
   controllers: [MovementsController, ItemCardController],
-  providers: [MovementsService, ItemCardService, CorrectionsService],
+  providers: [MovementsService, ItemCardService, MovementListService, CorrectionsService],
   exports: [CorrectionsService, MovementsService],
 })
 export class MovementsModule {}
