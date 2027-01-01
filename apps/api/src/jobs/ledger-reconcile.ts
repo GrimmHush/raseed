@@ -38,7 +38,7 @@ export interface StoredBalance {
 
 /**
  * A transfer line's stored copies of its TRANSFER_OUT's unit cost (D-018): the line's own `unitCost`, and the
- * `sourceUnitCost` of its live TRANSFER_IN. Built only for a line whose TRANSFER_OUT is live (a cancelled line's out is
+ * `sourceUnitCost` of each of its live TRANSFER_INs. Built only for a line whose TRANSFER_OUT is live (a cancelled line's out is
  * voided, and nothing keeps its copies current any more); `outUnitCost` is that out's REPLAYED unit cost.
  */
 export interface TransferLineCopy {
@@ -46,8 +46,8 @@ export interface TransferLineCopy {
   lineUnitCost: Stored | null;
   outMovementId: string;
   outUnitCost: Stored;
-  /** The line's live TRANSFER_IN; null while in transit, or received at zero. */
-  inMovementId: string | null;
+  /** The line's live TRANSFER_INs: none while in transit or received at zero, one more for each later receipt (D-239). */
+  inMovementIds: readonly string[];
 }
 
 export type LedgerField =
@@ -129,8 +129,8 @@ export function compareLedger(
 
   for (const copy of transferLines) {
     const expected = text(copy.outUnitCost)!;
-    if (copy.inMovementId !== null && live.has(copy.inMovementId)) {
-      const received = byId.get(copy.inMovementId);
+    for (const inMovementId of copy.inMovementIds) {
+      const received = live.has(inMovementId) ? byId.get(inMovementId) : undefined;
       if (received && !same(received.sourceUnitCost, copy.outUnitCost)) {
         found.push({ field: 'movement.sourceUnitCost', movementId: received.id, stored: text(received.sourceUnitCost), expected });
       }
@@ -436,19 +436,25 @@ export class LedgerReconcileJob implements JobRunner {
             where: { transferLineId: { in: lines.map((l) => l.id) }, type: { in: [MovementType.TRANSFER_OUT, MovementType.TRANSFER_IN] } },
             select: { id: true, type: true, transferLineId: true },
           });
-    // Each line's LIVE out and in (at most one of each: a re-sent or re-received line voids the old row first).
-    const liveLink = new Map<string, string>();
-    for (const m of links) if (live.has(m.id)) liveLink.set(`${m.transferLineId}:${m.type}`, m.id);
+    // Each line's LIVE out (at most one) and ins (one for each receipt, D-239).
+    const liveOut = new Map<string, string>();
+    const liveIns = new Map<string, string[]>();
+    for (const m of links) {
+      if (!live.has(m.id)) continue;
+      const lineId = m.transferLineId!;
+      if (m.type === MovementType.TRANSFER_OUT) liveOut.set(lineId, m.id);
+      else liveIns.set(lineId, [...(liveIns.get(lineId) ?? []), m.id]);
+    }
     const copiesByItem = new Map<string, TransferLineCopy[]>();
     for (const line of lines) {
-      const outId = liveLink.get(`${line.id}:${MovementType.TRANSFER_OUT}`);
+      const outId = liveOut.get(line.id);
       if (outId === undefined) continue;
       const copy: TransferLineCopy = {
         transferLineId: line.id,
         lineUnitCost: line.unitCost,
         outMovementId: outId,
         outUnitCost: live.get(outId)!.unitCost,
-        inMovementId: liveLink.get(`${line.id}:${MovementType.TRANSFER_IN}`) ?? null,
+        inMovementIds: liveIns.get(line.id) ?? [],
       };
       copiesByItem.set(line.itemId, [...(copiesByItem.get(line.itemId) ?? []), copy]);
     }

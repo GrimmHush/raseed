@@ -631,6 +631,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
         )}
         {!issuing && (
           <SupplierFields
+            projectId={projectId}
             supplier={supplier}
             docNo={docNo}
             onSupplier={(value) => { setSupplier(value); edited(); }}

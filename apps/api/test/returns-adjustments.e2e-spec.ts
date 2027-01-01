@@ -2,7 +2,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
-import { forgeAccess } from './helpers/tenants';
+import { forgeAccess, makeTenant } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
 const HOUR = 3_600_000;
@@ -281,6 +281,47 @@ describe('returns and adjustments', () => {
 
     it('an accountant gets 403', async () => {
       await get(`/movements/returnable-issues?projectId=${projectId}&itemId=${itemId}`, accToken).expect(403);
+    });
+  });
+
+  describe('supplier names to suggest (M38, D-242)', () => {
+    const names = async (project: string, t = skToken): Promise<string[]> => (await get(`/movements/suppliers?projectId=${project}`, t).expect(200)).body.suppliers;
+
+    it('one spelling for each supplier of the project, most recent first, from live receipts and returns to supplier', async () => {
+      expect(await names(projectId)).toEqual([]);
+      await receipt({ qty: '9', supplier: 'Bamburi Cement', occurredAt: ago(10 * HOUR) }).expect(201);
+      await receipt({ supplier: 'Bamburi Cement', occurredAt: ago(9 * HOUR) }).expect(201);
+      await receipt({ supplier: 'شركة الأمل', occurredAt: ago(8 * HOUR) }).expect(201);
+      await receipt({ occurredAt: ago(7 * HOUR) }).expect(201);
+      const mistake = (await receipt({ supplier: 'Mistake', occurredAt: ago(6 * HOUR) }).expect(201)).body;
+      await post(`/movements/${mistake.id}/void`, { reason: 'entered twice' }).expect(201);
+      await returnSupplier({ supplier: 'Simba', occurredAt: ago(5 * HOUR) }).expect(201);
+      // The other spelling is the newest, so the supplier comes first, in the spelling used most.
+      await receipt({ supplier: 'BAMBURI-CEMENT', occurredAt: ago(4 * HOUR) }).expect(201);
+      await receipt({ projectId: otherProjectId, supplier: 'Elsewhere' }).expect(201);
+
+      expect(await names(projectId)).toEqual(['Bamburi Cement', 'Simba', 'شركة الأمل']);
+      expect(await names(otherProjectId, smToken)).toEqual(['Elsewhere']);
+    });
+
+    it('is for who records receipts, in their own project', async () => {
+      await get(`/movements/suppliers?projectId=${otherProjectId}`, skToken).expect(403);
+      await get(`/movements/suppliers?projectId=${projectId}`, accToken).expect(403);
+      await get(`/movements/suppliers?projectId=${projectId}`, founderToken).expect(403);
+      await get('/movements/suppliers', smToken).expect(422);
+    });
+
+    it("finds nothing of another company's project", async () => {
+      const other = await makeTenant(app, ctx, 'other');
+      const category = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Theirs' } });
+      const item = await ctx.owner.item.create({ data: { companyId: other.companyId, categoryId: category.id, code: 'THEIRS', nameEn: 'Theirs', unit: 'pcs' } });
+      await ctx.owner.movement.create({
+        data: {
+          companyId: other.companyId, projectId: other.projectId, itemId: item.id, type: 'RECEIPT', direction: 'IN', qty: 1, unitPrice: 1,
+          supplier: 'Their supplier', occurredAt: new Date(), createdById: other.userId,
+        },
+      });
+      expect(await names(other.projectId, smToken)).toEqual([]);
     });
   });
 

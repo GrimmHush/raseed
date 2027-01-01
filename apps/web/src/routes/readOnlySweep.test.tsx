@@ -158,6 +158,13 @@ describe('read-only sweep (D-054)', () => {
     await expectLocked(() => screen.getByRole('checkbox', { name: 'Issues beyond plan need approval' }));
   });
 
+  it('Projects: Restore (D-238)', async () => {
+    mount(<Projects />, 'MANAGEMENT', {
+      '/projects': reply(200, { projects: [{ ...proj(P1, 'Old Site'), status: 'ARCHIVED' }], usage: { used: 0, max: 3 } }),
+    });
+    await expectLocked(() => screen.getByRole('button', { name: 'Restore Old Site' }));
+  });
+
   it('ProjectLists: Add and Remove', async () => {
     mount(
       <Routes><Route path="/settings/projects/:projectId/lists" element={<ProjectLists />} /></Routes>, 'STORES_MANAGER',
@@ -244,6 +251,24 @@ describe('read-only sweep (D-054)', () => {
     );
     await expectLocked(() => screen.getByRole('button', { name: 'Confirm receipt' }));
     await expectLocked(() => screen.getByRole('button', { name: 'Cancel transfer' }));
+  });
+
+  it('TransferDetail: Receive the rest (D-239)', async () => {
+    const view = {
+      id: 't1', status: 'PARTIALLY_RECEIVED', from: { id: P1, name: 'Westlands' }, to: { id: P2, name: 'Karen' },
+      occurredAt: '2026-11-10T09:00:00.000Z', docNo: null, note: null, dispatchedBy: { id: 'u', name: 'Saif' },
+      receivedAt: '2026-11-11T09:00:00.000Z', receivedBy: { id: 'u', name: 'Saif' }, cancelledAt: null, cancelledBy: null, cancelReason: null,
+      createdAt: '2026-11-10T09:00:00.000Z', hasDiscrepancy: true, discrepancyValue: '80', canReceive: false, canCancel: false, canReceiveRest: true,
+      lines: [{
+        id: '55555555-5555-4555-8555-555555555555', item: { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' },
+        sentQty: '10', receivedQty: '6', shortQty: '4', shortValue: '80',
+      }],
+    };
+    mount(
+      <Routes><Route path="/transfers/:id" element={<TransferDetail />} /></Routes>, 'STORES_MANAGER',
+      { '/transfers/t1': reply(200, view) }, '/transfers/t1',
+    );
+    await expectLocked(() => screen.getByRole('button', { name: 'Receive the rest' }));
   });
 
   it('Imports: Upload', async () => {

@@ -4,6 +4,14 @@ The newest changes come first.
 
 # January 2027
 
+- **Several items at once.** Record a whole delivery, or everything that goes to one place, in one entry: type the supplier or the place once, then add up to 50 items. Choose **Several items** on [Record movement](/movements/new). It works offline too.
+- **All movements in one place.** The new [All movements](/movements) screen lists what came in and went out, newest first. Filter it by type, item or period, and press an item to open its card.
+- **Purchases by supplier.** A new [report](/reports?report=PURCHASES) shows what you bought from each supplier, by item, with the value. Different spellings of one name are added together. When you record a receipt, supplier names you have used before are suggested.
+- **Receive the rest of a short transfer.** When the missing stock arrives, open the transfer and enter it there. Once nothing is missing, the shortfall and its alert go away.
+- **Bring back an archived project.** Management can restore it on the [Projects](/settings/projects) screen, if your plan has room. Its stock and history are as you left them.
+- **More about each item.** Write its dimensions, pieces and m² per box, notes and a link to a picture when you add or edit it. The item card shows them.
+- **Find items faster.** On [Items](/items), filter by category, or show only what is below its minimum, active or inactive.
+- **Your own fields on the item card.** What you enter in your company's fields on a receipt or an issue now shows under the movement, and in the PDF and Excel.
 - **The same item, only once.** When you add an item whose name you already have, the screen shows you the one you have. If yours is a different item, you can still save it. Excel imports warn you too.
 - **Automatic item codes, if you want them.** A stores manager turns them on when adding an item, or management in [Company settings](/settings/company). Then a new item gets a code from its category, such as CEM-001 for Cement. If you already number your items, the next number is used. Your existing codes stay as they are.
 

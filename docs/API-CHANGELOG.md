@@ -30,6 +30,50 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### Purchases by supplier (D-242)
+
+`CLIENT_LEVEL` stays 2.
+
+- New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+- New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
+
+### All movements in one list (D-241)
+
+`CLIENT_LEVEL` stays 2.
+
+- New route `GET /movements`, every role: `projectId`, `itemId`, `type`, `from`, `to`, `cursor` and `limit` (1–100, 50 when left out). It answers
+  `{ rows, nextCursor }`, newest first.
+
+### Several items on one receipt or issue (D-240)
+
+`CLIENT_LEVEL` stays 2. Release the API before the web.
+
+- New routes `POST /movements/receipts` and `POST /movements/issues` (STOREKEEPER, STORES_MANAGER): the fields of the single entry, with `lines` (1 to 50,
+  each item once) holding `itemId`, `qty` and, on a receipt, `unitPrice` and `expiryDate`. They answer 201 `{ id, movements }`, or 200 in the same shape
+  for a replayed `clientCommandId`.
+- `POST /sync/commands` accepts the types `RECEIPT_LINES` and `ISSUE_LINES`; `resultId` is the document's id.
+- Movement answers gain `documentId`, null for a single entry.
+- A refusal caused by one line carries `details.line`, its index as sent. An item sent twice is 422 `VALIDATION_FAILED` at `lines.N.itemId`.
+
+### Restore a project, receive the rest of a transfer (D-238, D-239)
+
+`CLIENT_LEVEL` stays 2.
+
+- New route `POST /projects/:id/restore` (MANAGEMENT): 201 with the project. 409 `PROJECT_NOT_ARCHIVED` (new), `PLAN_PROJECT_LIMIT`, `SEAT_LIMIT` or
+  `NEXT_PAYMENT_LIMIT`.
+- New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty }], clientCommandId? }`. 201 with the
+  transfer, 200 on a replay. 409 `TRANSFER_NOT_SHORT` (new, `{ status }`) or `TRANSFER_LINES_MISMATCH`; 422 on `lines.N.qty` above what is missing, or
+  on `occurredAt` before the first receipt.
+- A transfer's view gains `canReceiveRest`, also in `GET /sync/reference`.
+- New audit actions `PROJECT_RESTORED` and `TRANSFER_REST_RECEIVED`.
+
+### Item details and filters (D-237)
+
+`CLIENT_LEVEL` stays 2.
+
+- `GET /catalog/items?belowMin=true`: only items at or below their minimum in an active project the caller reaches.
+- `PATCH /catalog/items/:id`: `dimensions`, `pcsPerBox`, `m2PerBox`, `imageUrl` and `notes` take `null`, which clears them; a blank `dimensions` or `notes` does too.
+
 ### Six slips caught (D-236)
 
 `CLIENT_LEVEL` stays 2.

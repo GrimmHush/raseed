@@ -568,6 +568,9 @@ model Movement {
   @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
   @@index([companyId, projectId, itemId, occurredAt, createdAt, id])
+  // GET /movements (M38, D-241): every item's movements, newest first, company-wide and for one project.
+  @@index([companyId, occurredAt, createdAt, id])
+  @@index([companyId, projectId, occurredAt, createdAt, id])
   // The price-pending alert (HANDOVER 7.8).
   @@index([companyId, projectId, pricePending])
   // "Which rows took their cost from this one": re-deriving sourceUnitCost (D-018).

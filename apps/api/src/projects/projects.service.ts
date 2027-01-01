@@ -127,8 +127,8 @@ export class ProjectsService {
     ) {
       throw DomainException.forbidden();
     }
-    // ARCHIVED never reverts, so an early read of it is final; a project archived after it is caught by the write's
-    // own WHERE below.
+    // An unlocked read. A project restored right after it is refused all the same, which writes nothing: the save is sent
+    // again (D-238). A project archived right after it is caught by the write's own WHERE below.
     const current = await this.find(id);
     if (current.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
@@ -246,6 +246,50 @@ export class ProjectsService {
     // A3: the open SUBSCRIPTION quote counted this project's extra seats, and seats for it can no longer apply.
     await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'PROJECT_ARCHIVED' });
     await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.EXTRA_SEAT], reason: 'PROJECT_ARCHIVED', projectId: id });
+    return after;
+  }
+
+  /**
+   * D-238: the way back from `archive`. It adds usage, so unlike archiving it is refused in read-only mode, and the plan's
+   * project limit and the project's seats must allow it. In the trial the extra seats return with the project. After it
+   * they return as none: a card subscription was lowered when the project was archived, and nothing raises it by itself
+   * (D-050: a raise is bought). The name needs no check: an archived project keeps it, so nobody else can have taken it.
+   */
+  async restore(id: string) {
+    await this.find(id);
+    // `archive`'s lock order; the subscription row comes before the company lock, as in `update`.
+    await this.subscriptions.current();
+    await this.entitlements.lockCompany();
+    const { companyId } = currentTenant();
+    await this.prisma.db.$queryRaw`
+      SELECT "id" FROM "projects" WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid FOR UPDATE`;
+    const before = await this.find(id);
+    if (before.status !== ProjectStatus.ARCHIVED) {
+      throw DomainException.conflict(ERROR_CODES.PROJECT_NOT_ARCHIVED, { projectId: id });
+    }
+    const trial = (await this.subscriptions.current())?.status === 'TRIALING';
+    const extraSeats = trial ? before.extraSeats : 0;
+    await this.entitlements.assertCanAddProject();
+    await this.entitlements.assertCanRestoreSeats(id, extraSeats);
+
+    // The version is not bumped, as `archive` does not: no setting a form could hold has changed.
+    const after = await this.prisma.db.project.update({
+      where: { id },
+      data: { status: ProjectStatus.ACTIVE, extraSeats },
+      select: PROJECT_SELECT,
+    });
+    await this.audit.record({
+      action: 'PROJECT_RESTORED',
+      entity: 'Project',
+      entityId: id,
+      before: { status: before.status, extraSeats: before.extraSeats },
+      after: { status: after.status, extraSeats: after.extraSeats },
+    });
+    // Seats this project was to have from the next payment were forgotten while it was archived; what is left of them must
+    // not raise, and charge for, what came back with fewer.
+    await lowerWaiting(this.prisma.db, { seats: { [id]: extraSeats } });
+    // The open SUBSCRIPTION quote priced the active projects' seats, so it is stale only when seats came back.
+    if (extraSeats > 0) await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'PROJECT_RESTORED' });
     return after;
   }
 

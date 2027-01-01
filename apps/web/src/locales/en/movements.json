@@ -200,6 +200,13 @@
       "requestEdit": "Request change"
     }
   },
+  "list": {
+    "item": "Item",
+    "allTypes": "All types",
+    "empty": "No movements yet.",
+    "emptyBody": "Everything that comes in or goes out appears here, newest first.",
+    "noMatch": "No movements match these filters."
+  },
   "void": {
     "title": "Void this movement",
     "body": "The movement stays on the card, struck through, and its effect on the balance is reversed.",

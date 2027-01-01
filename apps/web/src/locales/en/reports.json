@@ -9,6 +9,7 @@
     "PLAN_VS_ACTUAL": "Plan vs actual",
     "TRANSFERS": "Transfers",
     "RETURNS": "Returns",
+    "PURCHASES": "Purchases by supplier",
     "AUDIT_LOG": "Audit log",
     "ASSETS": "Asset register",
     "ASSET_ASSIGNMENTS": "Asset assignments"

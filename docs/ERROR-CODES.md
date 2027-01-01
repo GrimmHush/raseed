@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-115 codes.
+117 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `RESET_LINK_INVALID` | 400 | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | 409 | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
 | `NEXT_PAYMENT_LIMIT` | 409 | This won't fit what you have from your next payment. Undo that change in Billing first. | لن يتسع لهذا ما لديك ابتداءً من دفعتك التالية. تراجع عن التغيير من الفوترة أولاً. | (text only) |
-| `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Users.tsx` |
+| `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Projects.tsx`, `routes/Users.tsx` |
 | `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. Management can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للإدارة تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |
 | `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
@@ -46,6 +46,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `ITEM_INACTIVE` | 409 | This item is inactive, so no stock can come in. A stores manager can make it active again. | هذا الصنف غير مُفعَّل، فلا يمكن إدخال مخزون إليه. يستطيع مدير المخازن تفعيله من جديد. | (text only) |
 | `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
+| `PROJECT_NOT_ARCHIVED` | 409 | This project is not archived. Reload the page. | هذا المشروع غير مؤرشف. أعد تحميل الصفحة. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |
 | `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx` |
 | `PRICE_NOT_PENDING` | 409 | This receipt already has its price. Reload the page to see it. | لهذا الاستلام سعر بالفعل. أعد تحميل الصفحة لرؤيته. | `components/PriceEntry.tsx` |
@@ -62,7 +63,8 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `EDIT_REQUEST_NOT_PENDING` | 409 | This edit request was already decided. Reload the page to see the answer. | تم البت في طلب التعديل هذا بالفعل. أعد تحميل الصفحة لرؤية الرد. | (text only) |
 | `TRANSFER_SAME_PROJECT` | (not a response code) | Choose two different projects for a transfer. | اختر مشروعين مختلفين للتحويل. | (text only) |
 | `TRANSFER_NOT_IN_TRANSIT` | 409 | This transfer is no longer in transit. Reload the page to see where it stands. | لم يعد هذا التحويل قيد الشحن. أعد تحميل الصفحة لرؤية حالته. | `routes/TransferDetail.tsx` |
-| `TRANSFER_LINES_MISMATCH` | 409 | The received items don't match the ones sent. Reload the page and enter them again. | الأصناف المستلمة لا تطابق المرسلة. أعد تحميل الصفحة وأدخلها مرة أخرى. | (text only) |
+| `TRANSFER_LINES_MISMATCH` | 409 | The received items don't match the ones sent. Reload the page and enter them again. | الأصناف المستلمة لا تطابق المرسلة. أعد تحميل الصفحة وأدخلها مرة أخرى. | `routes/TransferDetail.tsx` |
+| `TRANSFER_NOT_SHORT` | 409 | Nothing is missing from this transfer now. Reload the page to see where it stands. | لا ينقص هذا التحويل شيء الآن. أعد تحميل الصفحة لرؤية حالته. | `routes/TransferDetail.tsx` |
 | `PROJECT_HAS_TRANSFERS_IN_TRANSIT` | 409 | This project has transfers in transit. Receive or cancel them first. | لدى هذا المشروع تحويلات قيد الشحن. استلمها أو ألغها أولاً. | (text only) |
 | `CURRENCY_LOCKED` | 409 | The currency cannot be changed once the company has movements. | لا يمكن تغيير العملة بعد تسجيل أول حركة. | `routes/CompanySettings.tsx` |
 | `INVALID_TIMEZONE` | 422 | This timezone isn't known. Write it like Africa/Nairobi. | هذه المنطقة الزمنية غير معروفة. اكتبها مثل ⁨Africa/Nairobi⁩. | `routes/CompanySettings.tsx` |

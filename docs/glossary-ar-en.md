@@ -33,6 +33,7 @@
 | Project | المشروع | A construction site or factory line. Has exactly one store in v1. | `common.json` `nav.project` |
 | Store / warehouse | مخزن (plural المخازن) | The stock-holding place of a project. | `landing.json` `features.transfers.body`; `common.json` `app.tagline` |
 | Archive (a project) | أرشفة | Close a project; its history stays, it takes no new movements. | `settings.json` `projects.archive` |
+| Restore (a project) | استعادة | Bring an archived project back into use. | `settings.json` `projects.restore` |
 | Archived | مؤرشف | State of a closed project. | `settings.json` `projects.archived` |
 | Block | المبنى (plural المباني) | Optional location tag on an issue: a building on site. | `movements.json` `entry.tags.block` |
 | Floor | الدور (plural الأدوار) | Optional location tag on an issue. | `movements.json` `entry.tags.floor` |
@@ -147,6 +148,7 @@
 | Fast and slow movers | الأصناف الأسرع والأبطأ حركة | Items issued most and least often. | `reports.json` `names.MOVERS` |
 | Consumption | الاستهلاك | What was issued and used, per item. | `reports.json` `names.CONSUMPTION` |
 | Returns | المرتجعات | Report of returns from site and to supplier. | `reports.json` `names.RETURNS` |
+| Purchases by supplier | المشتريات حسب المورد | Receipts added up by supplier and item. | `reports.json` `names.PURCHASES` |
 | All projects (consolidated) | كل المشاريع (مجمّع) | One report across every project. | `reports.json` `allProjects` |
 | Data export | تصدير البيانات | A full copy of the company's data, requested by Management. | `billing.json` `export.title` |
 

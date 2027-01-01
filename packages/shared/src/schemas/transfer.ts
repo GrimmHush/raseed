@@ -44,6 +44,23 @@ export const receiveTransferSchema = z
   });
 export type ReceiveTransferInput = z.infer<typeof receiveTransferSchema>;
 
+/** D-239: what has arrived since a short receipt. Any subset of the short lines; the service holds each to what is still missing. */
+export const receiveRestSchema = z
+  .object({
+    occurredAt,
+    /** As on a dispatch (D-126): online only, and a replay answers the transfer as it is now (200). */
+    clientCommandId: clientCommandId.optional(),
+    lines: z
+      .array(z.object({ lineId: z.string().uuid(), qty: positiveDecimalString(QTY_DP) }))
+      .min(1)
+      .max(100),
+  })
+  .refine((v) => new Set(v.lines.map((l) => l.lineId)).size === v.lines.length, {
+    message: 'Each line may appear only once',
+    path: ['lines'],
+  });
+export type ReceiveRestInput = z.infer<typeof receiveRestSchema>;
+
 export const cancelTransferSchema = z.object({ reason: reasonText });
 export type CancelTransferInput = z.infer<typeof cancelTransferSchema>;
 

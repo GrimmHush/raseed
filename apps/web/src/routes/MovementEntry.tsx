@@ -1110,6 +1110,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
           {supplierOffered && (
             <SupplierFields
+              projectId={projectId}
               supplier={supplier}
               docNo={docNo}
               onSupplier={(value) => { setSupplier(value); edited(); }}

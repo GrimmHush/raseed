@@ -223,6 +223,25 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     if (busy.length === 1) expect(busy[0]).toMatchObject({ activeProjects: 2, activeUsers: 3, activeStorekeepers: 2 });
   });
 
+  it('via-queue: the rest of a transfer first received through the queue does not count as queued (D-239)', async () => {
+    await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '100', occurredAt: ago(10 * HOUR) }, c.sm.token).expect(201);
+    const sent = await dispatch(c.skA.token);
+    const lineId = sent.lines[0]!.id;
+    const received = await post(
+      '/sync/commands',
+      { commands: [command('TRANSFER_RECEIVE', { transferId: sent.id, occurredAt: ago(4 * HOUR), lines: [{ lineId, receivedQty: '6' }] })] },
+      c.skB.token,
+    ).expect(200);
+    expect(received.body.results[0]).toMatchObject({ status: 'APPLIED' });
+    await post(`/transfers/${sent.id}/receive-rest`, { occurredAt: ago(2 * HOUR), lines: [{ lineId, qty: '4' }] }, c.skB.token).expect(201);
+
+    await runJob();
+    const rows = await weeks();
+    expect(sum(rows, 'movements')).toBe(4);
+    expect(sum(rows, 'movementsViaQueue')).toBe(1);
+    expect(sum(rows, 'transfersReceived')).toBe(1);
+  });
+
   describe('the sync counters (M26, D-197) beside the rollup', () => {
     /** One applied RECEIPT and one refused ISSUE (more than the stock), through the queue. */
     const syncTwo = async () => {

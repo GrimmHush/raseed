@@ -29,15 +29,18 @@ import {
   type SetReceiptPriceInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { CorrectionsService } from './corrections.service';
 import { MovementsService, type MovementDocument } from './movements.service';
+import { movementListQuerySchema, type MovementListQuery } from './movement-list.query';
+import { MovementListService } from './movement-list.service';
 
 const returnableQuery = new ZodValidationPipe(
   z.object({ projectId: z.string().uuid(), itemId: z.string().uuid() }),
 );
+const suppliersQuery = new ZodValidationPipe(z.object({ projectId: z.string().uuid() }));
 const idParam = new ZodValidationPipe(z.string().uuid());
 
 type Movement = Awaited<ReturnType<MovementsService['read']>>;
@@ -53,6 +56,7 @@ export class MovementsController {
     private readonly movements: MovementsService,
     private readonly corrections: CorrectionsService,
     private readonly ledger: SyncCommandLedger,
+    private readonly movementList: MovementListService,
   ) {}
 
   /**
@@ -163,10 +167,27 @@ export class MovementsController {
     return this.entered(SyncCommandType.ADJUSTMENT, body, res, (input) => this.movements.createAdjustment(input));
   }
 
+  /**
+   * Every movement in the caller's scope, newest first (M38, D-241). Open to every role: the scope is decided in the
+   * service, as the item card's is.
+   */
+  @Get()
+  @AnyTenantRole()
+  list(@Query(new ZodValidationPipe(movementListQuerySchema)) query: MovementListQuery) {
+    return this.movementList.list(query);
+  }
+
   @Get('returnable-issues')
   @Roles(...RETURNABLE_ISSUE_READERS)
   returnableIssues(@Query(returnableQuery) q: { projectId: string; itemId: string }) {
     return this.movements.returnableIssues(q.projectId, q.itemId);
+  }
+
+  /** M38 (D-242): supplier names already used in the project, for the entry screen to suggest. */
+  @Get('suppliers')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  async suppliers(@Query(suppliersQuery) q: { projectId: string }) {
+    return { suppliers: await this.movements.suppliers(q.projectId) };
   }
 
   /**

@@ -69,6 +69,21 @@ export class EntitlementsService {
   }
 
   /**
+   * D-238: refuses to bring an archived project back with more active people than it would have seats (SEAT_LIMIT), today
+   * or from the next payment (NEXT_PAYMENT_LIMIT). `extraSeats` is what the project comes back with, which may be less
+   * than its row holds. Takes the company lock, as every seat check does.
+   */
+  async assertCanRestoreSeats(projectId: string, extraSeats: number): Promise<void> {
+    await this.lockCompany();
+    const { seatsPerProject } = await this.plan();
+    const used = await this.prisma.db.user.count({ where: { homeProjectId: projectId, active: true } });
+    const total = seatsPerProject + extraSeats;
+    if (used > total) throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
+    const next = (await this.nextLimits())?.seats(projectId, extraSeats);
+    if (next !== undefined && used > next) throw DomainException.conflict(ERROR_CODES.NEXT_PAYMENT_LIMIT, { projectId, used, total: next });
+  }
+
+  /**
    * D-229: what will still fit once the next payment has made the plan smaller; null when it changes no limit. Taking on
    * more than that is refused, or the smaller plan would start over its limits. It holds while a cancel is scheduled too:
    * undoing the cancel brings the smaller plan back.

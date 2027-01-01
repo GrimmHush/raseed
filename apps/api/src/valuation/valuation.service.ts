@@ -604,7 +604,10 @@ export class ValuationService {
    * Termination: a receipt's `occurredAt` is never before its dispatch's, and its `createdAt` is
    * always after, so cost only flows forward in time. Each round therefore settles at least the
    * earliest transfer hop still stale, and no ledger needs more replays than the item has live
-   * transfer lines, plus one. The work is quadratic in an item's transfer lines at worst (two
+   * transfer lines, plus one. A line received in parts (D-239) has several TRANSFER_INs and is still
+   * ONE hop: a hop is a TRANSFER_OUT's cost, every TRANSFER_IN of its line sits in the one
+   * destination ledger after that TRANSFER_OUT, and all of them are re-sourced in the same step, so
+   * they queue that ledger once. More receipts never mean more replays. The work is quadratic in an item's transfer lines at worst (two
    * sites shuttling an item k times take about 2k replays): acceptable at pilot scale, to revisit
    * with M4's import volumes.
    *
@@ -658,8 +661,8 @@ export class ValuationService {
   }
 
   /**
-   * Writes each changed TRANSFER_OUT's new cost onto its transfer line and onto the line's live
-   * TRANSFER_IN, returning each TRANSFER_IN it re-sourced with its project: those ledgers must now be
+   * Writes each changed TRANSFER_OUT's new cost onto its transfer line and onto every live
+   * TRANSFER_IN of the line (one for each receipt, D-239), returning each TRANSFER_IN it re-sourced with its project: those ledgers must now be
    * replayed, each from before the rows named. A line still in
    * transit has no TRANSFER_IN, so only its `unitCost` moves; a line received at zero has none
    * either. A cancelled line's TRANSFER_OUT is voided, so the replay never values it and it is
@@ -683,17 +686,18 @@ export class ValuationService {
         where: { id: transferLineId },
         data: { unitCost: unitCost.toString() },
       });
-      const received = await this.prisma.db.movement.findFirst({
+      const receipts = await this.prisma.db.movement.findMany({
         where: { transferLineId, type: MovementType.TRANSFER_IN, voided: false },
         select: { id: true, projectId: true, sourceUnitCost: true },
       });
-      if (!received) continue;
-      if (received.sourceUnitCost !== null && unitCost.equals(received.sourceUnitCost.toString())) continue;
-      await this.prisma.db.movement.updateMany({
-        where: { id: received.id },
-        data: { sourceUnitCost: unitCost.toString() },
-      });
-      destinations.push({ projectId: received.projectId, movementId: received.id });
+      for (const received of receipts) {
+        if (received.sourceUnitCost !== null && unitCost.equals(received.sourceUnitCost.toString())) continue;
+        await this.prisma.db.movement.updateMany({
+          where: { id: received.id },
+          data: { sourceUnitCost: unitCost.toString() },
+        });
+        destinations.push({ projectId: received.projectId, movementId: received.id });
+      }
     }
     return destinations;
   }

@@ -26,7 +26,7 @@ all render the same `ReportResult` (D-030). They format it; they never compute, 
   before reading them (C26, D-130).
 - **Provisional (D-032).** A report with a money column is provisional while a live RECEIPT in scope is price-pending
   (`pricesPending`): its values may still move when the price is entered. The asset register is never provisional,
-  and a report with no money column never is.
+  and a report with no money column never is. Purchases by supplier looks only at the receipts it lists (D-242).
 - **Order.** Every sort is code-point order (`compare`), not the database collation, so the same codes and names sort
   the same way in every view. A blank block or element sorts before a named one.
 - **Exports are audited (O7, D-130).** Each PDF or workbook writes one `REPORT_EXPORTED` row with the resolved filters
@@ -142,6 +142,26 @@ all render the same `ReportResult` (D-030). They format it; they never compute, 
 - **Cap:** 5,000 rows, counted before any row is read (C26, D-130).
 - **Decisions:** D-030, D-031, D-032, D-130.
 
+## Purchases by supplier (`PURCHASES`)
+
+- **Inputs:** live (not voided) RECEIPT movements in the period. Opening balances, transfers and returns are not in it.
+- **Filters:** optional `projectId`; `from` and `to` required.
+- **Roles:** `ACCOUNTANT`, `STORES_MANAGER`, `MANAGEMENT`.
+- **Formula:** One `ITEM` row per supplier and item: `receipts`, how many; `qty`, their quantity summed; `value`, the sum
+  of the receipts' `totalValue`; `unpricedReceipts`, how many have no price yet. A receipt without a price counts in the
+  receipts and the quantity and not in the value; with no priced receipt the value is blank, never 0.00. Spellings that
+  share a `supplierKey` (the search fold, without spaces and punctuation) are one supplier, shown in the spelling used
+  most in the report, then the latest. Receipts that name nobody are under "No supplier". Each supplier closes with a
+  `SUBTOTAL` row with no quantity: units are never added across items. Notes say that returns to suppliers are not
+  taken off, that unpriced receipts have no value in it, and which spellings were joined (five suppliers at most).
+- **Sort:** supplier by value, highest first, then name; suppliers with nothing priced after the others, "No supplier"
+  last. Items by code, then item id.
+- **Totals:** `receipts`, `unpricedReceipts` and `value` (left out when there are receipts and none is priced).
+- **Provisional:** yes, when a receipt in the report is price-pending. One outside the period does not count: it cannot
+  change a figure here.
+- **Cap:** 5,000 rows, subtotals included.
+- **Decisions:** D-030, D-031, D-032, D-242.
+
 ## Audit log (`AUDIT_LOG`)
 
 - **Inputs:** `AuditService.list` over the period, read page by page (200 a page, keyset) until the last.
@@ -196,6 +216,7 @@ voided issue and a return from site:
 - stock on hand `qty`, `avgCost` and `value`, and the valuation row's `value`, equal the card's closing balance;
 - movers `issues`, `issuedQty` and `issuedValue` equal the count and the sums of the card's live ISSUE rows in the
   period (a voided issue is in neither);
+- purchases `receipts`, `qty` and `value`, summed over the item's rows, equal the card's live RECEIPT rows in the period;
 - consumption `netQty` and `netValue`, summed over the item's rows, equal the card's live issues less its live returns
   from site in the period.
 

@@ -23,7 +23,27 @@
   "low": "Low",
   "lowIn_one": "below minimum in {{count}} project",
   "lowIn_other": "below minimum in {{count}} projects",
+  "filters": {
+    "category": "Category",
+    "allCategories": "All categories",
+    "show": "Show",
+    "all": "All items",
+    "low": "Below minimum",
+    "active": "Active only",
+    "inactive": "Inactive only",
+    "noneNext": "Remove a filter to see more items."
+  },
+  "details": {
+    "dimensions": "Dimensions",
+    "pcsPerBox": "Pieces per box",
+    "m2PerBox": "m² per box",
+    "notes": "Notes",
+    "picture": "Open the picture"
+  },
   "form": {
+    "details": "More details (optional)",
+    "imageUrl": "Picture link",
+    "imageUrlHint": "A web address, starting with https://. The item card links to it.",
     "addTitle": "Add item",
     "editTitle": "Edit item",
     "code": "Item code",
@@ -59,7 +79,12 @@
       "categoryRequired": "Choose a category.",
       "unitRequired": "Enter a unit, such as bag or m³.",
       "unitTooLong": "A unit is at most 30 characters.",
-      "minQtyInvalid": "Enter 0 or more, with at most 3 decimal places."
+      "minQtyInvalid": "Enter 0 or more, with at most 3 decimal places.",
+      "dimensionsTooLong": "Dimensions are at most 120 characters.",
+      "pcsInvalid": "Enter a whole number from 1 to 100,000.",
+      "m2Invalid": "Enter more than 0, with at most 3 decimal places.",
+      "imageUrlInvalid": "Enter a web address that starts with https:// or http://.",
+      "notesTooLong": "Notes are at most 2,000 characters."
     },
     "projectMins": {
       "title": "Minimum per project",

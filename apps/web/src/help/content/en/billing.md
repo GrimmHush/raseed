@@ -16,7 +16,7 @@ Under **Projects and seats** the Billing screen shows how many you use:
 - **Add projects**: projects beyond what the plan allows.
 - **Fewer seats** and **Fewer extra projects** lower the number again, from your next payment.
 
-Only what nobody uses can be removed. When every seat in a project is in use, first deactivate someone on the [Users](/settings/users) screen: their records stay, and they just can't log in. When every project is active, first archive one that has finished on the [Projects](/settings/projects) screen: you can still view its history, but it can't be reopened.
+Only what nobody uses can be removed. When every seat in a project is in use, first deactivate someone on the [Users](/settings/users) screen: their records stay, and they just can't log in. When every project is active, first archive one that has finished on the [Projects](/settings/projects) screen: you can still view its history, and management can restore it later if the plan has room.
 
 Choose **Change plan** to move to another plan, and choose **Monthly** or **Annual** above the plans. What you change decides when it starts:
 

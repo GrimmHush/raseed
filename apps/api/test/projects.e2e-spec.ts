@@ -248,6 +248,166 @@ describe('/projects', () => {
     expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
   });
 
+  describe('restore (D-238)', () => {
+    const DAY = 86_400_000;
+    let p: string;
+    const restore = (id = p, t = token) => post(`/projects/${id}/restore`, {}, t);
+    const stored = (id = p) => ctx.owner.project.findUniqueOrThrow({ where: { id } });
+    const activate = () =>
+      ctx.owner.subscription.update({
+        where: { companyId },
+        data: { status: 'ACTIVE', trialEndsAt: null, periodEndsAt: new Date(Date.now() + 15 * DAY) },
+      });
+    const seat = (n: number, projectId = p) =>
+      ctx.owner.user.createMany({
+        data: Array.from({ length: n }, (_, i) => ({
+          companyId,
+          homeProjectId: projectId,
+          role: 'STOREKEEPER' as const,
+          name: `Seat ${i}`,
+          email: `restore-${i}-${Math.random().toString(36).slice(2)}@example.com`,
+          passwordHash: 'x',
+        })),
+      });
+    const restoredAudits = () => ctx.owner.auditLog.findMany({ where: { companyId, action: 'PROJECT_RESTORED' } });
+
+    beforeEach(async () => {
+      p = (await ctx.owner.project.create({ data: { companyId, name: 'SYMPHONY', extraSeats: 2 } })).id;
+      await post(`/projects/${p}/archive`, {}).expect(201);
+    });
+
+    it('in the trial it comes back with its extra seats, is audited, and takes the slot again', async () => {
+      const body = projectSchema.parse((await restore().expect(201)).body);
+      expect(body).toMatchObject({ id: p, name: 'SYMPHONY', status: 'ACTIVE', extraSeats: 2, version: 0 });
+      const rows = await restoredAudits();
+      expect(rows.map((r) => [r.entityId, r.before, r.after])).toEqual([
+        [p, { status: 'ARCHIVED', extraSeats: 2 }, { status: 'ACTIVE', extraSeats: 2 }],
+      ]);
+      expect((await post('/projects', { name: 'OSTREA' }).expect(409)).body.code).toBe(ERROR_CODES.PLAN_PROJECT_LIMIT);
+      // It takes changes again, and can be archived again.
+      await patch(`/projects/${p}`, { storekeeperCanEnterPrices: true }).expect(200);
+      await post(`/projects/${p}/archive`, {}).expect(201);
+    });
+
+    it('after the trial it comes back without extra seats', async () => {
+      await activate();
+      expect((await restore().expect(201)).body).toMatchObject({ status: 'ACTIVE', extraSeats: 0 });
+      expect((await restoredAudits())[0]!.after).toEqual({ status: 'ACTIVE', extraSeats: 0 });
+    });
+
+    it('over the plan limit is PLAN_PROJECT_LIMIT and it stays archived', async () => {
+      await ctx.owner.project.create({ data: { companyId, name: 'OSTREA' } });
+      const res = await restore().expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.PLAN_PROJECT_LIMIT, details: { used: 1, max: 1 } });
+      expect(await stored()).toMatchObject({ status: 'ARCHIVED', extraSeats: 2 });
+      expect(await restoredAudits()).toEqual([]);
+    });
+
+    it('more active people than seats is SEAT_LIMIT: 5 fit with the extra seats of the trial and not after it', async () => {
+      await seat(5);
+      await activate();
+      const res = await restore().expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { projectId: p, used: 5, total: 3 } });
+      expect(await stored()).toMatchObject({ status: 'ARCHIVED', extraSeats: 2 });
+
+      // People who are deactivated hold no seat.
+      const two = await ctx.owner.user.findMany({ where: { homeProjectId: p }, take: 2, select: { id: true } });
+      await ctx.owner.user.updateMany({ where: { id: { in: two.map((u) => u.id) } }, data: { active: false } });
+      await restore().expect(201);
+    });
+
+    it('in the trial, the same five people fit and a sixth does not', async () => {
+      await seat(6);
+      expect((await restore().expect(409)).body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 6, total: 5 } });
+      const one = await ctx.owner.user.findFirstOrThrow({ where: { homeProjectId: p }, select: { id: true } });
+      await ctx.owner.user.update({ where: { id: one.id }, data: { active: false } });
+      await restore().expect(201);
+    });
+
+    it('a smaller plan waiting for the next payment counts: NEXT_PAYMENT_LIMIT; seats that waited for this project are forgotten', async () => {
+      await setPlan('PROFESSIONAL');
+      await activate();
+      await ctx.owner.project.create({ data: { companyId, name: 'OSTREA' } });
+      const card = { provider: 'paddle', subscriptionId: 'sub_restore' };
+      await ctx.owner.providerSubscription.create({
+        data: { companyId, ...card, customerId: 'ctm_restore', status: 'active', items: [], lastEventAt: new Date(), nextChanges: { planId: 'BASIC' } },
+      });
+      expect((await restore().expect(409)).body).toMatchObject({ code: ERROR_CODES.NEXT_PAYMENT_LIMIT, details: { used: 1, max: 1 } });
+      expect((await stored()).status).toBe('ARCHIVED');
+
+      // One extra seat was to stay from the next payment. It came back with none, so that payment must not add one.
+      await ctx.owner.providerSubscription.updateMany({ where: card, data: { nextChanges: { seats: { [p]: 1 } } } });
+      await restore().expect(201);
+      expect((await ctx.owner.providerSubscription.findFirstOrThrow({ where: card })).nextChanges).toBeNull();
+    });
+
+    it('a read-only company is refused with SUBSCRIPTION_READ_ONLY', async () => {
+      await ctx.owner.subscription.update({ where: { companyId }, data: { trialEndsAt: new Date(Date.now() - DAY) } });
+      expect((await restore().expect(403)).body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
+      expect((await stored()).status).toBe('ARCHIVED');
+    });
+
+    it('a project that is not archived is PROJECT_NOT_ARCHIVED', async () => {
+      await restore().expect(201);
+      expect((await restore().expect(409)).body.code).toBe(ERROR_CODES.PROJECT_NOT_ARCHIVED);
+      expect(await restoredAudits()).toHaveLength(1);
+    });
+
+    it("another company's archived project is NOT_FOUND; a STORES_MANAGER and a STOREKEEPER are refused", async () => {
+      const other = await signupAndLogin('other-restore');
+      const foreign = await ctx.owner.project.create({ data: { companyId: other.companyId, name: 'Theirs', status: 'ARCHIVED' } });
+      expect((await restore(foreign.id).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      expect((await stored(foreign.id)).status).toBe('ARCHIVED');
+      for (const role of ['STORES_MANAGER', 'STOREKEEPER', 'ACCOUNTANT'] as const) {
+        expect((await restore(p, await userToken(role, p)).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      }
+      expect((await stored()).status).toBe('ARCHIVED');
+    });
+
+    it('an open SUBSCRIPTION quote is voided when seats came back, and kept when none did', async () => {
+      const checkout = async () => (await post('/billing/checkout', { planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body.id as string;
+      const statusOf = async (id: string) => (await ctx.owner.invoice.findUniqueOrThrow({ where: { id } })).status;
+      const priced = await checkout();
+      await restore().expect(201);
+      expect(await statusOf(priced)).toBe('VOID');
+
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 0 } });
+      await post(`/projects/${p}/archive`, {}).expect(201);
+      const same = await checkout();
+      await restore().expect(201);
+      expect(await statusOf(same)).toBe('OPEN');
+    });
+
+    it('two restores racing for one free slot: one wins, the other is PLAN_PROJECT_LIMIT', async () => {
+      const q = (await ctx.owner.project.create({ data: { companyId, name: 'OSTREA', status: 'ARCHIVED' } })).id;
+      const results = await raceOnCompanyLock({
+        owner: ctx.owner,
+        companyId,
+        waiters: 2,
+        fire: () => Promise.all([restore(p).then((r) => r), restore(q).then((r) => r)]),
+      });
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.PLAN_PROJECT_LIMIT);
+      expect(await ctx.owner.project.count({ where: { companyId, status: 'ACTIVE' } })).toBe(1);
+    });
+
+    it('stock moves again after it, on the balance it had', async () => {
+      const sm = await userToken('STORES_MANAGER', null);
+      await restore().expect(201);
+      const categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }, sm).expect(201)).body.id;
+      const itemId = (await post('/catalog/items', { code: 'CEM-01', nameEn: 'Cement', categoryId, unit: 'bag' }, sm).expect(201)).body.id;
+      const receipt = (qty: string) =>
+        post('/movements/receipt', { projectId: p, itemId, qty, unitPrice: '800', occurredAt: new Date(Date.now() - 3_600_000).toISOString() }, sm);
+      await receipt('10').expect(201);
+      await post(`/projects/${p}/archive`, {}).expect(201);
+      expect((await receipt('5').expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      await restore().expect(201);
+      await receipt('5').expect(201);
+      const balance = await ctx.owner.itemBalance.findUniqueOrThrow({ where: { projectId_itemId: { projectId: p, itemId } } });
+      expect([balance.qty.toFixed(0), balance.value.toFixed(0)]).toEqual(['15', '12000']);
+    });
+  });
+
   describe('PATCH roles (HANDOVER section 4)', () => {
     let p: string;
     beforeEach(async () => {

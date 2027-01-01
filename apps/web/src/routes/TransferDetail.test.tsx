@@ -150,6 +150,103 @@ describe('TransferDetail', () => {
   });
 });
 
+describe('TransferDetail: the rest of a short transfer (D-239)', () => {
+  const L2 = '66666666-6666-4666-8666-666666666666';
+  const line = received.lines[0]!;
+  const full = { ...line, id: L2, item: { ...line.item, id: 'i2', code: 'SND-01', nameEn: 'Sand' }, receivedQty: '10', shortQty: '0', shortValue: '0' };
+  const short = (over: Record<string, unknown> = {}) => ({ ...received, canReceiveRest: true, lines: [line, full], ...over });
+  const REST = '/transfers/t1/receive-rest';
+  const qty = () => screen.findByLabelText(/Quantity arrived now/);
+  const send = () => userEvent.setup().click(screen.getByRole('button', { name: 'Receive the rest' }));
+
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the short lines only, filled with what is missing, and sends what arrived', async () => {
+    const done = short({ status: 'RECEIVED', canReceiveRest: false, hasDiscrepancy: false, discrepancyValue: '0', lines: [{ ...line, receivedQty: '10', shortQty: '0', shortValue: '0' }, full] });
+    const mock = open({ '/transfers/t1': get(short()), [REST]: reply(201, done) });
+    expect(await qty()).toHaveValue('4');
+    expect(screen.getAllByLabelText(/Quantity arrived now/)).toHaveLength(1);
+    expect(screen.getByText(/^Missing: 4/)).toBeInTheDocument();
+    await send();
+    expect(await screen.findByText('The stock was received.')).toBeInTheDocument();
+    const body = bodyOf(callsTo(mock, REST)[0]);
+    expect(body.lines).toEqual([{ lineId: L1, qty: '4' }]);
+    expect(body.clientCommandId).toEqual(expect.any(String));
+    expect(screen.queryByRole('button', { name: 'Receive the rest' })).not.toBeInTheDocument();
+  });
+
+  it('after a part, the form starts over on what is still missing', async () => {
+    const less = short({ lines: [{ ...line, receivedQty: '7', shortQty: '3', shortValue: '60.00' }, full] });
+    open({ '/transfers/t1': get(short()), [REST]: reply(201, less) });
+    fireEvent.change(await qty(), { target: { value: '1' } });
+    await send();
+    await waitFor(() => expect(screen.getByLabelText(/Quantity arrived now/)).toHaveValue('3'));
+    expect(screen.getByText('The stock was received.')).toBeInTheDocument();
+  });
+
+  it('refuses more than is missing, nothing at all, and a day before the first receipt, without calling the server', async () => {
+    const mock = open({ '/transfers/t1': get(short()) });
+    fireEvent.change(await qty(), { target: { value: '4.5' } });
+    await send();
+    expect(await screen.findByText('Enter a quantity, no more than is missing.')).toBeInTheDocument();
+    fireEvent.change(await qty(), { target: { value: '0' } });
+    await send();
+    expect(await screen.findByText('Enter a quantity for at least one item.')).toBeInTheDocument();
+    fireEvent.change(await qty(), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Date received'), { target: { value: '2026-11-11' } });
+    await send();
+    expect(await screen.findByText(/Choose a date that is not before the first receipt/)).toBeInTheDocument();
+    expect(callsTo(mock, REST)).toHaveLength(0);
+  });
+
+  it('when someone else received part of it meanwhile, says so and reads the transfer again', async () => {
+    const mock = open({
+      '/transfers/t1': get(short()),
+      [REST]: reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'lines.0.qty', code: 'custom' }] } }),
+    });
+    await qty();
+    const before = callsTo(mock, '/transfers/t1').length;
+    await send();
+    expect(await screen.findByText(/Someone else has just received part of this transfer/)).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/transfers/t1').length).toBeGreaterThan(before));
+  });
+
+  it('a send repeated after a lost answer carries the same id; an edit gives it a new one', async () => {
+    const mock = open({ '/transfers/t1': get(short()), [REST]: reply(503, { code: 'INTERNAL' }) });
+    const input = await qty();
+    await send();
+    await waitFor(() => expect(callsTo(mock, REST)).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Receive the rest' })).toBeEnabled());
+    await send();
+    await waitFor(() => expect(callsTo(mock, REST)).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Receive the rest' })).toBeEnabled());
+    fireEvent.change(input, { target: { value: '2' } });
+    await send();
+    await waitFor(() => expect(callsTo(mock, REST)).toHaveLength(3));
+    const ids = callsTo(mock, REST).map((c) => bodyOf(c).clientCommandId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('is not offered when the server says the reader may not, or says nothing (a copy from before)', async () => {
+    open({ '/transfers/t1': get(received) });
+    expect(await screen.findByText('CEM-01')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Receive the rest' })).not.toBeInTheDocument();
+  });
+
+  it('is labelled in Arabic', async () => {
+    await setLocale('ar');
+    open({ '/transfers/t1': get(short()) });
+    expect(await screen.findByRole('button', { name: 'استلام الباقي' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/الكمية التي وصلت الآن/)).toHaveValue('4');
+  });
+});
+
 describe('TransferDetail dates (D-024)', () => {
   pinProcessTimeZone('UTC');
   beforeEach(async () => {

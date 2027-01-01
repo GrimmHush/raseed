@@ -103,6 +103,11 @@ describe('ledger and catalog CHECK constraints', () => {
         VALUES (${randomUUID()}, ${f.companyId}::uuid, ${f.userId}::uuid, 'dev', ${type}, ${randomUUID()}::uuid)`).resolves.toBe(1);
     });
 
+    it('accepts TRANSFER_RECEIVE_REST (M38, D-239)', async () => {
+      await expect(admin.$executeRaw`INSERT INTO sync_commands (id, "companyId", "userId", "deviceId", type, "resultId")
+        VALUES (${randomUUID()}, ${f.companyId}::uuid, ${f.userId}::uuid, 'dev', 'TRANSFER_RECEIVE_REST', ${randomUUID()}::uuid)`).resolves.toBe(1);
+    });
+
     it('still refuses an unknown type, by SQLSTATE and constraint name', async () => {
       const refusal = await insertCommand('TRANSFER_TELEPORT');
       expect(refusal.code).toBe('23514');
