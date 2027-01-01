@@ -4,8 +4,9 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-26.2 (M35; 64 migrations, newest 20261226150000_m35_next_changes). Updated on 2026-12-26: it added one
--- column and no table, so company B's ended Paddle subscription has "nextChanges". The releases before it were 2026-12-26
+-- release-2027-01-01 (M37; 65 migrations, newest 20270101120000_m37_auto_item_codes). Updated on 2027-01-01: it added one
+-- column and no table, so company A makes its new items' codes ("autoItemCodes") and company B keeps the default (off).
+-- The releases before it were 2026-12-26.2 (M35, "nextChanges" on company B's ended Paddle subscription), 2026-12-26
 -- (M35, "nextInterval" on the same row), 2026-12-25.2 (M34, three columns), 2026-12-23.2 (M31, the three provider_* tables), 2026-12-22.2 (M27 and the
 -- legal texts), 2026-12-20 (M25 and M26), 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13
 -- release of 2026-12-17. When `release`
@@ -90,9 +91,9 @@ VALUES ('2026-12-16', TIMESTAMPTZ '2026-12-16T09:00:00Z', TIMESTAMPTZ '2026-12-1
 SELECT set_config('app.current_company_id', 'a0000000-0000-4000-8000-000000000001', false);
 
 INSERT INTO "companies" ("id", "name", "timezone", "currency", "country", "nextInvoiceNumber", "signupSource",
-                         "createdAt", "updatedAt")
+                         "autoItemCodes", "createdAt", "updatedAt")
 VALUES ('a0000000-0000-4000-8000-000000000001', 'Upgrade Fixture A', 'Africa/Nairobi', 'KES', 'KE', 2, 'REFERRAL',
-        now() - INTERVAL '90 days', now());
+        true, now() - INTERVAL '90 days', now());
 
 INSERT INTO "subscriptions" ("id", "companyId", "planId", "interval", "status", "trialEndsAt", "periodEndsAt",
                              "periodStartsAt", "earlierPeriodStarts", "extraProjects", "createdAt", "updatedAt")

@@ -20,6 +20,8 @@ from it.
 >   Then PR #96 to #98 (D-228, D-229: the longer walkthrough, and when a plan change starts), live as `release-2026-12-26.2` = master `150216d4`. Billing options
 >   always shown, monthly/annual switch, urgent alerts, install card, walkthrough, dark mode. Colours are now in
 >   `apps/web/palette.ts`. One migration, expand-only. Owed before the Paddle go-live: one real switch each way in test mode.
+> - **M36** (D-234, `docs/M36-CLOSEOUT.md`), PR #104: live as `release-2026-12-27.2`. **M37** (D-235, `docs/M37-CLOSEOUT.md`), PR #105: live as
+>   `release-2027-01-01` = master `ac94b0db`. One migration, expand-only.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no

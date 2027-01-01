@@ -4,6 +4,7 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2027-01-01 (65 migrations) on 2027-01-01: company A has automatic item codes on, company B off.
 -- The fixture moved to release-2026-12-26.2 (64 migrations) on 2026-12-26: what that subscription changes at its next payment.
 -- The fixture moved to release-2026-12-26 (63 migrations) on 2026-12-26: a second Paddle subscription, with its next interval.
 -- The fixture moved to release-2026-12-25.2 (62 migrations) on 2026-12-25: a second, decided edit request, and the card of
@@ -76,6 +77,12 @@ BEGIN
   WHERE ("id" = 'a0000000-0000-4000-8000-000000000001' AND "country" = 'KE')
      OR ("id" = 'b0000000-0000-4000-8000-000000000001' AND "country" IS NULL);
   IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: the country backfill is wrong for % of the 2 companies', 2 - n; END IF;
+
+  -- m37_auto_item_codes: company A's choice is kept, and company B, which made none, is still off.
+  SELECT count(*) INTO n FROM "companies"
+  WHERE ("id" = 'a0000000-0000-4000-8000-000000000001' AND "autoItemCodes")
+     OR ("id" = 'b0000000-0000-4000-8000-000000000001' AND NOT "autoItemCodes");
+  IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: the automatic item codes setting is wrong for % of the 2 companies', 2 - n; END IF;
 
   -- m15_import_job_tags: the COMMITTED job is still COMMITTED and not reversed; the item it created keeps its tag,
   -- and no movement gained one.
