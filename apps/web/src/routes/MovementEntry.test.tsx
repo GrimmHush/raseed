@@ -6,7 +6,7 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
-import { addDays, dayInZone } from '@raseed/shared';
+import { addDays, dayInZone, zonedDayBounds } from '@raseed/shared';
 import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
@@ -390,7 +390,7 @@ describe('MovementEntry', () => {
       expect(list).toEqual([
         ['Choose a project.', '#movement-project'],
         ['Choose an item.', '#movement-item'],
-        ['Enter a quantity greater than zero.', '#movement-qty'],
+        ['Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.', '#movement-qty'],
         ['Enter a reason of at least 3 characters.', '#movement-adjustment-reason'],
         ['Enter a valid price.', '#movement-price'],
         ['The date cannot be in the future.', '#movement-date'],
@@ -403,7 +403,7 @@ describe('MovementEntry', () => {
       await screen.findByRole('radiogroup', { name: 'Movement type' });
       await pickCement(u);
       await submit(u);
-      const link = await screen.findByRole('link', { name: 'Enter a quantity greater than zero.' });
+      const link = await screen.findByRole('link', { name: 'Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.' });
       await u.click(link);
       expect(screen.getByLabelText('Quantity (bag)')).toHaveFocus();
     });
@@ -478,7 +478,7 @@ describe('MovementEntry', () => {
       await u.tab();
       await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
       const names = () => within(document.getElementById('movement-form-errors')!).getAllByRole('link').map((a) => a.textContent);
-      expect(names()).toEqual(["Block: This value isn't in the project's list. Choose one from the list.", 'Enter a quantity greater than zero.']);
+      expect(names()).toEqual(["Block: This value isn't in the project's list. Choose one from the list.", 'Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.']);
     });
 
     it('keeps the summary while the request that fails is out, and refocuses it on a resubmit with the same problems', async () => {
@@ -490,7 +490,7 @@ describe('MovementEntry', () => {
       await submit(u);
       const first = await waitFor(() => { const el = document.getElementById('movement-form-errors'); expect(el).toHaveFocus(); return el!; });
       // Same problems again: the summary keeps the same element and takes the focus back.
-      await u.click(within(first).getByRole('link', { name: 'Enter a quantity greater than zero.' }));
+      await u.click(within(first).getByRole('link', { name: 'Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.' }));
       expect(screen.getByLabelText('Quantity (bag)')).toHaveFocus();
       await submit(u);
       await waitFor(() => expect(document.getElementById('movement-form-errors')).toHaveFocus());
@@ -561,7 +561,7 @@ describe('MovementEntry', () => {
       setQty('4');
       await submit(u);
       await waitFor(() => expect(document.getElementById('movement-form-errors')).toHaveFocus());
-      expect(screen.getByRole('link', { name: 'Enter a quantity greater than zero.' })).toHaveAttribute('href', '#movement-qty');
+      expect(screen.getByRole('link', { name: 'Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.' })).toHaveAttribute('href', '#movement-qty');
     });
   });
 
@@ -1039,7 +1039,7 @@ describe('MovementEntry', () => {
     await pickCement(u);
     setQty('8');
     await submit(u);
-    expect(await screen.findAllByText('Enter a quantity greater than zero.')).toHaveLength(2);
+    expect(await screen.findAllByText('Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.')).toHaveLength(2);
   });
 
   it('falls back to a form message for a 422 that names no field', async () => {
@@ -1071,7 +1071,7 @@ describe('MovementEntry', () => {
     await u.click(button);
     expect(await screen.findAllByText('Choose an item.')).toHaveLength(2);
     expect(screen.getAllByText('Choose a project.')).toHaveLength(2);
-    expect(screen.getAllByText('Enter a quantity greater than zero.')).toHaveLength(2);
+    expect(screen.getAllByText('Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.')).toHaveLength(2);
     expect(posts(mock, '/movements/receipt')).toHaveLength(0);
   });
 
@@ -1354,7 +1354,7 @@ describe('MovementEntry', () => {
       await u.type(screen.getByLabelText('Reason for the change'), 'Wrong day');
       await u.click(screen.getByRole('button', { name: 'Submit correction' }));
       await waitFor(() => expect(posts(again, '/movements/m1/correct')).toHaveLength(1));
-      expect((bodyOf(posts(again, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(`${localDate(-2)}T12:00:00.000Z`);
+      expect((bodyOf(posts(again, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(zonedDayBounds(localDate(-2), COMPANY_ZONE).end.toISOString());
     });
 
     it('shows an error instead of a blank form when the correct screen is opened without the movement', async () => {
@@ -1639,7 +1639,7 @@ describe('MovementEntry', () => {
       expect(qty).not.toHaveAttribute('aria-invalid');
       await u.tab();
       await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
-      expect(qty).toHaveAccessibleDescription(/Enter a quantity greater than zero\./);
+      expect(qty).toHaveAccessibleDescription(/Enter a number above zero and below 1,000,000,000/);
       // The error does not pull the focus back to the field that was just left.
       expect(qty).not.toHaveFocus();
       // Fixing it and leaving clears it.

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -195,6 +195,17 @@ describe('Assets', () => {
     const row = await screen.findByText('Lost', { selector: 'td' });
     expect(row.closest('tr')!.textContent).toContain(NAIROBI_DAY);
     expect(screen.queryByRole('button', { name: 'Return' })).not.toBeInTheDocument();
+  });
+
+  it('a return dated before the unit was handed out is refused on its date, and nothing is sent (D-236)', async () => {
+    const mock = openDetail('STORES_MANAGER', { [`/assets/${A1}`]: reply(200, detail([assignment()])) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Return' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Date returned'), { target: { value: '2026-11-09' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Record return' }));
+    expect(await within(dialog).findByText('It cannot come back before the day it was handed out.')).toBeInTheDocument();
+    expect(callsTo(mock, '/return')).toHaveLength(0);
   });
 
   it('SM deactivates an asset: Assign goes, a badge and Reactivate appear', async () => {

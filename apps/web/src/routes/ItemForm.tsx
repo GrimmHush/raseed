@@ -204,6 +204,10 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const canWrite = useCanWrite();
   // The items that share the names now in the form; null until asked, or once a name changes.
   const [sameName, setSameName] = useState<readonly ItemSummaryResponse[] | null>(null);
+  // D-236: stock is recorded in the item's unit, so a new unit rewords every quantity and converts none. The first Save
+  // with one stops to say so; the second goes on.
+  const [unitAsked, setUnitAsked] = useState(false);
+  const unitChanged = Boolean(itemId) && codeLocked && values.unit.trim().toLowerCase() !== initial.unit.trim().toLowerCase();
   const latest = useRef(values);
   latest.current = values;
   // The company's custom item fields (D-035): active definitions only, so a stored value of a deactivated field is left alone.
@@ -231,6 +235,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       recheck(FIELD_OF_ID_BY_KEY[key]!);
     }
     if (key === 'nameEn' || key === 'nameAr') setSameName(null);
+    if (key === 'unit') setUnitAsked(false);
     setValues((v) => ({ ...v, [key]: value }));
   };
 
@@ -373,7 +378,9 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     setSaving(true);
     try {
       // The first Save with a name already in use stops to show it; with the warning on screen, Save goes on.
-      if (sameName === null && (await findSameName()).length > 0) return;
+      const named = sameName === null && (await findSameName()).length > 0;
+      if (unitChanged && !unitAsked) setUnitAsked(true);
+      if (named || (unitChanged && !unitAsked)) return;
       if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
       else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
       allowLeave();
@@ -498,6 +505,9 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       <Field id="item-unit" label={t('catalog:form.unit')} required error={errors.unit}>
         <Input value={values.unit} onChange={(event) => set('unit', event.target.value)} />
       </Field>
+      {unitAsked && unitChanged && (
+        <Alert tone="warning">{t('catalog:form.unitChange', { from: initial.unit, to: values.unit.trim() })}</Alert>
+      )}
       <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
         <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', westernDigits(event.target.value))} />
       </Field>
@@ -543,7 +553,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       {formError && <Alert>{formError}</Alert>}
       <ReadOnlyReason />
       <div className="flex items-center gap-3">
-        <Button type="submit" writes loading={saving}>{t(sameName?.length ? 'catalog:form.sameName.save' : 'common:actions.save')}</Button>
+        <Button type="submit" writes loading={saving}>{t(sameName?.length || (unitAsked && unitChanged) ? 'catalog:form.sameName.save' : 'common:actions.save')}</Button>
         <Link to="/items" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 hover:underline">
           {t('common:actions.cancel')}
         </Link>

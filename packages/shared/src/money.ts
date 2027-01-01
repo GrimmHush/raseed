@@ -7,6 +7,8 @@ Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
 export const MONEY_DP = 2;
 export const QTY_DP = 3;
+/** D-236: a movement's quantity stays under 1,000,000,000, so a barcode scanned into the field is refused. */
+export const QTY_INTEGER_DIGITS = 9;
 /** Scale of unit price / unit cost / average cost columns, Decimal(18,4). */
 export const UNIT_COST_DP = 4;
 

@@ -337,6 +337,8 @@ export const ERROR_CODES = {
    * give the person access again, create a new user.
    */
   USER_DE_IDENTIFIED: 'USER_DE_IDENTIFIED',
+  /** D-236: a movement's value, or the item's quantity or value after it, is more than can be stored. details: { projectId, itemId }. */
+  VALUE_TOO_LARGE: 'VALUE_TOO_LARGE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -495,5 +497,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   PAYMENT_ALREADY_RESOLVED: [409],
   TERMS_NOT_ACCEPTED: [422],
   USER_DE_IDENTIFIED: [409],
+  VALUE_TOO_LARGE: [422],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };

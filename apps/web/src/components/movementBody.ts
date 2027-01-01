@@ -1,4 +1,4 @@
-import { addDays, dayInZone, dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
+import { addDays, dayInZone, dec, movementInputByType, MovementType, reasonText, zonedDayBounds } from '@raseed/shared';
 import type { EntryBody } from '../api/queries';
 import { westernDigits } from './westernDigits';
 
@@ -115,16 +115,23 @@ export function nearBackdateLimit(occurredAt: string, now: Date, limitDays: numb
 /**
  * The instant to send for a company-zone day (D-024). Today, the company's, is the moment of entry, so
  * a movement entered at 08:00 is not stamped midday, and the date input's `max` (also the company's
- * today) can never yield a future instant. Any other day is noon UTC, which is that same day in every
- * zone from UTC-11 to UTC+11, so the server reads it back as the day that was picked.
+ * today) can never yield a future instant. Any other day is that company day's last millisecond (D-236): an entry made
+ * late comes after everything recorded on its day, so goods received at 16:30 can be issued "that day" tomorrow. Two late
+ * entries share the instant and keep the order they were entered in (`createdAt`).
  */
 export function instantFor(date: string, now: Date, timeZone: string): string {
-  return date === dayInZone(now, timeZone) ? now.toISOString() : `${date}T12:00:00.000Z`;
+  if (date === dayInZone(now, timeZone)) return now.toISOString();
+  try {
+    return zonedDayBounds(date, timeZone).end.toISOString();
+  } catch {
+    // Blank or half-typed: not an instant, so the schema refuses it against the date.
+    return date;
+  }
 }
 
 /**
  * The instant to send for an entry. A correction whose date was left alone keeps the original's instant: re-deriving it
- * would restamp a movement dated today as "now" and any other day as noon UTC, and moving it past a later issue (or
+ * would restamp a movement dated today as "now" and any other day as its end, and moving it past a later issue (or
  * before its own issue) gets the replacement refused. Only a date the user changed goes through `instantFor`.
  */
 export function occurredAtFor(date: string, now: Date, timeZone: string, originalOccurredAt?: string): string {

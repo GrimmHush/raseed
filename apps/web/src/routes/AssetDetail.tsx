@@ -47,7 +47,7 @@ export function AssetDetail() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
-  const [returning, setReturning] = useState<{ id: string; qty: number } | null>(null);
+  const [returning, setReturning] = useState<{ id: string; issuedAt: string; qty: number } | null>(null);
 
   const [editing, setEditing] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -224,7 +224,7 @@ export function AssetDetail() {
                           {canWrite && (
                             <td role="cell" className={`${STACK_TD} align-top ${a.returnedAt ? STACK_HIDE : STACK_FULL}`}>
                               {!a.returnedAt && (
-                                <Button variant="secondary" size="sm" writes onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
+                                <Button variant="secondary" size="sm" writes onClick={() => setReturning({ id: a.id, issuedAt: a.issuedAt, qty: a.qty })}>{t('assets:return.open')}</Button>
                               )}
                             </td>
                           )}
@@ -266,6 +266,7 @@ export function AssetDetail() {
             {returning && (
               <ReturnDialog
                 assignmentId={returning.id}
+                issuedAt={returning.issuedAt}
                 qty={returning.qty}
                 onClose={() => setReturning(null)}
                 onDone={() => { setReturning(null); void load(); }}

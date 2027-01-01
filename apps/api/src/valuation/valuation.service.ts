@@ -23,6 +23,22 @@ export const LEDGER_CHECKPOINT_EVERY = Symbol('LEDGER_CHECKPOINT_EVERY');
 /** The interval when none is injected (a CLI or a unit test that builds the service by hand); env.ts's default too. */
 export const DEFAULT_CHECKPOINT_EVERY = 256;
 
+/** What Decimal(18,2) and Decimal(18,3) hold: a figure must be below these in magnitude. */
+const MAX_VALUE = dec('1e16');
+const MAX_QTY = dec('1e15');
+
+/**
+ * D-236: refuses a ledger whose figures the columns cannot hold, before any is written. Postgres would fail the write
+ * with an overflow, a 500 that stops an offline phone's queue. Every write path values through here, so one check covers them.
+ */
+export function assertStorable(key: LedgerKey, result: Pick<ReplayResult, 'movements' | 'qty' | 'value'>): void {
+  const fits =
+    result.qty.abs().lessThan(MAX_QTY) &&
+    result.value.abs().lessThan(MAX_VALUE) &&
+    result.movements.every((m) => m.totalValue.abs().lessThan(MAX_VALUE));
+  if (!fits) throw new DomainException(ERROR_CODES.VALUE_TOO_LARGE, HttpStatus.UNPROCESSABLE_ENTITY, { ...key });
+}
+
 /** Everything `replay` reads, and nothing else; the engine takes no database types. */
 const LEDGER_SELECT = {
   id: true,
@@ -723,6 +739,7 @@ export class ValuationService {
     if (start === null) return this.replayWhole(key, rows);
 
     const { final: _final, checkpoints, ...result } = replayFrom(start.state, toEngine(rows), segmentContext(rows, this.checkpointEvery));
+    assertStorable(key, result);
     const { writes, changedTransferOuts } = diffValuations(rows, result.movements);
     await this.writeValuations(writes);
     await this.replaceCheckpoints(key, start, checkpoints);
@@ -742,6 +759,7 @@ export class ValuationService {
     const full = replayFrom(ZERO_STATE, toEngine(rows), { ...WHOLE_LEDGER, checkpointEvery: this.checkpointEvery });
     const { final: _final, checkpoints, ...result } = full;
 
+    assertStorable(key, result);
     const { writes, changedTransferOuts } = diffValuations(rows, result.movements);
     await this.writeValuations(writes);
     await this.replaceCheckpoints(key, null, checkpoints);

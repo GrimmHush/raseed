@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TransferStatus, type TransferStatusValue } from '../enums';
-import { QTY_DP } from '../money';
+import { QTY_DP, QTY_INTEGER_DIGITS } from '../money';
 import { decimalString, positiveDecimalString } from './decimal';
 import { clientCommandId, occurredAt, optionalText, reasonText } from './movement';
 
@@ -14,7 +14,7 @@ export const dispatchTransferSchema = z
     docNo: optionalText(100),
     note: optionalText(500),
     lines: z
-      .array(z.object({ itemId: z.string().uuid(), qty: positiveDecimalString(QTY_DP) }))
+      .array(z.object({ itemId: z.string().uuid(), qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS) }))
       .min(1)
       .max(100),
   })

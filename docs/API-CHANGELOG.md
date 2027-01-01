@@ -30,6 +30,15 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### Six slips caught (D-236)
+
+`CLIENT_LEVEL` stays 2.
+
+- New code `VALUE_TOO_LARGE` (422, `{ projectId, itemId }`): a movement whose figures, or the item's after it, are more than can be stored.
+- A movement's or a dispatched line's `qty` has at most 9 digits before the point (it was 15). `occurredAt`, an asset's `issuedAt` and `returnedAt`, and a transfer's `occurredAt` refuse a date before 2000.
+- `POST /assets/assignments/:id/return`: 422 on `returnedAt` when it is before the day of `issuedAt`.
+- NUL and lone surrogates are dropped from every validated string, passwords excepted.
+
 ### M37: item codes and same names (D-235, `release-2027-01-01`)
 
 `CLIENT_LEVEL` stays 2.

@@ -275,7 +275,7 @@ describe('TransferNew required marks, blur validation and the error summary (M22
     const summary = heading.parentElement!;
     await waitFor(() => expect(summary).toHaveFocus());
     const links = within(summary).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Enter a quantity greater than zero.']);
+    expect(links.map((l) => l.textContent)).toEqual(['Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.']);
     expect(posts(mock)).toHaveLength(0);
     // The link lands on that line's quantity input.
     await u.click(links[0]!);
@@ -292,7 +292,7 @@ describe('TransferNew required marks, blur validation and the error summary (M22
     expect(within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Choose a different destination project.',
       'Choose an item.',
-      'Enter a quantity greater than zero.',
+      'Enter a number above zero and below 1,000,000,000, with at most 3 decimals. Use a point, as in 1.5.',
     ]);
   });
 });

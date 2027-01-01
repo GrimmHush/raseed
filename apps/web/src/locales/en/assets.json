@@ -68,6 +68,7 @@
     "title_other": "Return {{qty}} units",
     "condition": "Condition",
     "returnedAt": "Date returned",
+    "beforeIssue": "It cannot come back before the day it was handed out.",
     "notes": "Notes (optional)",
     "confirm": "Record return"
   },

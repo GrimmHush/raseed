@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ReturnReason, type ReturnReasonValue } from '../enums';
-import { QTY_DP, UNIT_COST_DP } from '../money';
+import { QTY_DP, QTY_INTEGER_DIGITS, UNIT_COST_DP } from '../money';
 import { addDays } from '../time';
 import { customFieldsSchema } from './catalog';
 import { decimalString, positiveDecimalString } from './decimal';
@@ -27,12 +27,22 @@ export const offsetDateTime = () => z.string().regex(OFFSET_DATETIME, 'Invalid d
 export const instant = z
   .string()
   .regex(OFFSET_DATETIME, { message: 'Invalid datetime', abort: true })
-  .transform((v) => new Date(v));
+  .transform((v) => new Date(v))
+  // The pattern admits an offset no clock has (`+99:99`), which makes no date.
+  .refine((d) => !Number.isNaN(d.getTime()), { message: 'Invalid datetime' });
 
-/** ISO-8601 instant with a zone, as a Date, never later than now (plus clock skew). */
-export const occurredAt = instant.refine((d) => d.getTime() <= Date.now() + CLOCK_SKEW_MS, {
-  message: 'Cannot be in the future',
-});
+/** D-236: the earliest business date, as an import's (`parse-date.ts`). A year before 2000 is a typing slip (0206, 1026). */
+const EARLIEST_OCCURRED_AT = Date.UTC(2000, 0, 1) - 14 * 3_600_000;
+
+/** ISO-8601 instant with a zone, as a Date, never later than now (plus clock skew) nor before the year 2000. */
+export const occurredAt = instant
+  .refine((d) => d.getTime() <= Date.now() + CLOCK_SKEW_MS, { message: 'Cannot be in the future' })
+  .superRefine((d, ctx) => {
+    // Not `custom`: the entry screens read a custom issue on this field as "in the future".
+    if (d.getTime() < EARLIEST_OCCURRED_AT) {
+      ctx.addIssue({ code: 'too_small', origin: 'date', minimum: EARLIEST_OCCURRED_AT, inclusive: true, input: d, message: 'Before the year 2000' });
+    }
+  });
 
 export const optionalText = (max: number) => z.string().trim().max(max).optional();
 
@@ -53,7 +63,7 @@ export const clientCommandId = clientMadeId.max(36);
 export const movementBase = {
   projectId: z.string().uuid(),
   itemId: z.string().uuid(),
-  qty: positiveDecimalString(QTY_DP),
+  qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS),
   occurredAt,
   clientCommandId: clientCommandId.optional(),
 };

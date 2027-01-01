@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dayInZone } from '@raseed/shared';
+import { dayInZone, zonedDayBounds } from '@raseed/shared';
 import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, nearBackdateLimit, type EntryValues, stepQty, stockLeft } from './movementBody';
 
 /** The company zone for the arithmetic cases below. */
@@ -26,9 +26,18 @@ describe('exceedsAvailable', () => {
 });
 
 describe('instantFor', () => {
-  it('is the moment of entry for today and noon UTC for any other day', () => {
+  it('is the moment of entry for today and the end of the day for any other day', () => {
     expect(instantFor(localDay(NOW), NOW, TZ)).toBe(NOW.toISOString());
-    expect(instantFor('2026-11-04', NOW, TZ)).toBe('2026-11-04T12:00:00.000Z');
+    expect(instantFor('2026-11-04', NOW, TZ)).toBe(zonedDayBounds('2026-11-04', TZ).end.toISOString());
+  });
+
+  it('puts a late entry after a delivery recorded that afternoon (D-236)', () => {
+    const delivered = '2026-11-10T13:30:00.000Z'; // 16:30 in Nairobi
+    expect(instantFor('2026-11-10', NOW, 'Africa/Nairobi') > delivered).toBe(true);
+  });
+
+  it('answers a blank or half-typed date with something the schema refuses, rather than throwing', () => {
+    for (const typed of ['', '2026-02-30']) expect(Number.isNaN(Date.parse(instantFor(typed, NOW, TZ))) || instantFor(typed, NOW, TZ) === typed).toBe(true);
   });
 
   // D-024: "today" is the company's. 22:30Z on the 18th is the 19th in Nairobi, so the 19th is
@@ -36,7 +45,7 @@ describe('instantFor', () => {
   it("treats the company's today as today, even when the device's day differs", () => {
     const late = new Date('2026-11-18T22:30:00.000Z');
     expect(instantFor('2026-11-19', late, 'Africa/Nairobi')).toBe(late.toISOString());
-    expect(instantFor('2026-11-18', late, 'Africa/Nairobi')).toBe('2026-11-18T12:00:00.000Z');
+    expect(instantFor('2026-11-18', late, 'Africa/Nairobi')).toBe('2026-11-18T20:59:59.999Z');
   });
 });
 
@@ -139,7 +148,7 @@ describe('buildEntry', () => {
 
     it('still converts a date the user changed', () => {
       const original = '2026-11-05T15:00:00.000Z';
-      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW, TZ))).toBe('2026-11-06T12:00:00.000Z');
+      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW, TZ))).toBe(zonedDayBounds('2026-11-06', TZ).end.toISOString());
       expect(occurredOf(buildEntry({ ...base, date: localDay(NOW), originalOccurredAt: original }, NOW, TZ))).toBe(NOW.toISOString());
     });
   });
