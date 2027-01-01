@@ -264,8 +264,9 @@ export function Dashboard() {
             />
           </Card>
         ) : !loadError ? (
-          // The two cards' places, so the page does not jump when the figures come.
-          <div className="grid gap-6 lg:grid-cols-2">
+          // The two cards' places, so the page does not jump when the figures come. Keyed: without it React would reuse this
+          // box for the cards, and the setup list arriving above would push it down the screen.
+          <div key="waiting" className="grid gap-6 lg:grid-cols-2">
             <TableSkeleton rows={4} />
             <TableSkeleton rows={4} />
           </div>
