@@ -6,6 +6,7 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { MovementEntry } from '../routes/MovementEntry';
+import { MovementSeveral } from '../routes/MovementSeveral';
 import { TransferDetail } from '../routes/TransferDetail';
 import { stubApi } from '../test/stubApi';
 import { T1, seedReference, seedSnapshot, unreachable } from '../test/offlineFixtures';
@@ -67,6 +68,14 @@ describe('the update banner over the real forms', () => {
     await seedReference();
     await seedSnapshot('STOREKEEPER');
     mount('/movements/new', <MovementEntry />, '/movements/new');
+    fireEvent.change(await screen.findByLabelText(/^Quantity/), { target: { value: '4' } });
+    await reloadAndExpectAsk();
+  });
+
+  it('MovementSeveral with a typed quantity', async () => {
+    await seedReference();
+    await seedSnapshot('STOREKEEPER');
+    mount('/movements/several', <MovementSeveral />, '/movements/several');
     fireEvent.change(await screen.findByLabelText(/^Quantity/), { target: { value: '4' } });
     await reloadAndExpectAsk();
   });

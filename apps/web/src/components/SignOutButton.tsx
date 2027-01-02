@@ -3,13 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { countOutbox } from '../offline/session';
+import { asksBeforeLeaving } from '../pwa/dirtyForm';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
 /**
  * The header's log-out button (D-046). When the signed-in user still has queued entries it warns
  * first: they stay on this phone, unsent, until that user signs in again. Sign-out clears the snapshot
- * and the reference cache but never the outbox.
+ * and the reference cache but never the outbox. A form with unsaved input comes before that, with the question any other way of
+ * leaving the page asks.
  *
  * The page after an emailed password link uses it too (D-212), with its own label and a next step; it then signs out without a notice.
  */
@@ -17,6 +20,8 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
+  /** The question about unsaved input is open; `queued` is what to ask about after it. */
+  const [unsaved, setUnsaved] = useState<{ queued: number } | null>(null);
   // M22 Task 6: busy while the queue is counted and while the sign-out call runs (the button stays "Log out" to a screen reader).
   const [busy, setBusy] = useState(false);
 
@@ -29,7 +34,8 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
     setBusy(true);
     try {
       const n = session ? await countOutbox(session.user.id) : 0;
-      if (n > 0) setQueued(n);
+      if (asksBeforeLeaving()) setUnsaved({ queued: n });
+      else if (n > 0) setQueued(n);
       else await signOut();
     } finally {
       setBusy(false);
@@ -38,12 +44,20 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
 
   async function confirmLogout() {
     setQueued(0);
+    setUnsaved(null);
     setBusy(true);
     try {
       await signOut();
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The next question opens as this one closes: in between, the focus would leave the account menu, which closes with this button in it. */
+  function loseUnsaved(waiting: number) {
+    if (waiting === 0) return void confirmLogout();
+    setUnsaved(null);
+    setQueued(waiting);
   }
 
   return (
@@ -56,6 +70,16 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
           </span>
         ) : label ?? t('common:nav.logout')}
       </Button>
+      {unsaved && (
+        <ConfirmDialog
+          title={t('common:unsaved.title')}
+          body={t('common:unsaved.body')}
+          confirm={t('common:unsaved.leave')}
+          confirmVariant="danger"
+          onCancel={() => setUnsaved(null)}
+          onConfirm={() => loseUnsaved(unsaved.queued)}
+        />
+      )}
       {queued > 0 && (
         <SignOutWarning
           count={queued}

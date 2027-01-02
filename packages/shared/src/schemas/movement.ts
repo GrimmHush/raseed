@@ -60,9 +60,15 @@ export const optionalText = (max: number) => z.string().trim().max(max).optional
 export const clientMadeId = z.guid();
 export const clientCommandId = clientMadeId.max(36);
 
+/**
+ * The id of a stored row in a movement or transfer write: taken in any letter case and read in lower case, as the database writes it, so a comparison,
+ * a sort and a lock order see one id (D-240).
+ */
+export const recordId = z.string().uuid().toLowerCase();
+
 export const movementBase = {
-  projectId: z.string().uuid(),
-  itemId: z.string().uuid(),
+  projectId: recordId,
+  itemId: recordId,
   qty: positiveDecimalString(QTY_DP, QTY_INTEGER_DIGITS),
   occurredAt,
   clientCommandId: clientCommandId.optional(),
@@ -119,6 +125,36 @@ export const createIssueSchema = z.object({
   customFields: customFieldsSchema.optional(),
 });
 export type CreateIssueInput = z.infer<typeof createIssueSchema>;
+
+/** D-240: the most items one receipt or issue of several items carries. */
+export const MOVEMENT_LINES_MAX = 50;
+
+/** One line per item. The refusal names the second line that has it, so a form can point at that line. */
+function eachItemOnce(v: { lines: { itemId: string }[] }, ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  v.lines.forEach((line, i) => {
+    if (seen.has(line.itemId)) ctx.addIssue({ code: 'custom', path: ['lines', i, 'itemId'], message: 'Each item may appear only once' });
+    seen.add(line.itemId);
+  });
+}
+
+/**
+ * D-240: several items on one receipt or one issue. What belongs to the line is picked from the single entry's own
+ * schema and the rest is shared by all lines, so a field has one rule however it is entered.
+ */
+const receiptLine = { itemId: true, qty: true, unitPrice: true, expiryDate: true } as const;
+export const createReceiptLinesSchema = createReceiptSchema
+  .omit(receiptLine)
+  .extend({ lines: z.array(createReceiptSchema.pick(receiptLine)).min(1).max(MOVEMENT_LINES_MAX) })
+  .superRefine(eachItemOnce);
+export type CreateReceiptLinesInput = z.infer<typeof createReceiptLinesSchema>;
+
+const issueLine = { itemId: true, qty: true } as const;
+export const createIssueLinesSchema = createIssueSchema
+  .omit(issueLine)
+  .extend({ lines: z.array(createIssueSchema.pick(issueLine)).min(1).max(MOVEMENT_LINES_MAX) })
+  .superRefine(eachItemOnce);
+export type CreateIssueLinesInput = z.infer<typeof createIssueLinesSchema>;
 
 export const setReceiptPriceSchema = z.object({ unitPrice: decimalString(UNIT_COST_DP) });
 export type SetReceiptPriceInput = z.infer<typeof setReceiptPriceSchema>;
@@ -180,7 +216,7 @@ export const createReturnFromSiteSchema = z
   .object({
     ...movementBase,
     ...returnDetailsShape,
-    sourceMovementId: z.string().uuid().optional(),
+    sourceMovementId: recordId.optional(),
   })
   .refine(otherNeedsNote, otherNeedsNoteIssue);
 export type CreateReturnFromSiteInput = z.infer<typeof createReturnFromSiteSchema>;

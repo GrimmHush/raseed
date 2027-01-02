@@ -35,6 +35,8 @@ export interface OutboxCommand {
   deviceId: string;
   /** The item as it read when the entry was made: the cache holds active items only, and may no longer hold this one. Never sent. */
   item?: OutboxItem;
+  /** The same for an entry of several items (D-240), one a line, in the order of its lines. Never sent. */
+  items?: OutboxItem[];
 }
 
 /**

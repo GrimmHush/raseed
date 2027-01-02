@@ -21,7 +21,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | --- | --- | --- | --- | --- |
 | `VALIDATION_FAILED` | 400, 415, 422 | Some details need another look. Check the fields and try again. | بعض البيانات تحتاج إلى مراجعة. تحقق من الحقول وحاول مرة أخرى. | `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
 | `NOT_FOUND` | 404 | This record can't be found. It may have been removed, or the link is wrong. | تعذّر العثور على هذا السجل. ربما أُزيل أو أن الرابط غير صحيح. | `routes/Terms.tsx` |
-| `UNAUTHENTICATED` | 401 | Please log in to continue. | يرجى تسجيل الدخول للمتابعة. | `auth/AuthProvider.tsx`, `offline/OfflineProvider.tsx`, `offline/sync.ts`, `platform/platformClient.ts`, `routes/MovementEntry.tsx` |
+| `UNAUTHENTICATED` | 401 | Please log in to continue. | يرجى تسجيل الدخول للمتابعة. | `auth/AuthProvider.tsx`, `offline/OfflineProvider.tsx`, `offline/sync.ts`, `platform/platformClient.ts`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx` |
 | `FORBIDDEN` | 403 | Your role doesn't allow this. Ask your manager if you need it. | دورك لا يسمح بذلك. اسأل مديرك إن كنت تحتاج إليه. | (text only) |
 | `INTERNAL` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | `api/client.ts`, `auth/formErrors.ts`, `offline/sync.ts`, `routes/SyncIssues.tsx` |
 | `RATE_LIMITED` | 429 | Too many tries in a short time. Wait a minute, then try again. | محاولات كثيرة في وقت قصير. انتظر دقيقة ثم حاول مرة أخرى. | `components/VerificationBanner.tsx` |
@@ -44,11 +44,11 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |
 | `ITEM_INACTIVE` | 409 | This item is inactive, so no stock can come in. A stores manager can make it active again. | هذا الصنف غير مُفعَّل، فلا يمكن إدخال مخزون إليه. يستطيع مدير المخازن تفعيله من جديد. | (text only) |
-| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
+| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
 | `PROJECT_NOT_ARCHIVED` | 409 | This project is not archived. Reload the page. | هذا المشروع غير مؤرشف. أعد تحميل الصفحة. | (text only) |
-| `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |
-| `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx` |
+| `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `components/severalBody.ts`, `routes/SyncIssues.tsx` |
+| `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx` |
 | `PRICE_NOT_PENDING` | 409 | This receipt already has its price. Reload the page to see it. | لهذا الاستلام سعر بالفعل. أعد تحميل الصفحة لرؤيته. | `components/PriceEntry.tsx` |
 | `PROJECT_NAME_TAKEN` | 409 | Another project already has this name. Choose a different one. | يوجد مشروع آخر بهذا الاسم. اختر اسمًا مختلفًا. | (text only) |
 | `CATEGORY_NAME_TAKEN` | 409 | Another category already has this name. Choose a different one. | يوجد تصنيف آخر بهذا الاسم. اختر اسمًا مختلفًا. | (text only) |
@@ -69,9 +69,9 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `CURRENCY_LOCKED` | 409 | The currency cannot be changed once the company has movements. | لا يمكن تغيير العملة بعد تسجيل أول حركة. | `routes/CompanySettings.tsx` |
 | `INVALID_TIMEZONE` | 422 | This timezone isn't known. Write it like Africa/Nairobi. | هذه المنطقة الزمنية غير معروفة. اكتبها مثل ⁨Africa/Nairobi⁩. | `routes/CompanySettings.tsx` |
 | `PROJECT_LIST_VALUE_TAKEN` | 409 | This value is already in the list. | هذه القيمة موجودة في القائمة بالفعل. | (text only) |
-| `TAG_NOT_IN_PROJECT_LIST` | 422 | This value isn't in the project's list. Choose one from the list. | هذه القيمة ليست في قائمة المشروع. اختر قيمة من القائمة. | `components/movement-fields/IssueFields.tsx`, `routes/MovementEntry.tsx` |
+| `TAG_NOT_IN_PROJECT_LIST` | 422 | This value isn't in the project's list. Choose one from the list. | هذه القيمة ليست في قائمة المشروع. اختر قيمة من القائمة. | `components/movement-fields/IssueFields.tsx`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx` |
 | `PLAN_LINE_TAKEN` | 409 | This item already has a plan line for this block and element. Edit that line instead. | لهذا الصنف بند خطة بالفعل لهذا المبنى والعنصر. عدّل ذلك البند. | (text only) |
-| `PLAN_APPROVAL_REQUIRED` | 409 | This issue exceeds the plan and needs manager approval. | هذا الصرف يتجاوز الخطة ويحتاج إلى موافقة المدير. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
+| `PLAN_APPROVAL_REQUIRED` | 409 | This issue exceeds the plan and needs manager approval. | هذا الصرف يتجاوز الخطة ويحتاج إلى موافقة المدير. | `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx`, `routes/SyncIssues.tsx` |
 | `ASSET_INSUFFICIENT_QTY` | 409 | Not enough unassigned units of this asset. | لا توجد وحدات غير مخصصة كافية من هذا الأصل. | `components/AssetDialogs.tsx` |
 | `ASSET_ASSIGNMENT_RETURNED` | 409 | These units were already returned. Reload the page to see it. | أُعيدت هذه الوحدات بالفعل. أعد تحميل الصفحة لرؤية ذلك. | (text only) |
 | `ASSET_QTY_BELOW_ASSIGNED` | 409 | The total cannot be lower than the units currently assigned. | لا يمكن أن يقل الإجمالي عن الوحدات المخصصة حالياً. | (text only) |
@@ -80,7 +80,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `EXPORT_FAILED` | 503 | The export could not be produced. Try again. | تعذّر إنشاء الملف. حاول مرة أخرى. | (text only) |
 | `CUSTOM_FIELD_KEY_TAKEN` | 409 | Another custom field already uses this key. Choose a different one. | هذا المفتاح مستخدم لحقل مخصص آخر. اختر مفتاحًا مختلفًا. | (text only) |
 | `CUSTOM_FIELD_LIMIT` | 409 | You have reached the limit of 50 custom fields. | وصلت إلى الحد الأقصى وهو 50 حقلاً مخصصاً. | (text only) |
-| `CUSTOM_FIELD_INVALID` | 422 | Some custom field values are not valid. Check them and try again. | بعض قيم الحقول المخصصة غير صالحة. راجعها وحاول مرة أخرى. | `auth/formErrors.ts`, `routes/ItemForm.tsx`, `routes/MovementEntry.tsx` |
+| `CUSTOM_FIELD_INVALID` | 422 | Some custom field values are not valid. Check them and try again. | بعض قيم الحقول المخصصة غير صالحة. راجعها وحاول مرة أخرى. | `auth/formErrors.ts`, `routes/ItemForm.tsx`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx` |
 | `FILE_TOO_LARGE` | 413 | This file is larger than 5 MB. Split it and upload the parts. | حجم الملف أكبر من 5 ميغابايت. قسّمه وارفع الأجزاء. | (text only) |
 | `IMPORT_FILE_INVALID` | 422 | This file can't be read as Excel. Save it as .xlsx and upload it again. | تعذّرت قراءة هذا الملف كملف إكسل. احفظه بصيغة ⁨.xlsx⁩ وارفعه مرة أخرى. | (text only) |
 | `IMPORT_TEMPLATE_MISMATCH` | 422 | The file does not match the template: a required column is missing or a column appears twice. | الملف لا يطابق القالب: عمود مطلوب مفقود أو عمود مكرر. | `routes/Imports.tsx` |
@@ -92,7 +92,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `SYNC_WRONG_DEVICE` | 409 | This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone. | حُفظ هذا الإدخال بمعرّف جهاز مختلف (أُعيد ضبط تخزين هذا الهاتف، أو جاء من جهاز آخر). إعادة المحاولة ترسله مرة أخرى من هذا الهاتف. | `routes/SyncIssues.tsx` |
 | `SYNC_BATCH_TOO_LARGE` | 422 | Too many entries were sent at once. They will be sent again in smaller groups. | أُرسل عدد كبير جدًا من الإدخالات دفعة واحدة. ستُرسل مرة أخرى على دفعات أصغر. | (text only) |
 | `SYNC_UNKNOWN_TYPE` | (not a response code) | This entry is of a kind the server does not recognise. Update the app and try again. | نوع هذا الإدخال غير معروف للخادم. حدّث التطبيق وحاول مرة أخرى. | (text only) |
-| `SYNC_ID_CONFLICT` | 409 | This entry's id was already used, so it may already be recorded. Check the item card before you enter it again. | معرّف هذا الإدخال مستخدم مسبقًا، فقد يكون مسجّلًا بالفعل. تحقق من بطاقة الصنف قبل أن تدخله مرة أخرى. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
+| `SYNC_ID_CONFLICT` | 409 | This entry's id was already used, so it may already be recorded. Check the item card before you enter it again. | معرّف هذا الإدخال مستخدم مسبقًا، فقد يكون مسجّلًا بالفعل. تحقق من بطاقة الصنف قبل أن تدخله مرة أخرى. | `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx`, `routes/SyncIssues.tsx` |
 | `REQUEST_TOO_LARGE` | 413 | This request was too large for the server to accept. | هذا الطلب أكبر من أن يقبله الخادم. | (text only) |
 | `SYNC_STUCK` | (not a response code) | The server did not accept this entry after several tries, so it was set aside to let your other entries sync. Retry sends it again; if it keeps failing, discard it and enter it again. | لم يقبل الخادم هذا الإدخال بعد عدة محاولات، فوُضع جانبًا حتى تُرسل إدخالاتك الأخرى. إعادة المحاولة ترسله مرة أخرى؛ وإن استمر الفشل، تجاهله وأدخله من جديد. | `offline/outbox.ts`, `offline/sync.ts`, `routes/SyncIssues.tsx` |
 | `SUBSCRIPTION_RENEWAL_DUE` | 409 | Your subscription needs renewing first. Choose the plan you want when you renew. | يجب تجديد اشتراكك أولاً. اختر الخطة التي تريدها عند التجديد. | (text only) |

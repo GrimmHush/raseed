@@ -82,6 +82,37 @@ several ways.
 
 **Consequences.** Cost if the whole screen is wrong: low, as it only reads and can be removed.
 
+## D-240 — Several items on one receipt or issue (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends HANDOVER 7.2, D-044 and D-046.
+
+**Context.** A delivery or a trip to the site is often several items, and each had to be entered alone, with the supplier, delivery note or place typed
+again.
+
+**Decision.**
+- **1 to 50 lines, all recorded or none** (`POST /movements/receipts`, `/movements/issues`). Project, day, paper or place, and custom fields are shared; a
+  line has its item and quantity, and on a receipt its price and expiry. Cost if wrong: one bad line holds back the rest until it is changed or removed.
+- **No document table.** The lines share `movements.documentId`, set at insert and never changed; a correction's replacement keeps it. Cost if wrong: a
+  later document screen or number needs a table and a backfill from this column.
+- **An item appears once.** Each line is then alone in its ledger, so it is judged as it is written and a refusal names it (`details.line`). Cost if
+  wrong: one item at two prices needs two entries.
+- **A line beyond the plan refuses the whole issue.** It is recorded alone, where approval can be asked for.
+- **Offline it is one command** (`RECEIPT_LINES`, `ISSUE_LINES`), refused and retried as a whole. A replay answers the lines as first entered.
+  One that will wait on the phone is asked for its required custom fields first, as a single entry is (D-245).
+- **An id is one id in any letter case,** in every movement and transfer write: ids are read in lower case (`recordId`), and the ledger locks and the
+  command ledger hold to it themselves. Ids in capitals used to deadlock with the same ids in small letters, or record one command twice. Cost if
+  wrong: none for our app, which only sends small letters; a command another client had stored in capitals is not matched any more.
+- **Only the button records.** Enter goes on to the next field, and from the last one to Add item, as someone types down a delivery note. While the
+  entry is saved the form cannot be changed. Picking an item leads to its quantity, here, on Record movement and on a new transfer; on an
+  issue recorded alone it leads to the block, or the first place field shown, which would otherwise be passed unseen. Elsewhere the picked item's
+  Change button keeps the focus. On a new transfer too, Enter in a quantity goes on and does not send.
+- **Log out asks about unsaved input,** on every form that asks before it is left, then about entries waiting to sync. A session that ends by itself
+  still does not ask (D-191).
+
+**Consequences.** Every line is an ordinary movement with its own audit row, and is corrected on its item card. An older API refuses the new routes and
+sync types, so the API is released before the web.
+
 ## D-239 — The rest of a short transfer can be received (M38)
 
 **Date:** 2027-01-01

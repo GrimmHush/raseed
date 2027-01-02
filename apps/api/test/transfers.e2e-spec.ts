@@ -310,6 +310,20 @@ describe('transfers', () => {
       expect((await transferOuts(first.body.id)).map((m) => m.itemId).sort()).toEqual([itemId, item2Id].sort());
     });
 
+    it('ids in capitals: the same item twice is 422 as in small letters, one line of it is sent, and the command id is one command', async () => {
+      await receipt().expect(201);
+      const twice = await dispatch({ lines: [{ itemId, qty: '1' }, { itemId: itemId.toUpperCase(), qty: '1' }] }).expect(422);
+      expect(twice.body).toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'lines', code: 'custom' }] } });
+      const x = randomUUID();
+      const shouted = { fromProjectId: projectA.toUpperCase(), toProjectId: projectB.toUpperCase(), lines: [{ itemId: itemId.toUpperCase(), qty: '30' }], clientCommandId: x.toUpperCase() };
+      const first = await dispatch(shouted).expect(201);
+      const replay = await dispatch({ clientCommandId: x }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      const received = await receive(first.body.id.toUpperCase(), [{ lineId: first.body.lines[0].id.toUpperCase(), receivedQty: '30' }]).expect(201);
+      expect(received.body.status).toBe('RECEIVED');
+      expect([await qtyOf(projectA), await qtyOf(projectB)]).toEqual(['70', '30']);
+    });
+
     it('without clientCommandId two posts make two transfers (old client)', async () => {
       await receipt().expect(201);
       const a = await dispatch().expect(201);

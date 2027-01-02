@@ -47,6 +47,8 @@
     "transferReceipt": "Transfer receipt",
     "transferUnknown": "Transfer not saved on this phone",
     "unknownItem": "Item not saved on this phone",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
     "unknownProject": "Project not saved on this phone",
     "retry": "Retry",
     "editRetry": "Edit and retry",

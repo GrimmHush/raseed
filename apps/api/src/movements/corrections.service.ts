@@ -41,6 +41,7 @@ const TARGET_SELECT = {
   createdById: true,
   voided: true,
   transferLineId: true,
+  documentId: true,
 } satisfies Prisma.MovementSelect;
 
 type Target = Prisma.MovementGetPayload<{ select: typeof TARGET_SELECT }>;
@@ -181,6 +182,8 @@ export class CorrectionsService {
         // Ruling R7: the replacement inherits the window of the movement's first entry, so a
         // correction never restarts it (direct or approved alike: both come through here).
         editWindowFrom: target.editWindowFrom ?? target.createdAt,
+        // D-240: still a line of the receipt or issue it was entered on, which then shows the corrected figures.
+        documentId: target.documentId,
       },
       { skipBalanceGuard: true },
     );

@@ -85,6 +85,8 @@ describe('movements ledger is append-only for the application role', () => {
     ['replacesMovementId', `UPDATE "movements" SET "replacesMovementId" = NULL WHERE "id" = $1::uuid`],
     ['editRequestId', `UPDATE "movements" SET "editRequestId" = NULL WHERE "id" = $1::uuid`],
     ['sourceMovementId', `UPDATE "movements" SET "sourceMovementId" = NULL WHERE "id" = $1::uuid`],
+    // D-240: the document a line was entered on.
+    ['documentId', `UPDATE "movements" SET "documentId" = NULL WHERE "id" = $1::uuid`],
     // Ruling R7: where the 24h edit window starts. Writable, it would let the app reopen a closed window.
     ['editWindowFrom', `UPDATE "movements" SET "editWindowFrom" = now() WHERE "id" = $1::uuid`],
   ])('refuses to rewrite %s, even to its own value', async (_column, sql) => {

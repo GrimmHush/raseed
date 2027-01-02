@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -14,8 +15,10 @@ import {
   roundUnitCost,
   type CreateAdjustmentInput,
   type CreateIssueInput,
+  type CreateIssueLinesInput,
   type CreateOpeningBalanceInput,
   type CreateReceiptInput,
+  type CreateReceiptLinesInput,
   type CreateReturnFromSiteInput,
   type CreateReturnToSupplierInput,
   Decimal,
@@ -34,7 +37,7 @@ import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { PlansService } from '../plans/plans.service';
 import { ProjectListsService } from '../project-lists/project-lists.service';
-import { ValuationService, ledgerKey } from '../valuation/valuation.service';
+import { ValuationService, ledgerKey, type LedgerKey } from '../valuation/valuation.service';
 import { joinSuppliers } from './supplier-key';
 
 /** Everything a movement response carries. The valuation columns are read back after replay. */
@@ -66,6 +69,7 @@ const MOVEMENT_SELECT = {
   returnNote: true,
   voidsMovementId: true,
   replacesMovementId: true,
+  documentId: true,
 } satisfies Prisma.MovementSelect;
 
 type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>;
@@ -155,7 +159,23 @@ function toResponse(row: MovementRow) {
     returnNote: row.returnNote,
     voidsMovementId: row.voidsMovementId,
     replacesMovementId: row.replacesMovementId,
+    documentId: row.documentId,
   };
+}
+
+/** A receipt or issue of several items (D-240): `id` is the `documentId` its movements share, in the order they were sent. */
+export interface MovementDocument {
+  id: string;
+  movements: ReturnType<typeof toResponse>[];
+}
+
+/** Runs one line of a document: what refuses it carries `line`, its index as sent, beside its own details (D-240). */
+async function onLine<T>(line: number, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw error instanceof DomainException ? error.withDetails({ line }) : error;
+  }
 }
 
 /**
@@ -177,20 +197,37 @@ export class MovementsService {
   ) {}
 
   createOpeningBalance(input: CreateOpeningBalanceInput) {
-    return this.create(MovementType.OPENING_BALANCE, input, entryFor({ type: MovementType.OPENING_BALANCE, input }));
+    return this.createOne({ type: MovementType.OPENING_BALANCE, input });
   }
 
   async createReceipt(input: CreateReceiptInput) {
-    // The scope check first, as createIssue does, so a foreign project is FORBIDDEN, not a field error.
-    await this.projects.assertCanAccess(input.projectId);
+    return (await this.enterReceipts([input]))[0]!;
+  }
+
+  /** Several items on one delivery (D-240): every line is recorded, or none is. */
+  async createReceiptLines({ lines, ...shared }: CreateReceiptLinesInput): Promise<MovementDocument> {
+    const id = randomUUID();
+    return { id, movements: await this.enterReceipts(lines.map((line) => ({ ...shared, ...line })), { documentId: id }) };
+  }
+
+  /** One receipt, or the lines of one document: the same project, date, paper and custom fields on each. */
+  private async enterReceipts(inputs: CreateReceiptInput[], ctx: { documentId?: string } = {}) {
+    const { projectId } = inputs[0]!;
+    // The scope check first, as enterIssues does, so a foreign project is FORBIDDEN, not a field error.
+    await this.projects.assertCanAccess(projectId);
     // Owner ruling O3 (D-106): a price on entry is held to the late-price rule. Refused, never stripped. In
     // `setPrice`'s order: an archived project is PROJECT_ARCHIVED first (`create` checks it again, cheaply).
-    if (input.unitPrice !== undefined) {
-      await this.projects.assertWritable(input.projectId);
-      await this.assertMayEnterPrices(input.projectId);
+    if (inputs.some((input) => input.unitPrice !== undefined)) {
+      await this.projects.assertWritable(projectId);
+      await this.assertMayEnterPrices(projectId);
     }
-    const entry = await this.normaliseEntry({ type: MovementType.RECEIPT, input });
-    return this.create(MovementType.RECEIPT, entry.input as CreateReceiptInput, entryFor(entry));
+    const shared = await this.normaliseShared(MovementType.RECEIPT, inputs[0]!);
+    return this.create(
+      MovementType.RECEIPT,
+      inputs.map((input) => ({ ...input, ...shared })),
+      (input) => entryFor({ type: MovementType.RECEIPT, input }),
+      ctx,
+    );
   }
 
   /**
@@ -198,19 +235,36 @@ export class MovementsService {
    * (D-026); the approver is then the caller, so the plan check below passes them through.
    */
   async createIssue(input: CreateIssueInput, ctx: { editRequestId?: string } = {}) {
+    return (await this.enterIssues([input], ctx))[0]!;
+  }
+
+  /**
+   * Several items to one place (D-240): every line is recorded, or none is. A line beyond the plan refuses the whole
+   * issue, like any other refusal: it is recorded alone, where approval can be asked for.
+   */
+  async createIssueLines({ lines, ...shared }: CreateIssueLinesInput): Promise<MovementDocument> {
+    const id = randomUUID();
+    return { id, movements: await this.enterIssues(lines.map((line) => ({ ...shared, ...line })), { documentId: id }) };
+  }
+
+  /** One issue, or the lines of one document: the same project, date, place and custom fields on each. */
+  private async enterIssues(inputs: CreateIssueInput[], ctx: { editRequestId?: string; documentId?: string }) {
     // After the scope check, so a foreign project is FORBIDDEN rather than a tag error.
-    await this.projects.assertCanAccess(input.projectId);
-    const entry = await this.normaliseEntry({ type: MovementType.ISSUE, input });
-    const issue = entry.input as CreateIssueInput;
-    const mapped = entryFor(entry);
-    if (ctx.editRequestId !== undefined) mapped.specific.editRequestId = ctx.editRequestId;
-    return this.create(MovementType.ISSUE, issue, mapped, {
+    await this.projects.assertCanAccess(inputs[0]!.projectId);
+    const shared = await this.normaliseShared(MovementType.ISSUE, inputs[0]!);
+    const entry = (input: CreateIssueInput): MovementEntry => {
+      const mapped = entryFor({ type: MovementType.ISSUE, input });
+      if (ctx.editRequestId !== undefined) mapped.specific.editRequestId = ctx.editRequestId;
+      return mapped;
+    };
+    return this.create(MovementType.ISSUE, inputs.map((input) => ({ ...input, ...shared })), entry, {
+      documentId: ctx.documentId,
       // Under the item's ledger lock, which every issue of the item takes, so two issues each within
       // plan alone serialise and the second reads the first's quantity (D-026, Review Focus 3).
       // After the insert (ruling M3a-R13), counting the new row, so the back-date and stock
       // refusals come first; throwing rolls the insert back. A storekeeper's direct correction
       // runs the same check on its replacement (ruling M3a-R10, CorrectionsService).
-      afterInsert: () =>
+      afterInsert: (issue) =>
         this.plans.assertWithinPlan(
           issue.projectId,
           issue.itemId,
@@ -228,33 +282,32 @@ export class MovementsService {
    * check. Other types pass through untouched.
    */
   async normaliseEntry(entry: EntryInput): Promise<EntryInput> {
-    if (entry.type === MovementType.RECEIPT) {
-      const customFields = await this.fields.validate(CustomFieldEntity.MOVEMENT, entry.input.customFields, { mode: 'create' });
-      return { type: entry.type, input: { ...entry.input, customFields: customFields ?? undefined } };
-    }
-    if (entry.type !== MovementType.ISSUE) return entry;
-    const customFields = await this.fields.validate(CustomFieldEntity.MOVEMENT, entry.input.customFields, { mode: 'create' });
-    const tags = await this.lists.normaliseIssueTags(entry.input.projectId, {
-      block: entry.input.block,
-      floor: entry.input.floor,
-      element: entry.input.element,
-    });
-    return { type: entry.type, input: { ...entry.input, ...tags, customFields: customFields ?? undefined } };
+    if (entry.type !== MovementType.RECEIPT && entry.type !== MovementType.ISSUE) return entry;
+    return { type: entry.type, input: { ...entry.input, ...(await this.normaliseShared(entry.type, entry.input)) } } as EntryInput;
+  }
+
+  /** The part of `normaliseEntry` that every line of a document has in common, so it is read and checked once for them all. */
+  private async normaliseShared(
+    type: typeof MovementType.RECEIPT | typeof MovementType.ISSUE,
+    input: Pick<CreateIssueInput, 'projectId' | 'block' | 'floor' | 'element' | 'customFields'>,
+  ): Promise<Pick<CreateIssueInput, 'block' | 'floor' | 'element' | 'customFields'>> {
+    const customFields = (await this.fields.validate(CustomFieldEntity.MOVEMENT, input.customFields, { mode: 'create' })) ?? undefined;
+    if (type === MovementType.RECEIPT) return { customFields };
+    const tags = await this.lists.normaliseIssueTags(input.projectId, { block: input.block, floor: input.floor, element: input.element });
+    return { ...tags, customFields };
   }
 
   createReturnFromSite(input: CreateReturnFromSiteInput) {
-    return this.create(MovementType.RETURN_FROM_SITE, input, entryFor({ type: MovementType.RETURN_FROM_SITE, input }), {
-      afterLock: () => this.assertReturnable(input),
-    });
+    return this.createOne({ type: MovementType.RETURN_FROM_SITE, input }, { afterLock: () => this.assertReturnable(input) });
   }
 
   createReturnToSupplier(input: CreateReturnToSupplierInput) {
-    return this.create(MovementType.RETURN_TO_SUPPLIER, input, entryFor({ type: MovementType.RETURN_TO_SUPPLIER, input }));
+    return this.createOne({ type: MovementType.RETURN_TO_SUPPLIER, input });
   }
 
   /** The direction is the body's (D-010). An IN without a cost enters at the running average. */
   createAdjustment(input: CreateAdjustmentInput) {
-    return this.create(MovementType.ADJUSTMENT, input, entryFor({ type: MovementType.ADJUSTMENT, input }));
+    return this.createOne({ type: MovementType.ADJUSTMENT, input });
   }
 
   /** Live returns from site naming this issue. Voided returns restore returnable quantity. */
@@ -472,68 +525,111 @@ export class MovementsService {
     return { id: input.sourceMovementId, qty: issue.qty, occurredAt: issue.occurredAt };
   }
 
+  /** One movement that is not part of a document. */
+  private async createOne(entry: EntryInput, opts: { afterLock?: () => Promise<void> } = {}) {
+    return (await this.create(entry.type, [entry.input], () => entryFor(entry), opts))[0]!;
+  }
+
   /**
-   * One path for every single-row movement, because the order of the steps IS the correctness
-   * argument. It is also the reference caller of `insertMovement`, which the M2 flows that write
-   * several rows (returns, corrections, transfers) follow in the same shape:
+   * One path for every movement entered by hand, because the order of the steps IS the correctness
+   * argument: a single row, or the lines of one document (D-240), which share a project and a date
+   * and have an item each. It is also the reference caller of `insertMovement`, which the M2 flows
+   * that write several rows (returns, corrections, transfers) follow in the same shape:
    *
    *  1. scope (FORBIDDEN), then project state (NOT_FOUND / PROJECT_ARCHIVED) -- before any lock,
    *     so a request that may not write here never takes the item-wide lock (which serialises
    *     every project's ledger of that item) or replays a ledger it cannot see;
-   *  2. the ledger write lock (`lockLedgers`) -- before anything this method decides on is read;
-   *  3. `insertMovement`: the same scope and project checks again (they are cheap, and no caller
-   *     can skip them by going straight to it), the inactive item for an inbound row (HANDOVER
+   *  2. the ledger write locks (`lockLedgers`, every line's in one call, in the order every request
+   *     shares) -- before anything this method decides on is read;
+   *  3. per line, `insertMovement`: the same scope and project checks again (they are cheap, and no
+   *     caller can skip them by going straight to it), the inactive item for an inbound row (HANDOVER
    *     section 7.1 lets an item with movements be deactivated, and stock on hand must stay
    *     issuable), the back-date limit, the available balance for an outbound row, the insert;
-   *  4. the replay, and for an outbound request its verdict on the final state
+   *  4. per line, the replay, and for an outbound request its verdict on the final state
    *     (`assertNoNewNegatives`, D-016); then `afterInsert` (the over-plan check, ruling M3a-R13);
-   *  5. the audit row, written only for a movement that survived every check.
+   *  5. the audit rows, one a movement, written only once every line survived every check.
+   *
+   * A document's item appears once (`eachItemOnce`), so each line is alone in its ledger: judging it
+   * as it is written is judging the request's final state, and the refusal knows its line.
    */
-  private async create(
+  private async create<I extends MovementInput>(
     type: MovementTypeValue,
-    input: MovementInput,
-    entry: MovementEntry,
-    opts: { afterLock?: () => Promise<void>; afterInsert?: () => Promise<void> } = {},
+    inputs: readonly I[],
+    entryOf: (input: I) => MovementEntry,
+    opts: { documentId?: string; afterLock?: () => Promise<void>; afterInsert?: (input: I) => Promise<void> } = {},
   ) {
-    const { projectId, itemId } = input;
     // Decided by the pure `entryFor` before anything is read or locked: an unsupported type
     // fails without side effects. A type that fixes no direction (ADJUSTMENT) took the body's.
-    const { direction, specific } = entry;
+    const entries = inputs.map(entryOf);
+    const { projectId } = inputs[0]!;
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
 
-    const keys = [{ projectId, itemId }];
-    const available = await this.valuation.lockLedgers(keys);
+    const available = await this.valuation.lockLedgers(inputs.map(({ itemId }) => ({ projectId, itemId }))).catch(async (error: unknown) => {
+      // The lock refuses an unknown item without saying which. Only a refusal: a failed statement leaves nothing to read.
+      if (opts.documentId !== undefined && error instanceof DomainException) {
+        for (const [i, { itemId }] of inputs.entries()) await onLine(i, () => this.items.get(itemId));
+      }
+      throw error;
+    });
     // Reads the rows the lock protects (issues, returned quantities), so it runs after it.
     await opts.afterLock?.();
 
-    const created = await this.insertMovement(type, direction, input, specific, {
-      available: available.get(ledgerKey({ projectId, itemId })),
-    });
+    // Ids in ascending order: a document is read back by (createdAt, id), which is then the order of its lines even
+    // where two share a millisecond.
+    const ids = opts.documentId === undefined ? [] : inputs.map(() => randomUUID()).sort();
+    const created: string[] = [];
+    for (const [i, input] of inputs.entries()) {
+      const { direction, specific } = entries[i]!;
+      const write = async () => {
+        const row = await this.insertMovement(
+          type,
+          direction,
+          input,
+          opts.documentId === undefined ? specific : { ...specific, id: ids[i], documentId: opts.documentId },
+          { available: available.get(ledgerKey({ projectId, itemId: input.itemId })) },
+        );
+        await this.judge(direction, { projectId, itemId: input.itemId }, row.id);
+        // Refusals that read the ledger WITH the new row (the over-plan check, ruling M3a-R13). Still
+        // under the lock; throwing rolls the request back, insert included, before the audit row.
+        await opts.afterInsert?.(input);
+        return row.id;
+      };
+      created.push(await (opts.documentId === undefined ? write() : onLine(i, write)));
+    }
 
+    const movements = [];
+    for (const id of created) {
+      const movement = await this.read(id);
+      await this.auditCreated(movement);
+      movements.push(movement);
+    }
+    return movements;
+  }
+
+  /** Step 4 of `create`: the replay of the one ledger a new row is in, and the verdict on an outbound one. */
+  private async judge(direction: MovementDirectionValue, key: LedgerKey, id: string): Promise<void> {
     if (direction === MovementDirection.IN) {
       // D-016's cheap half: an inbound movement raises the running balance from its own position
       // onward and leaves every earlier row untouched, so it can never add a negative position
       // and is not judged at all. `setPrice` exempts itself on the same argument. A non-empty
       // `negativeAt` here says the ledger was already negative, and this receipt is what repairs
       // it (HANDOVER section 14's imported ledger: reported, not refused).
-      await this.valuation.recompute(projectId, itemId, { movementIds: [created.id] });
-    } else {
-      // The authoritative outbound check. The compare inside `insertMovement` is against the
-      // CURRENT balance, which a back-dated outbound can satisfy while still driving the running
-      // balance below zero at its own date -- a physically impossible ledger. What is refused is
-      // a request that ADDS a negative position, not a movement made against a ledger that has
-      // one (docs/DECISIONS.md D-016): 20 received against 10 historically over-issued is 10 on
-      // hand, and those 10 must be issuable. The guard recomputes, and on the healthy ledger
-      // stops there; only a ledger that reads negative after the write pays for rebuilding the
-      // one before it. Throwing rolls the whole request back, insert included.
-      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [], replaces: [] });
+      await this.valuation.recompute(key.projectId, key.itemId, { movementIds: [id] });
+      return;
     }
-    // Refusals that read the ledger WITH the new row (the over-plan check, ruling M3a-R13). Still
-    // under the lock; throwing rolls the request back, insert included, before the audit row.
-    await opts.afterInsert?.();
+    // The authoritative outbound check. The compare inside `insertMovement` is against the
+    // CURRENT balance, which a back-dated outbound can satisfy while still driving the running
+    // balance below zero at its own date -- a physically impossible ledger. What is refused is
+    // a request that ADDS a negative position, not a movement made against a ledger that has
+    // one (docs/DECISIONS.md D-016): 20 received against 10 historically over-issued is 10 on
+    // hand, and those 10 must be issuable. The guard recomputes, and on the healthy ledger
+    // stops there; only a ledger that reads negative after the write pays for rebuilding the
+    // one before it. Throwing rolls the whole request back, insert included.
+    await this.valuation.assertNoNewNegatives({ keys: [key], insertedIds: [id], voidedIds: [], replaces: [] });
+  }
 
-    const movement = await this.read(created.id);
+  private async auditCreated(movement: ReturnType<typeof toResponse>): Promise<void> {
     await this.audit.record({
       action: 'MOVEMENT_CREATED',
       entity: 'Movement',
@@ -552,9 +648,9 @@ export class MovementsService {
         sourceMovementId: movement.sourceMovementId,
         returnReason: movement.returnReason,
         returnNote: movement.returnNote,
+        ...(movement.documentId === null ? {} : { documentId: movement.documentId }),
       },
     });
-    return movement;
   }
 
   /**
@@ -770,6 +866,21 @@ export class MovementsService {
     return toResponse(
       await this.prisma.db.movement.findUniqueOrThrow({ where: { id }, select: MOVEMENT_SELECT }),
     );
+  }
+
+  /**
+   * A document as it was entered (D-240), for the replay of its `clientCommandId`: its lines in the order they were
+   * sent. A line corrected since is the movement first recorded, as the replay of a single entry answers it, so the
+   * replacement, which carries the document's id too, is left out.
+   */
+  async readDocument(id: string): Promise<MovementDocument> {
+    const rows = await this.prisma.db.movement.findMany({
+      where: { documentId: id, replacesMovementId: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: MOVEMENT_SELECT,
+    });
+    if (rows.length === 0) throw DomainException.notFound('movement');
+    return { id, movements: rows.map(toResponse) };
   }
 }
 

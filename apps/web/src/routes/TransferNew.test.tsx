@@ -118,11 +118,31 @@ describe('TransferNew', () => {
     await screen.findByRole('option', { name: 'Karen' });
     await u.selectOptions(to, P2);
     await pickCement(u);
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`)).toBeInTheDocument();
+    // Picking an item leads to its quantity, where a key still held down sends nothing; what is available is said.
+    expect(screen.getByLabelText('Quantity')).toHaveFocus();
+    expect(fireEvent.keyDown(screen.getByLabelText('Quantity'), { key: 'Enter', repeat: true })).toBe(false);
+    const available = await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`);
+    expect(available.parentElement).toHaveAttribute('aria-live', 'polite');
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
     await u.click(screen.getByRole('button', { name: 'Dispatch' }));
     await screen.findByText('detail screen');
     expect(bodyOf(posts(mock)[0])).toMatchObject({ fromProjectId: P1, toProjectId: P2, lines: [{ itemId: I1, qty: '5' }] });
+  });
+
+  it('Enter in a quantity goes on to Add item or the next line, never sends, and an added line takes the focus', async () => {
+    const u = userEvent.setup();
+    const mock = open('STOREKEEPER', { '/transfers': reply(201, { id: 'new-id' }) });
+    await u.selectOptions(await screen.findByLabelText('To project'), await screen.findByRole('option', { name: 'Karen' }));
+    await pickCement(u);
+    await u.keyboard('5{Enter}');
+    expect(screen.getByRole('button', { name: 'Add item' })).toHaveFocus();
+    await u.keyboard('{Enter}');
+    const search = screen.getByRole('combobox', { name: 'Find an item' });
+    expect(search).toHaveFocus();
+    await u.click(screen.getAllByLabelText('Quantity')[0]!);
+    await u.keyboard('{Enter}');
+    expect(search).toHaveFocus();
+    expect(posts(mock)).toHaveLength(0);
   });
 
   it('sends one clientCommandId, the same on retry (C11)', async () => {

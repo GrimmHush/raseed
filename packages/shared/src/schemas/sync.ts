@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Currency, CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus, type CurrencyValue } from '../enums';
-import { clientMadeId, offsetDateTime } from './movement';
+import { clientMadeId, offsetDateTime, recordId } from './movement';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -8,7 +8,8 @@ export const SYNC_BATCH_MAX = 50;
 
 /**
  * The offline command types (D-044). The six movement types carry the payload of their online
- * endpoint; TRANSFER_RECEIVE carries `{ transferId, occurredAt, lines }`.
+ * endpoint; TRANSFER_RECEIVE carries `{ transferId, occurredAt, lines }`. RECEIPT_LINES and ISSUE_LINES (D-240) carry
+ * that of `/movements/receipts` and `/movements/issues`: one command, so several items are queued and refused together.
  */
 export const SyncCommandType = {
   RECEIPT: 'RECEIPT',
@@ -18,6 +19,8 @@ export const SyncCommandType = {
   ADJUSTMENT: 'ADJUSTMENT',
   OPENING_BALANCE: 'OPENING_BALANCE',
   TRANSFER_RECEIVE: 'TRANSFER_RECEIVE',
+  RECEIPT_LINES: 'RECEIPT_LINES',
+  ISSUE_LINES: 'ISSUE_LINES',
 } as const;
 export type SyncCommandTypeValue = (typeof SyncCommandType)[keyof typeof SyncCommandType];
 
@@ -45,15 +48,15 @@ export const syncBatchSchema = z.object({
 export type SyncBatch = z.infer<typeof syncBatchSchema>;
 
 /** TRANSFER_RECEIVE's payload: the online receive body (one rule per field) plus the transfer id the route carries online. */
-export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: z.string().uuid() }), receiveTransferSchema);
+export const syncTransferReceivePayloadSchema = z.intersection(z.object({ transferId: recordId }), receiveTransferSchema);
 export type SyncTransferReceivePayload = z.infer<typeof syncTransferReceivePayloadSchema>;
 
 export const SyncResultStatus = { APPLIED: 'APPLIED', DUPLICATE: 'DUPLICATE', REJECTED: 'REJECTED' } as const;
 export type SyncResultStatusValue = (typeof SyncResultStatus)[keyof typeof SyncResultStatus];
 
 /**
- * One command's outcome. APPLIED and DUPLICATE carry `resultId` (the movement, or the transfer for
- * TRANSFER_RECEIVE). REJECTED carries the error `code`, its `details`, and `fields` for a
+ * One command's outcome. APPLIED and DUPLICATE carry `resultId` (the movement, the transfer for
+ * TRANSFER_RECEIVE, or the document for RECEIPT_LINES and ISSUE_LINES). REJECTED carries the error `code`, its `details`, and `fields` for a
  * VALIDATION_FAILED. A command with no result (the batch stopped on an unexpected error) stays queued.
  *
  * The schema is what a client accepts, so `status` takes any string (final wave M-3): a client older than

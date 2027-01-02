@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LocaleValue } from '@raseed/shared';
 import { useApi, type ItemSummary, type ItemPage } from '../api/queries';
@@ -29,6 +29,8 @@ interface ItemPickerProps {
   required?: boolean;
   /** The project the item is for: with it, an empty focused box lists this user's recent items there. */
   projectId?: string;
+  /** The id of the field a pick leads to, its Quantity: that takes the focus. Without one, the picked item's Change button does. */
+  nextId?: string;
 }
 
 /** One row of the list: a search result (a full item) or a recent item (resolved to one when picked). */
@@ -45,7 +47,7 @@ type Option = { kind: 'result'; item: ItemSummary } | { kind: 'recent'; item: Re
  * Arabic: the list runs top to bottom in both directions), Enter picks it, Escape closes the list and
  * keeps the text. Each result set's size is announced through the app's polite live region.
  */
-export function ItemPicker({ selected, onSelect, onClear, error, required, projectId, inputId = DEFAULT_INPUT_ID }: ItemPickerProps) {
+export function ItemPicker({ selected, onSelect, onClear, error, required, projectId, nextId, inputId = DEFAULT_INPUT_ID }: ItemPickerProps) {
   const { t, i18n } = useTranslation('movements');
   const api = useApi();
   const userId = useAuth().session?.user.id;
@@ -76,7 +78,8 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
    */
   const pickRun = useRef(0);
   // Where the focus goes once the parent has shown (or cleared) the pick: the box it was in unmounts.
-  const focusAfter = useRef<'change' | 'box' | null>(null);
+  // 'arrived' is a recent item, picked only once it has been read.
+  const focusAfter = useRef<'picked' | 'arrived' | 'box' | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -129,12 +132,24 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
   // A new set of options starts with none active.
   useEffect(() => setActive(-1), [page, recents, searching]);
 
-  useEffect(() => {
+  // Before the browser paints, so a phone's keyboard stays up from the search box to the quantity.
+  useLayoutEffect(() => {
     const target = focusAfter.current;
-    if (target === 'change' && selected) selectedRef.current?.querySelector('button')?.focus();
-    if (target === 'box' && !selected) inputRef.current?.focus();
-    if ((target === 'change' && selected) || (target === 'box' && !selected)) focusAfter.current = null;
-  }, [selected]);
+    if (target === null || (target !== 'box') !== Boolean(selected)) return;
+    focusAfter.current = null;
+    if (target === 'box') {
+      inputRef.current?.focus();
+      return;
+    }
+    const next = nextId ? document.getElementById(nextId) : null;
+    if (!next) selectedRef.current?.querySelector('button')?.focus();
+    // A recent item read slowly may arrive once the person is typing elsewhere: what they type stays where they type it.
+    else if (target === 'picked' || document.activeElement === document.body) {
+      next.focus();
+      // As Tab does: a quantity already there is replaced by what is typed, not added to.
+      if (next instanceof HTMLInputElement) next.select();
+    }
+  }, [selected, nextId]);
 
   // Another project's recent item, still being read, is no longer this form's to pick; nor is one after unmount.
   useEffect(() => {
@@ -148,9 +163,9 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeOptionId]);
 
-  function pick(item: ItemSummary) {
+  function pick(item: ItemSummary, as: 'picked' | 'arrived' = 'picked') {
     pickRun.current += 1;
-    focusAfter.current = 'change';
+    focusAfter.current = as;
     // The box unmounts with the focus in it, and an unmounted box fires no blur.
     setFocused(false);
     setText('');
@@ -173,7 +188,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
         const cached = reference.data.items.find((i) => i.id === id);
         return cached ? itemFromCache(cached) : null;
       });
-      if (run === pickRun.current) pick(item);
+      if (run === pickRun.current) pick(item, 'arrived');
     } catch (failure) {
       if (run === pickRun.current) setLoadError(forError(failure));
     }

@@ -1,16 +1,16 @@
 import { z } from 'zod';
 import { EditRequestKind, EditRequestStatus, type EditRequestStatusValue } from '../enums';
-import { createIssueSchema, reasonText } from './movement';
+import { createIssueSchema, reasonText, recordId } from './movement';
 
 export const createEditRequestSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal(EditRequestKind.VOID),
-    movementId: z.string().uuid(),
+    movementId: recordId,
     reason: reasonText,
   }),
   z.object({
     kind: z.literal(EditRequestKind.CORRECT),
-    movementId: z.string().uuid(),
+    movementId: recordId,
     reason: reasonText,
     /** Validated by the service against the target movement's type. Required, but any shape here. */
     replacement: z.unknown().refine((v) => v !== undefined, { message: 'Required' }),

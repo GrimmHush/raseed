@@ -43,6 +43,7 @@ const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
 const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
 const ItemForm = lazyRoute(() => import('./routes/ItemForm'), 'ItemForm');
 const MovementEntry = lazyRoute(() => import('./routes/MovementEntry'), 'MovementEntry');
+const MovementSeveral = lazyRoute(() => import('./routes/MovementSeveral'), 'MovementSeveral');
 const Movements = lazyRoute(() => import('./routes/Movements'), 'Movements');
 const NotFound = lazyRoute(() => import('./routes/NotFound'), 'NotFound');
 const Plan = lazyRoute(() => import('./routes/Plan'), 'Plan');
@@ -140,6 +141,11 @@ export const appRoutes: RouteObject[] = [
     path: '/movements/new',
     element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
+  // D-240: several items on one receipt or issue, for the same roles, offline too.
+  {
+    path: '/movements/several',
+    element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementSeveral /></RequireRole></RequireAuth>,
+  },
   // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
   {
     path: '/movements/:id/correct',
@@ -204,7 +210,7 @@ export function AppRoutes() {
  * The screens marked `offlineOk` above. App.test.tsx checks this list against the route table, so a new
  * offline screen cannot be left out.
  */
-export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, Transfers, TransferDetail, SyncIssues];
+export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, MovementSeveral, Transfers, TransferDetail, SyncIssues];
 
 let offlinePreloaded = false;
 

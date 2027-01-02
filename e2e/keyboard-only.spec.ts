@@ -103,6 +103,8 @@ for (const lang of ['en', 'ar'] as const) {
       await page.keyboard.press('Enter');
 
       const qty = page.getByLabel(new RegExp(`^${escape(movements.entry.qty)}`));
+      // On an issue, picking an item leads to where it is used (D-240).
+      await expect(page.getByLabel(movements.entry.tags.block, { exact: true })).toBeFocused();
       await tabTo(page, qty, 'record: the quantity');
       await page.keyboard.type('1');
       const created = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');

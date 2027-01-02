@@ -67,6 +67,22 @@
       "none": "Not specified"
     },
     "transfer": "Transfer to another project",
+    "several": {
+      "open": "Several items",
+      "title": "Record several items",
+      "single": "Record one item",
+      "lines": "Items",
+      "line": "Item {{n}}",
+      "add": "Add item",
+      "remove": "Remove item {{n}}",
+      "full": "{{max}} items is the most for one entry. Record these, then start another.",
+      "duplicate": "This item is already on the list.",
+      "none": "Nothing was recorded.",
+      "overPlan": "Take it off the list and record it on its own: there you can ask for approval.",
+      "submit": "Record all",
+      "saved_one": "{{count}} item recorded.",
+      "saved_other": "{{count}} items recorded."
+    },
     "corrections": "Corrections",
     "returnReason": "Reason",
     "returnReasonPlaceholder": "Choose a reason",

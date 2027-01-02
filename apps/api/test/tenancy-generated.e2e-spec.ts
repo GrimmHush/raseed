@@ -200,6 +200,8 @@ const movementBody = (ids: Record<string, string>, extra: object = {}) => ({
   ...extra,
 });
 const PROJECT_AND_ITEM = { projectId: 'projectP1', itemId: 'item' };
+const linesBody = (ids: Record<string, string>) => ({ projectId: ids.projectP1, occurredAt: anHourAgoIso(), lines: [{ itemId: ids.item, qty: '1' }] });
+const PROJECT_AND_LINE = { projectId: 'projectP1', 'lines[].itemId': 'item' };
 /** A return from site of P1 against its issue: a correction's replacement for a return target. */
 const returnBody = (ids: Record<string, string>) => movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 });
 
@@ -227,6 +229,9 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
   'POST /movements/opening-balance': { cases: [{ body: (ids) => movementBody(ids, { unitCost: '5' }), ids: PROJECT_AND_ITEM }] },
   'POST /movements/receipt': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
   'POST /movements/issue': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
+  // D-240: several items.
+  'POST /movements/receipts': { cases: [{ body: (ids) => linesBody(ids), ids: PROJECT_AND_LINE }] },
+  'POST /movements/issues': { cases: [{ body: (ids) => linesBody(ids), ids: PROJECT_AND_LINE }] },
   'POST /movements/return-from-site': {
     cases: [
       {
@@ -307,6 +312,7 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
     refusedWith: { 'commands[].payload.sourceMovementId': RETURN_SOURCE, 'commands[].payload.lines[].lineId': LINES_MISMATCH },
     cases: [
       { body: (ids) => syncCommand('RECEIPT', movementBody(ids)), ids: { 'commands[].payload.projectId': 'projectP1', 'commands[].payload.itemId': 'item' } },
+      { body: (ids) => syncCommand('ISSUE_LINES', linesBody(ids)), ids: { 'commands[].payload.projectId': 'projectP1', 'commands[].payload.lines[].itemId': 'item' } },
       {
         body: (ids) => syncCommand('RETURN_FROM_SITE', movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 })),
         ids: { 'commands[].payload.sourceMovementId': 'issueP1' },

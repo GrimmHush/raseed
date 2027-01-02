@@ -4,6 +4,7 @@ The newest changes come first.
 
 # January 2027
 
+- **Several items at once.** Record a whole delivery, or everything that goes to one place, in one entry: type the supplier or the place once, then add up to 50 items. Choose **Several items** on [Record movement](/movements/new). It works offline too.
 - **All movements in one place.** The new [All movements](/movements) screen lists what came in and went out, newest first. Filter it by type, item or period, and press an item to open its card.
 - **Purchases by supplier.** A new [report](/reports?report=PURCHASES) shows what you bought from each supplier, by item, with the value. Different spellings of one name are added together. When you record a receipt, supplier names you have used before are suggested.
 - **Receive the rest of a short transfer.** When the missing stock arrives, open the transfer and enter it there. Once nothing is missing, the shortfall and its alert go away.

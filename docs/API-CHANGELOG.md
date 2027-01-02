@@ -54,6 +54,19 @@ Routes are written without the `/api` prefix the web origin adds.
 - A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
   So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
+### Several items on one receipt or issue (D-240)
+
+`CLIENT_LEVEL` stays 2. Release the API before the web.
+
+- New routes `POST /movements/receipts` and `POST /movements/issues` (STOREKEEPER, STORES_MANAGER): the fields of the single entry, with `lines` (1 to 50,
+  each item once) holding `itemId`, `qty` and, on a receipt, `unitPrice` and `expiryDate`. They answer 201 `{ id, movements }`, or 200 in the same shape
+  for a replayed `clientCommandId`.
+- `POST /sync/commands` accepts the types `RECEIPT_LINES` and `ISSUE_LINES`; `resultId` is the document's id.
+- Ids in movement and transfer writes are taken in any letter case and answered in lower case. A `clientCommandId` or sync command `id` is one command in
+  any case; the sync answer echoes it as it was sent. The same item twice on `POST /transfers`, once in capitals, is 422 (it was 500).
+- Movement answers gain `documentId`, null for a single entry.
+- A refusal caused by one line carries `details.line`, its index as sent. An item sent twice is 422 `VALIDATION_FAILED` at `lines.N.itemId`.
+
 ### Restore a project, receive the rest of a transfer (D-238, D-239)
 
 `CLIENT_LEVEL` stays 2.

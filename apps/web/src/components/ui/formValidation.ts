@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react';
 
 /**
  * Blur validation: replace only the blurred field's entry in the current errors with the fresh result, so a server
@@ -14,6 +14,11 @@ export function blurUpdate<F extends string>(
   if (message === undefined) delete next[field];
   else next[field] = message;
   return next;
+}
+
+/** For a form whose field takes the focus from a pick made with Enter: the key still held down must not submit it from there. */
+export function ignoreHeldEnter(event: KeyboardEvent): void {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault();
 }
 
 /**

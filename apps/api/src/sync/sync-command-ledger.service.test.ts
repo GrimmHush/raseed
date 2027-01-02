@@ -57,6 +57,20 @@ describe('SyncCommandLedger.once', () => {
     expect(db.syncCommand.create).toHaveBeenCalledTimes(1);
   });
 
+  it('an id in capitals is the same command: one lock key, looked up, stamped and stored in lower case', async () => {
+    const keys: unknown[] = [];
+    for (const id of [ID, ID.toUpperCase()]) {
+      const db = fakeDb(null);
+      let stamped: string | undefined;
+      await inTenant(db, () => ledger.once({ ...receipt, id }, async () => { stamped = currentTenant().clientCommandId; return { resultId: 'm1' }; }));
+      expect(stamped).toBe(ID);
+      expect(db.syncCommand.findFirst.mock.calls[0]![0]).toMatchObject({ where: { id: ID } });
+      expect(db.syncCommand.create.mock.calls[0]![0]).toMatchObject({ data: { id: ID } });
+      keys.push(db.$executeRaw.mock.calls[0]!.slice(1));
+    }
+    expect(keys[1]).toEqual(keys[0]);
+  });
+
   it('a recorded id of the same type and user is a duplicate with the original result; apply does not run', async () => {
     const db = fakeDb({ resultId: 'm0', type: 'RECEIPT', userId: USER });
     const apply = jest.fn();
