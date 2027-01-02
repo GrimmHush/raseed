@@ -200,8 +200,13 @@ describe('SignOutButton', () => {
       it('the account menu stays open while it waits, so that it can ask', async () => {
         await pressed(true);
         fireEvent.pointerDown(document.body);
+        act(() => screen.getByLabelText('Count').focus());
+        await db.outbox.put(command('c1', 'u', 'Saif'));
         end('failed');
         expect(await screen.findByRole('dialog', { name: LEAVE })).toBeInTheDocument();
+        // The focus goes back to the page between the two questions.
+        await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+        expect(await screen.findByRole('dialog')).toHaveTextContent('1 entry is waiting to sync');
       });
 
       it('with entries waiting to sync, asks about those once it is saved', async () => {

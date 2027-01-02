@@ -349,7 +349,7 @@ describe('StockCountDetail', () => {
     });
 
     describe('a number left in its box when the phone drops the page', () => {
-      const KEPT = 'raseed.count.u';
+      const KEPT = `raseed.count.u.${COUNT}`;
       /** Types, goes to another app, and opens the page again as a new one: dropping a page runs none of its clean-up. */
       async function dropped(type: () => Promise<void>, drop = true) {
         const first = open({ [LINES]: saves });
@@ -400,6 +400,51 @@ describe('StockCountDetail', () => {
         expect(when.value).toBe(when.min);
       });
 
+      it('is not taken along by another line\'s save when its box did not get the focus back', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '1'));
+        const mock = open({ [LINES]: saves });
+        const cement = await box(/CEM-01/);
+        // As on a page still held hidden: the browser did not give it the focus.
+        fireEvent.focus(await box(/SND-01/));
+        await userEvent.type(await box(/SND-01/), '40{Enter}');
+        await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l2', version: 0, countedQty: '40' }]]));
+        expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+        expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+        await userEvent.click(cement);
+        await userEvent.keyboard('2');
+        expect(cement).toHaveValue('12');
+        await userEvent.tab();
+        await waitFor(() => expect(sent(mock)[1]).toEqual([{ lineId: 'l1', version: 0, countedQty: '12' }]));
+      });
+
+      it('gets the focus once a page held hidden on its first load shows', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '1'));
+        const real = HTMLElement.prototype.focus;
+        // jsdom focuses what is hidden; a browser does not.
+        vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function focus(this: HTMLElement) { if (!this.closest('[hidden]')) real.call(this); });
+        document.body.hidden = true;
+        try {
+          open({ [LINES]: saves });
+          await screen.findByText('Not saved yet');
+          expect(document.body).toHaveFocus();
+        } finally {
+          document.body.hidden = false;
+        }
+        await waitFor(async () => expect(await box(/CEM-01/)).toHaveFocus());
+      });
+
+      it('typed while the line\'s earlier save was on its way, is no clash with that save', async () => {
+        const slow = deferred<Reply>();
+        open({ [LINES]: () => slow.promise });
+        const first = await box(/CEM-01/);
+        await userEvent.type(first, '12{Enter}');
+        await userEvent.click(first);
+        await userEvent.keyboard('125');
+        fireEvent.blur(first);
+        await act(async () => slow.resolve(reply(200, { serverTime: new Date().toISOString(), lines: [own('12')] })));
+        await waitFor(() => expect(JSON.parse(localStorage.getItem(KEPT)!)).toMatchObject({ text: '125', version: 1 }));
+      });
+
       it('is gone when the sheet was left on purpose', async () => {
         await dropped(async () => userEvent.type(await box(/CEM-01/), '1'), false);
         open({ [LINES]: saves });
@@ -408,14 +453,19 @@ describe('StockCountDetail', () => {
       });
     });
 
-    it('a box the focus was taken from while another app was in front is entered anew', async () => {
-      open({ [LINES]: saves });
+    it('a box saved by Review, and left while another app was in front, is entered anew', async () => {
+      const mock = open({ [LINES]: saves });
+      const sand = await box(/SND-01/);
+      await userEvent.type(sand, '2,5{Enter}');
       const cement = await box(/CEM-01/);
       await userEvent.type(cement, '5');
       fireEvent.blur(cement);
       // A browser moves the focus in a page that does not have it without telling the box it leaves.
-      fireEvent.focus(await box(/SND-01/));
-      fireEvent.focus(cement);
+      document.addEventListener('focusout', (event) => event.stopImmediatePropagation(), { capture: true, once: true });
+      fireEvent.click(button('Review'));
+      await waitFor(() => expect(sand).toHaveFocus());
+      expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '5' }]]);
+      await userEvent.click(cement);
       await userEvent.keyboard('5');
       expect(cement).toHaveValue('5');
     });

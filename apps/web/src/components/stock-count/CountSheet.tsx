@@ -63,7 +63,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
   const zone = useCompanyTimeZone();
-  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, entered, keep, restored, leave, marked, hasDrafts } = useCountDrafts({ countId: view.id, canCount: view.canCount, lines: view.lines, onLines, onClosed });
+  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, goesOn, keep, interrupted, restored, leave, marked, hasDrafts } = useCountDrafts({ countId: view.id, canCount: view.canCount, lines: view.lines, onLines, onClosed });
   const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0, saving && !slow, hasDrafts);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -75,7 +75,19 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   const list = useRef<HTMLUListElement>(null);
   // A line to bring into view and focus: an added item, or the one that held the review back (said beside the button).
   const [target, setTarget] = useState<{ lineId: string } | null>(restored);
-  useEffect(() => { if (target) document.getElementById(`count-${target.lineId}`)?.focus(); }, [target]);
+  useEffect(() => {
+    if (!target) return undefined;
+    const focus = () => {
+      const box = document.getElementById(`count-${target.lineId}`);
+      box?.focus();
+      return !box?.closest('[hidden]');
+    };
+    if (focus()) return undefined;
+    // The page's first load is held hidden for a moment (useShellSettled), and nothing in it takes the focus until it shows.
+    const shown = new MutationObserver(() => { if (focus()) shown.disconnect(); });
+    shown.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    return () => shown.disconnect();
+  }, [target]);
   // A paper sheet goes on as one, or the rest of that number would be dated now.
   useEffect(() => { if (restored?.onPaper) onPaper(toLocal(restored.at, zone)); }, [restored, onPaper, zone]);
   const [held, setHeld] = useState(false);
@@ -201,9 +213,9 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
               unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
               disabled={!paperOk}
               onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
-              restored={restored?.lineId === line.id}
+              interrupted={interrupted === line.id}
               onEnter={() => enter(line.id)}
-              isEntered={() => entered(line.id)}
+              goesOn={(away) => goesOn(line.id, away)}
               onAway={keep}
               onLeave={leave}
               onKeyDown={next}
@@ -242,7 +254,7 @@ export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }
   );
 }
 
-function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsaved, restored, onType, onEnter, isEntered, onAway, onLeave, onKeyDown, onMine, onTheirs }: {
+function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsaved, interrupted, onType, onEnter, goesOn, onAway, onLeave, onKeyDown, onMine, onTheirs }: {
   line: StockCountLine;
   locale: LocaleValue;
   zone: string;
@@ -253,12 +265,12 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   mark: 'invalid' | 'stale' | undefined;
   /** It was typed while counts could not be saved, or its save takes long. */
   unsaved: boolean;
-  /** Its number was in the box when the phone dropped the page. */
-  restored: boolean;
+  /** Another app took over while it was typed: it waits until its box is left. */
+  interrupted: boolean;
   onType: (text: string) => void;
   onEnter: () => void;
-  /** It is the box entered last. */
-  isEntered: () => boolean;
+  /** Its box goes on where it was left; `away`: only the window had lost the focus. */
+  goesOn: (away: boolean) => boolean;
   /** Another app took the focus, and the box may hold half a number. */
   onAway: () => void;
   onLeave: () => void;
@@ -280,8 +292,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   const touch = () => { touched.current = Date.now(); };
   // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left. What is in
   // the box may be half a number, so it is not saved until the box itself is left; the line says so.
-  const away = useRef(restored);
-  const [interrupted, setInterrupted] = useState(restored);
+  const away = useRef(false);
   const shown = draft ?? countedQty ?? '';
   // The answer to a save may write the number in a shorter form under the person who came back to it.
   useLayoutEffect(() => {
@@ -339,7 +350,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               onChange={(event) => onType(westernDigits(event.target.value))}
               onFocus={(event) => {
                 touch();
-                if (away.current && isEntered()) {
+                if (goesOn(away.current)) {
                   // The press that comes back is not the second one.
                   if (entered.current !== null) entered.current = 'entered';
                 } else {
@@ -354,7 +365,6 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               onSelect={(event) => caretMoved(event.currentTarget)}
               onBlur={(event) => {
                 away.current = document.activeElement === event.currentTarget;
-                setInterrupted(away.current);
                 if (away.current) onAway();
                 else onLeave();
               }}

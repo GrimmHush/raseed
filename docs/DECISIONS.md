@@ -21,8 +21,8 @@ Find the change by its symbol, file or commit subject instead.
 **Decision.**
 
 1. **A count box left for another app is not saved until the box itself is left.** It may hold half a number. The line says "Not saved yet", and the number
-   is kept on the device (`raseed.count.<user>`, wiped on sign-out), so that it is in its box again if the phone dropped the page meanwhile, with its own
-   time. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back and leaves the box.
+   is kept on the device (`raseed.count.<user>.<count>`, wiped on sign-out), so that it is in its box again if the phone dropped the page meanwhile, with its own
+   time. No other line's save takes it along. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back and leaves the box.
 2. **A caret moved with a phone's handles changes the number in the box.** A caret that moves within 0.7 seconds of a press is the browser's own, and the
    first digit still begins a new number.
 3. **Log out waits for a save that is on its way,** as a link does. It asks when that save fails or takes over three seconds, and goes on by itself once

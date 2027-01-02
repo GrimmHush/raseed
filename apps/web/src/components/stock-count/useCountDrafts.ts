@@ -76,12 +76,22 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
   };
   useEffect(() => remember(lines), [lines]);
 
-  const forget = useCallback(() => { if (userId) keptCount.forget(userId); }, [userId]);
+  /** The line another app interrupted: no save but one of its own takes it along until its box is entered and left. */
+  const [interrupted, setInterrupted] = useState<string | null>(restored && restored.lineId);
+  const interruptedNow = useRef(interrupted);
+  const forget = useCallback(() => {
+    interruptedNow.current = null;
+    setInterrupted(null);
+    if (userId) keptCount.forget(userId, countId);
+  }, [countId, userId]);
   /** Another app is in front, or the screen went dark. */
   const keep = useCallback(() => {
     const at = typing.current;
     const draft = at?.typed ? typedNow.current[at.id] : undefined;
-    if (userId && at && draft) keptCount.write(userId, { countId, lineId: at.id, ...draft });
+    if (!at || !draft) return;
+    interruptedNow.current = at.id;
+    setInterrupted(at.id);
+    if (userId) keptCount.write(userId, countId, { lineId: at.id, ...draft });
   }, [countId, userId]);
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === 'hidden') keep(); };
@@ -94,7 +104,7 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
   const writeDrafts = useCallback((next: Record<string, Draft>) => {
     typedNow.current = next;
     setDraftState(next);
-    if (Object.keys(next).length === 0) forget();
+    if (interruptedNow.current !== null && !(interruptedNow.current in next)) forget();
   }, [forget]);
   const writeMarks = useCallback((next: Record<string, DraftMark>) => { marksNow.current = next; setMarks(next); }, []);
 
@@ -129,6 +139,7 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
       // Typed again while it was being saved: the newer one stays a draft, even at the same number, and replaces this one.
       const newer = saved.lines.filter((line) => line.id in typedNow.current);
       writeDrafts({ ...typedNow.current, ...Object.fromEntries(newer.map(({ id, version }) => [id, { ...typedNow.current[id]!, version }])) });
+      if (newer.some((line) => line.id === interruptedNow.current)) keep();
       unanswered.current = unanswered.current.filter((e) => !batch.some((b) => b.lineId === e.lineId));
       return null;
     } catch (error) {
@@ -167,7 +178,7 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
         ...again.map((e) => ({ ...e, version: theirs.get(e.lineId)!.version })),
       ]);
     }
-  }, [api, countId, onClosed, onLines, userId, writeDrafts, writeMarks]);
+  }, [api, countId, keep, onClosed, onLines, userId, writeDrafts, writeMarks]);
 
   /**
    * Saves everything typed and not saved yet, so that a count that failed goes with the next one. The box being typed in
@@ -184,7 +195,8 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
       const batch: Entry[] = [];
       for (const [lineId, typed] of Object.entries(typedNow.current)) {
         const line = known.current.get(lineId);
-        if ((!all && typing.current?.typed && lineId === typing.current.id && lineId !== over) || line === undefined || marksNow.current[lineId] === 'stale') continue;
+        const half = (typing.current?.typed && lineId === typing.current.id) || lineId === interruptedNow.current;
+        if ((!all && half && lineId !== over) || line === undefined || marksNow.current[lineId] === 'stale') continue;
         const value = typed.text.trim();
         if (value !== '' && !countedQtySchema.safeParse(value).success) {
           writeMarks({ ...marksNow.current, [lineId]: 'invalid' });
@@ -231,9 +243,10 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
     save,
     /** The line whose box has the focus now. */
     enter: useCallback((id: string) => { typing.current = { id, typed: false }; }, []),
-    /** Whether that is still the line whose box was entered last, as it is after a return from another app. */
-    entered: useCallback((id: string) => typing.current?.id === id, []),
+    /** Whether its box, given the focus, goes on where it was left: what is in it was interrupted, or the window alone was `away` from it. */
+    goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || (away && typing.current?.id === id), []),
     keep,
+    interrupted,
     /** What this device kept of a page that was dropped, and is in its box again. */
     restored,
     /**
@@ -241,10 +254,10 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
      * as fast as the focus moves; what failed has its own times to go again.
      */
     leave: useCallback(() => {
-      const typed = typing.current?.typed;
+      const at = typing.current;
       typing.current = null;
-      if (!typed) return;
-      forget();
+      if (at && at.id === interruptedNow.current) forget();
+      else if (!at?.typed) return;
       void save();
     }, [forget, save]),
     /** The lines whose count waits for the person, read after an awaited `save`. */
