@@ -563,6 +563,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const userId = currentSession.current?.user.id;
+    /** Refused because another window holds the session that replaced this one: that one is not logged out by it. */
+    let replaced = false;
     try {
       // Through authedFetch so an expired token is refreshed first: the server
       // clears the refresh cookie on logout, and a failed call would leave it
@@ -573,13 +575,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // the session itself, the cookie may still be valid (no connection, a server error): the next
       // online boot signs it out instead of restoring it.
       if (!isAuthRefusal(error)) void setLogoutPending(true);
+      replaced = error instanceof ApiError && error.code === ERROR_CODES.SESSION_REPLACED;
     } finally {
       acceptAs(null);
       setOffline(false);
       // D-246: asked about (SignOutButton). A session that ends by itself leaves them for its user's next one.
       if (userId) {
         keptCounts.drop(userId);
-        tellLogOut(userId);
+        if (!replaced) tellLogOut(userId);
       }
       // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
       void clearSessionData();

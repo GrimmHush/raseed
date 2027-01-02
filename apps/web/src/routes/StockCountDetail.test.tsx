@@ -612,7 +612,7 @@ describe('StockCountDetail', () => {
       describe('a paper sheet', () => {
         const PAPER = { name: /typing in a paper sheet/ };
         const when = () => screen.getByLabelText<HTMLInputElement>(/^When/);
-        const AGAIN = /You were typing in a paper sheet/;
+        const AGAIN = /You were typing in a paper sheet|This sheet is typed in from paper/;
         const remembered = () => localStorage.getItem(`raseed.paper.u.${COUNT}`);
         /** Gives a paper's time, saves one count from it and has the page dropped. */
         async function onPaper() {
@@ -657,10 +657,63 @@ describe('StockCountDetail', () => {
           open({ [LINES]: saves });
           expect(await box(/SND-01/)).toBeDisabled();
           expect(when()).toHaveValue('');
-          expect(screen.getByText(AGAIN)).toHaveTextContent('Enter its time again');
+          expect(screen.getByText(AGAIN)).toHaveTextContent('Enter when the paper was counted');
           fireEvent.change(when(), { target: { value: when().min } });
           expect(await box(/SND-01/)).toBeEnabled();
           expect(screen.queryByText(AGAIN)).toBeNull();
+        });
+
+        /** A number still half typed from before, in cement's box: on the screen, or from a paper of an hour after the start. */
+        const HALF_AT = Date.parse(countView().createdAt) + 3_600_000;
+        const half = (onPaper: boolean) => localStorage.setItem(`raseed.count.u.${COUNT}.h`, JSON.stringify({ drafts: { l1: { text: '4', at: HALF_AT, onPaper, version: 0, half: true } }, sent: [] }));
+        const at = (line: SentLine) => Date.now() - line.countedAgoMs;
+        const near = (ms: number, want: number) => expect(Math.abs(ms - want)).toBeLessThan(120_000);
+
+        it('is not ended by an older number left half typed on the screen, which keeps its own moment as it goes on', async () => {
+          await onPaper();
+          half(false);
+          const mock = open({ [LINES]: saves });
+          expect(await box(/CEM-01/)).toHaveFocus();
+          expect(screen.getByRole('checkbox', PAPER)).toBeChecked();
+          expect(when().value).toBe(when().min);
+          await userEvent.keyboard('2{Enter}');
+          await userEvent.type(await box(/SND-01/), '40{Enter}');
+          await waitFor(() => expect(sentWhole(mock).flat()).toHaveLength(2));
+          const [cement, sand] = sentWhole(mock).flat();
+          expect([cement!.countedQty, sand!.countedQty]).toEqual(['42', '40']);
+          near(at(cement!), HALF_AT);
+          near(at(sand!), Date.parse(countView().createdAt));
+        });
+
+        it('once left for the screen does not come back with a number left half typed from it', async () => {
+          half(true);
+          const mock = open({ [LINES]: saves });
+          expect(await box(/CEM-01/)).toHaveFocus();
+          expect(screen.getByRole('checkbox', PAPER)).not.toBeChecked();
+          await userEvent.keyboard('2{Enter}');
+          await userEvent.type(await box(/SND-01/), '40{Enter}');
+          await waitFor(() => expect(sentWhole(mock).flat()).toHaveLength(2));
+          near(at(sentWhole(mock).flat()[0]!), HALF_AT);
+          near(at(sentWhole(mock).flat()[1]!), Date.now());
+        });
+
+        it('on a later day asks for its time also with a number left half typed, and stays at the question', async () => {
+          half(true);
+          localStorage.setItem(`raseed.paper.u.${COUNT}`, JSON.stringify({ at: HALF_AT, on: '2026-12-20' }));
+          open({ [LINES]: saves });
+          expect(await box(/CEM-01/)).toBeDisabled();
+          expect(await box(/CEM-01/)).toHaveValue('4');
+          expect(when()).toHaveValue('');
+          expect(JSON.parse(remembered()!)).toMatchObject({ on: '2026-12-20' });
+        });
+
+        it('typed in further, is remembered again though another tab went over to the screen', async () => {
+          open({ [LINES]: saves });
+          await userEvent.click(await screen.findByRole('checkbox', PAPER));
+          fireEvent.change(when(), { target: { value: when().min } });
+          localStorage.removeItem(`raseed.paper.u.${COUNT}`);
+          await userEvent.type(await box(/CEM-01/), '9');
+          expect(JSON.parse(remembered()!).at).toBe(Date.parse(countView().createdAt));
         });
 
         it('belongs to its stock count alone, and ends with it', async () => {
@@ -716,6 +769,17 @@ describe('StockCountDetail', () => {
         await act(async () => slow.resolve(reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '90', 'Otieno')] } })));
         await screen.findByText(/counted .*90.* here meanwhile/);
         expect(sand).toHaveFocus();
+      });
+
+      it('nor is one who has only scrolled or ticked a box, which leave the focus where it was', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '97{Enter}'), offline);
+        const slow = deferred<Reply>();
+        open({ [LINES]: () => slow.promise });
+        await box(/CEM-01/);
+        fireEvent.pointerDown(document.body);
+        await act(async () => slow.resolve(reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '90', 'Otieno')] } })));
+        await screen.findByText(/counted .*90.* here meanwhile/);
+        expect(document.body).toHaveFocus();
       });
 
       it('a person whose role changed is told that they cannot save here now, not that the stock count is closed', async () => {

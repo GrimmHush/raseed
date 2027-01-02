@@ -97,7 +97,8 @@ function Sheet({ view, own, paper: sheet, onPaper, onLines, onClosed, onReview }
   const [addError, setAddError] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   // A line to bring into view and focus: an added item, or the one that held the review back (said beside the button).
-  const [target, setTarget] = useState<{ lineId: string } | null>(half === undefined ? null : { lineId: half });
+  // While the time of a paper is asked for, no box can be typed in: the question stays in view.
+  const [target, setTarget] = useState<{ lineId: string } | null>(half === undefined || sheet?.time === '' ? null : { lineId: half });
   useEffect(() => {
     if (!target) return undefined;
     const focus = () => {
@@ -113,9 +114,6 @@ function Sheet({ view, own, paper: sheet, onPaper, onLines, onClosed, onReview }
     shown.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     return () => shown.disconnect();
   }, [target]);
-  // A paper sheet goes on as one, or the rest of that number would be dated now.
-  const [begun] = useState(() => (half === undefined ? undefined : drafts[half]));
-  useEffect(() => { if (begun) onPaper(begun.onPaper ? toLocal(begun.at, zone) : null, true); }, [begun, onPaper, zone]);
   const [held, setHeld] = useState(false);
   /** The button whose saving is awaited. */
   const [busy, setBusy] = useState<'retry' | 'review' | null>(null);
@@ -179,12 +177,20 @@ function Sheet({ view, own, paper: sheet, onPaper, onLines, onClosed, onReview }
     setLimit((now) => Math.max(now, Math.ceil((view.lines.findIndex((line) => line.id === lineId) + 1) / PAGE) * PAGE));
     setTarget({ lineId });
   }, [view.lines]);
-  // Of what was sent as the sheet opened, one waits for an answer: shown to a person who has not gone anywhere yet.
+  // Of what was sent as the sheet opened, one waits for an answer: shown to a person who has done nothing here yet. Where the
+  // focus is does not tell: scrolling leaves it, and in Safari so does a press on a tick box.
+  const acted = useRef(false);
+  useEffect(() => {
+    const act = () => { acted.current = true; };
+    const ways = ['pointerdown', 'wheel', 'keydown'] as const;
+    ways.forEach((way) => document.addEventListener(way, act, true));
+    return () => ways.forEach((way) => document.removeEventListener(way, act, true));
+  }, []);
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (refused === null || shown.current === refused) return;
     shown.current = refused;
-    if (document.activeElement === document.body || document.activeElement?.tagName === 'H1') show(refused);
+    if (!acted.current && !(document.activeElement instanceof HTMLInputElement)) show(refused);
   }, [refused, show]);
 
   async function retry() {
@@ -268,7 +274,12 @@ function Sheet({ view, own, paper: sheet, onPaper, onLines, onClosed, onReview }
               mark={view.canCount ? marks[line.id] : undefined}
               unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
               disabled={!paperOk}
-              onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
+              onType={(text) => {
+                setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null });
+                // Said again with each count: it is then the sheet last typed in from paper, also of two tabs, and of this day.
+                if (sheet) onPaper(sheet.time, sheet.again);
+                if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id));
+              }}
               interrupted={interrupted === line.id}
               onEnter={() => enter(line.id)}
               goesOn={(away) => goesOn(line.id, away)}

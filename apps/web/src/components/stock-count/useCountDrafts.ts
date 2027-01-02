@@ -155,12 +155,16 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
   const writeMarks = useCallback((next: Record<string, DraftMark>) => { marksNow.current = next; setMarks(next); }, []);
 
   const setDraft = useCallback((id: string, text: string, when: CountedWhen) => {
-    const version = typedNow.current[id]?.version ?? known.current.get(id)?.version ?? 0;
+    const was = typedNow.current[id];
+    const version = was?.version ?? known.current.get(id)?.version ?? 0;
     typing.current = { id, typed: true };
-    writeDrafts({ ...typedNow.current, [id]: { text, ...when, version } });
+    // The rest of a half typed number is of its moment, on paper or on the screen, whatever the sheet is typed in from now.
+    const goesOn = was && (was.onPaper || when.onPaper) && !gone.current.has(id) && restored.drafts.some(([line, draft]) => line === id && draft.half);
+    const { at, onPaper } = goesOn ? was : when;
+    writeDrafts({ ...typedNow.current, [id]: { text, at, onPaper, version } });
     // A clash stays until it is answered.
     if (marksNow.current[id] !== 'stale') writeMarks(without(marksNow.current, [id]));
-  }, [writeDrafts, writeMarks]);
+  }, [restored, writeDrafts, writeMarks]);
   const discard = useCallback((id: string) => {
     writeDrafts(without(typedNow.current, [id]));
     writeMarks(without(marksNow.current, [id]));

@@ -39,7 +39,7 @@
     "paperHint": "Enter this first. Each item is compared with the books of that time.",
     "paperInvalid": "Choose a time between the start of this count and now.",
     "paperAgain": "You were typing in a paper sheet when you left, so the next counts are dated by it too.",
-    "paperAgainAt": "You were typing in a paper sheet when you left. Enter its time again to go on.",
+    "paperAgainAt": "This sheet is typed in from paper. Enter when the paper was counted to go on.",
     "onScreen": "I am counting on the screen now",
     "unseen": "Not saved, and not among the lines shown: {{n}}. They wait for your answer.",
     "show": "Show the first one",
