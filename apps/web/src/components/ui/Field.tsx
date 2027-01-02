@@ -41,13 +41,13 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
     <div className="space-y-1.5">
       {required && !unmarked ? (
         <div className="flex items-baseline gap-1.5">
-          <label htmlFor={id} className="block text-sm font-semibold text-ink">
+          <label htmlFor={id} className="block min-w-0 break-words text-sm font-semibold text-ink">
             {label}
           </label>
           <span id={`${id}-required`} aria-hidden="true" className="text-xs text-ink-subtle">{t('form.required')}</span>
         </div>
       ) : (
-        <label htmlFor={id} className="block text-sm font-semibold text-ink">
+        <label htmlFor={id} className="block break-words text-sm font-semibold text-ink">
           {label}
         </label>
       )}

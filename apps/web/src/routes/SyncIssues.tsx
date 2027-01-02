@@ -13,7 +13,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { isolateName, isolateValues } from '../components/isolateName';
 import { displayName, isolatedItemName } from '../components/itemName';
 import { formatInstant, formatRelative } from '../components/relativeTime';
-import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
+import { isValidReason, movementFieldErrors, nearBackdateLimit, returnDateErrors } from '../components/movementBody';
 import { refusedLineOf, severalFieldErrors } from '../components/severalBody';
 import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -352,6 +352,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   const offlineCtx = useOffline();
   const locale = i18n.language as LocaleValue;
   const facts = useEntryFacts()(issue.command, reference);
+  const timeZone = useCompanyTimeZone();
   const [confirming, setConfirming] = useState<'discard' | 'retry' | null>(null);
   const [busy, setBusy] = useState(false);
   // A second tap while a Retry or a request is in flight does nothing (state lags a fast double tap).
@@ -404,7 +405,9 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   // A VALIDATION_FAILED refusal names its fields; the entry form's words for them are reused.
-  const fieldTexts = several ? severalTexts() : Object.keys(movementFieldErrors(issue.fields ?? [])).map((key) => t(`movements:entry.errors.${key}`));
+  const sourceId = (issue.command.payload as { sourceMovementId?: unknown } | null)?.sourceMovementId;
+  const refused = returnDateErrors(movementFieldErrors(issue.fields ?? []), issue.command.type, sourceId, facts.date ?? '9999', dayInZone(issue.command.createdAt, timeZone));
+  const fieldTexts = several ? severalTexts() : Object.keys(refused).map((key) => t(`movements:entry.errors.${key}`));
   // A refused custom field is named by its label where this phone knows it; a field it has never read, by its key.
   const customTexts = customFieldIssuesIn(code, details).map(({ key, reason }) => {
     const def = reference?.data.customFields.find((d) => d.entity === CustomFieldEntity.MOVEMENT && d.key === key);

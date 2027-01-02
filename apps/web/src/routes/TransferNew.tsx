@@ -23,6 +23,7 @@ import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { useFocusBack } from '../components/ui/useFocusBack';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
 
 interface Line { key: number; item: ItemSummary | null; qty: string }
@@ -148,6 +149,7 @@ interface DestinationsPrefetch { fromId: string; list: Promise<TransferProjectRe
 const pickerId = (key: number) => `transfer-item-${key}`;
 const qtyId = (key: number) => `transfer-qty-${key}`;
 const ADD_LINE_ID = 'transfer-add-line';
+const SUBMIT_ID = 'transfer-submit';
 
 let nextKey = 1;
 const emptyLine = (): Line => ({ key: nextKey++, item: null, qty: '' });
@@ -172,6 +174,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
   const [errors, setErrors] = useState<Errors>({ line: {} });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving, SUBMIT_ID);
   // M22 Task 3: a failed submit shows the summary (focused by the counter); blur checks only a field the user changed.
   const [summaryShown, setSummaryShown] = useState(false);
   const [submitCount, setSubmitCount] = useState(0);
@@ -340,75 +343,78 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
     <>
     <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-5">
       <ErrorSummary id="transfer-form-errors" errors={summary} focusKey={submitCount} />
-      {fixedSource ? (
-        <div className="space-y-1.5">
-          <p className="text-sm font-semibold text-ink">{t('transfers:new.source')}</p>
-          <p className="min-h-11 rounded-control border border-slate-200 bg-surface px-3 py-2.5 text-base"><bdi>{source?.name ?? ''}</bdi></p>
-        </div>
-      ) : (
-        <>
-          <SelectField
-            id="transfer-from"
-            label={t('transfers:new.source')}
-            required
-            error={fieldError('fromProjectId')}
-            className="min-h-11"
-            value={fromId}
-            onChange={(event) => {
-              setFromId(event.target.value);
-              if (event.target.value === toId) setToId('');
-              // A line's available quantity is the source's, so the lines start over with a new source.
-              setLines([emptyLine()]);
-              touch();
-            }}
-          >
-            <option value="">{t('transfers:new.sourcePlaceholder')}</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </SelectField>
-        </>
-      )}
+      {/* Nothing changes while it is sent: what was typed meanwhile would not be in the transfer (D-246). */}
+      <fieldset disabled={saving} className="min-w-0 space-y-5">
+        {fixedSource ? (
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-ink">{t('transfers:new.source')}</p>
+            <p className="min-h-11 rounded-control border border-slate-200 bg-surface px-3 py-2.5 text-base"><bdi>{source?.name ?? ''}</bdi></p>
+          </div>
+        ) : (
+          <>
+            <SelectField
+              id="transfer-from"
+              label={t('transfers:new.source')}
+              required
+              error={fieldError('fromProjectId')}
+              className="min-h-11"
+              value={fromId}
+              onChange={(event) => {
+                setFromId(event.target.value);
+                if (event.target.value === toId) setToId('');
+                // A line's available quantity is the source's, so the lines start over with a new source.
+                setLines([emptyLine()]);
+                touch();
+              }}
+            >
+              <option value="">{t('transfers:new.sourcePlaceholder')}</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </SelectField>
+          </>
+        )}
 
-      <SelectField id="transfer-to" label={t('transfers:new.destination')} required error={fieldError('toProjectId')} className="min-h-11" value={toId} onChange={(event) => { setToId(event.target.value); touch(); }}>
-        <option value="">{t('transfers:new.destinationPlaceholder')}</option>
-        {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </SelectField>
-      {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-ink-muted">{t('transfers:new.noDestinations')}</p>}
+        <SelectField id="transfer-to" label={t('transfers:new.destination')} required error={fieldError('toProjectId')} className="min-h-11" value={toId} onChange={(event) => { setToId(event.target.value); touch(); }}>
+          <option value="">{t('transfers:new.destinationPlaceholder')}</option>
+          {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </SelectField>
+        {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-ink-muted">{t('transfers:new.noDestinations')}</p>}
 
-      <Field id="transfer-date" label={t('transfers:new.date')} required error={fieldError('occurredAt')}>
-        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { markChanged('occurredAt'); setDate(event.target.value); touch(); }} />
-      </Field>
-      <Field id="transfer-docno" label={t('transfers:new.docNo')} error={fieldError('docNo')}>
-        <Input className="min-h-11" value={docNo} onChange={(event) => { markChanged('docNo'); setDocNo(event.target.value); touch(); }} />
-      </Field>
-      <Field id="transfer-note" label={t('transfers:new.note')} error={fieldError('note')}>
-        <Input className="min-h-11" value={note} onChange={(event) => { markChanged('note'); setNote(event.target.value); touch(); }} />
-      </Field>
+        <Field id="transfer-date" label={t('transfers:new.date')} required error={fieldError('occurredAt')}>
+          <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { markChanged('occurredAt'); setDate(event.target.value); touch(); }} />
+        </Field>
+        <Field id="transfer-docno" label={t('transfers:new.docNo')} error={fieldError('docNo')}>
+          <Input className="min-h-11" value={docNo} onChange={(event) => { markChanged('docNo'); setDocNo(event.target.value); touch(); }} />
+        </Field>
+        <Field id="transfer-note" label={t('transfers:new.note')} error={fieldError('note')}>
+          <Input className="min-h-11" value={note} onChange={(event) => { markChanged('note'); setNote(event.target.value); touch(); }} />
+        </Field>
 
-      <fieldset className="space-y-4">
-        <legend className="text-sm font-semibold text-ink">{t('transfers:new.lines')}</legend>
-        {errors.lines && <FieldError role="alert">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</FieldError>}
-        {lines.map((line, index) => (
-          <LineRow
-            key={line.key}
-            n={index + 1}
-            line={line}
-            fromId={fromId}
-            error={errors.line[line.key]}
-            canRemove={lines.length > 1}
-            onItem={(item) => patch(line.key, { item })}
-            onQty={(qty) => patch(line.key, { qty })}
-            onEnter={(event) => nextFrom(event, lines[index + 1])}
-            onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
-          />
-        ))}
-        <Button id={ADD_LINE_ID} variant="secondary" className="min-h-11" disabled={!canAdd} onClick={addLine}>
-          {t('transfers:new.addLine')}
-        </Button>
+        <fieldset className="min-w-0 space-y-4">
+          <legend className="text-sm font-semibold text-ink">{t('transfers:new.lines')}</legend>
+          {errors.lines && <FieldError role="alert">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</FieldError>}
+          {lines.map((line, index) => (
+            <LineRow
+              key={line.key}
+              n={index + 1}
+              line={line}
+              fromId={fromId}
+              error={errors.line[line.key]}
+              canRemove={lines.length > 1}
+              onItem={(item) => patch(line.key, { item })}
+              onQty={(qty) => patch(line.key, { qty })}
+              onEnter={(event) => nextFrom(event, lines[index + 1])}
+              onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
+            />
+          ))}
+          <Button id={ADD_LINE_ID} variant="secondary" className="min-h-11" disabled={!canAdd} onClick={addLine}>
+            {t('transfers:new.addLine')}
+          </Button>
+        </fieldset>
       </fieldset>
 
       {formError && <Alert>{formError}</Alert>}
       <ReadOnlyReason />
-      <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
+      <Button id={SUBMIT_ID} type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
     </form>
     {guard}
     </>

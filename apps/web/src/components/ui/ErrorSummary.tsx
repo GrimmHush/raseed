@@ -34,7 +34,7 @@ export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
       <h2 id={`${id}-title`} className="text-md font-semibold text-danger-700">
         {t('form.errorSummary', { count: errors.length })}
       </h2>
-      <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
+      <ul className="mt-2 list-disc space-y-1 break-words ps-5 text-sm">
         {errors.map(({ fieldId, message }, index) => (
           // Two problems can name one field (or none), so the index is part of the key.
           <li key={`${index}-${fieldId ?? 'text'}`}>

@@ -14,6 +14,7 @@ import {
   type OverPlanLine,
   type Project,
   type ReceiptBody,
+  type ReturnableIssue,
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
 } from '../api/queries';
@@ -30,7 +31,7 @@ import { recentItems } from '../components/recentItems';
 import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
-import { ISSUE_TAGS, IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { exceptTag, ISSUE_TAGS, IssueFields, NO_TAGS, refusedTagIn, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { QtyInput } from '../components/movement-fields/QtyInput';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { SupplierFields } from '../components/movement-fields/SupplierFields';
@@ -43,6 +44,7 @@ import {
   earliestAllowedDay,
   isValidReason,
   movementFieldErrors,
+  returnDateErrors,
   nearBackdateLimit,
   type EntryErrors,
   type EntryField,
@@ -61,6 +63,7 @@ import { blurIntoSubmit, ignoreHeldEnter, useChangedFields, useRecheck } from '.
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
+import { useFocusBack } from '../components/ui/useFocusBack';
 import { isNetworkFailure, itemFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
@@ -142,7 +145,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const retryId = useSearchParams()[0].get('retry');
   const retrying = mode === 'create' && Boolean(retryId);
   const navigate = useNavigate();
-  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean; priceRefused: boolean; customErrors: CustomFieldIssue[] } | null>(null);
+  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean; priceRefused: boolean; customErrors: CustomFieldIssue[]; refusedTags: Partial<Record<TagField, true>> } | null>(null);
   // Ruling F-9: the issue whose "may already be recorded" confirmation the user has accepted.
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState(false);
@@ -201,6 +204,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
           idConflict: issue.code === ERROR_CODES.SYNC_ID_CONFLICT,
           priceRefused: issue.code === ERROR_CODES.PRICE_NOT_ALLOWED,
           customErrors: customFieldIssuesIn(issue.code, issue.details),
+          refusedTags: refusedTagIn(issue.code, issue.details),
         });
       } catch {
         if (live) setRetryError(true);
@@ -268,6 +272,7 @@ interface Confirmation {
 
 /** The confirmation's first action, which takes the focus after a save. */
 const RECORD_ANOTHER_ID = 'movement-record-another';
+const SUBMIT_ID = 'movement-submit';
 
 /** The control each entry error is shown against. */
 const FIELD_IDS: Record<EntryField, string> = {
@@ -281,6 +286,7 @@ const FIELD_IDS: Record<EntryField, string> = {
   price: 'movement-price',
   expiry: 'movement-expiry',
   future: 'movement-date',
+  beforeIssue: 'movement-date',
   date: 'movement-date',
   changeReason: 'movement-change-reason',
 };
@@ -295,7 +301,7 @@ interface EntryFormProps {
   movement: MovementPrefill | undefined;
   initialItem: ItemSummary | null;
   /** Edit and retry (create mode): the sync issue a submit replaces, and the prefill from its command. */
-  retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean; customErrors?: CustomFieldIssue[] } | null;
+  retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean; customErrors?: CustomFieldIssue[]; refusedTags?: Partial<Record<TagField, true>> } | null;
 }
 
 /** Whether any field differs from the baseline, apart from `ignored`; custom values compare key by key, blank for absent. */
@@ -312,7 +318,9 @@ function differsFrom<T extends Record<string, unknown>>(base: T, now: T, ignored
   });
 }
 
-function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
+function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields: hiddenByCompany, mode, movement, initialItem, retry }: EntryFormProps) {
+  // A field the server refused is shown to be put right, though the company hides it since.
+  const hiddenIssueFields = hiddenByCompany.filter((field) => !retry?.refusedTags?.[field]);
   const { t, i18n } = useTranslation(['movements', 'common', 'offline', 'errors']);
   const { session } = useAuth();
   const api = useApi();
@@ -340,6 +348,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
   const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
   const [sourceId, setSourceId] = useState(prefill?.sourceMovementId ?? '');
+  /** The chosen issue with its date, once its list is read. */
+  const [source, setSource] = useState<ReturnableIssue | null>(null);
   const [direction, setDirection] = useState<'' | 'IN' | 'OUT'>(prefill?.direction ?? '');
   const [adjustReason, setAdjustReason] = useState(prefill?.reason ?? '');
   const [changeReason, setChangeReason] = useState('');
@@ -357,7 +367,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(prefill?.customFields));
   const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>(() => retry?.customErrors ?? []);
   // The server refused these tags as not in the project's list (a list that changed since it was read).
-  const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
+  const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>(() => retry?.refusedTags ?? {});
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   // The entry just recorded online, shown in place of the form until "Record another". A snapshot taken at the save:
@@ -374,7 +384,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   // M23 Task 13: a failed submit shows the error summary and hands it the focus (`submitCount` is its focus key). A blur
   // before any submit has failed never shows it, so nothing appears above the form to shift it under a tap.
   // Edit and retry opens with what the server refused, so its summary is there from the start: the field may be off the screen.
-  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0);
+  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0 || Object.keys(refusedTags).length > 0);
   const [submitCount, setSubmitCount] = useState(0);
   // M22 Task 3: the quantity is checked on blur only after it was edited since its last check.
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<'qty'>();
@@ -393,6 +403,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const commandId = useRef<string | null>(null);
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving, SUBMIT_ID);
   // D-026: the server held this issue for approval. Keeps the exact body it refused so the request carries it unchanged.
   const [overPlan, setOverPlan] = useState<{ lines: OverPlanLine[]; body: IssueBody } | null>(null);
   const [approvalReason, setApprovalReason] = useState('');
@@ -512,13 +523,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         onNetwork();
         return false;
       }
-      if (failure instanceof ApiError && failure.code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) {
-        const field = (failure.details as { field?: string } | undefined)?.field;
-        if (field === 'block' || field === 'floor' || field === 'element') {
-          setRefusedTags({ [field]: true });
-          failed();
-          return false;
-        }
+      const refusedTag = failure instanceof ApiError ? refusedTagIn(failure.code, failure.details) : {};
+      if (Object.keys(refusedTag).length > 0) {
+        setRefusedTags(refusedTag);
+        failed();
+        return false;
       }
       if (failure instanceof ApiError && failure.code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && attempted.current) {
         const lines = (failure.details as { lines?: OverPlanLine[] } | undefined)?.lines;
@@ -538,7 +547,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         }
         return false;
       }
-      const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
+      const mapped = returnDateErrors(movementFieldErrors(serverFields(failure), mode !== 'create'), type, sourceId, date, today);
       if (Object.keys(mapped).length > 0) {
         setErrors(mapped);
         refusedByServer.current = true;
@@ -571,7 +580,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
       tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
       ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
-      returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
+      returnReason, returnNote, sourceMovementId: sourceId, sourceOccurredAt: source?.id === sourceId ? source.occurredAt : undefined, direction, reason: adjustReason,
       // O3 (D-106): the stored price is re-sent only on the same item; it was set per unit of that item.
       ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: item?.id === prefill?.itemId ? prefill?.unitPrice : null }),
       // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
@@ -873,8 +882,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           const issue = customErrors.find((e) => e.key === def.key);
           return issue ? [{ fieldId: `custom-${def.key}`, message: labelled(fieldLabel(def, locale), customFieldReasonText(i18n, issue.reason)) }] : [];
         }),
-        // One entry for the date: a future day if that is the problem, else a blank or invalid one.
-        ...(errorText('future') ? entryOf('future') : entryOf('date')),
+        // One entry for the date: a future day or one before the issue if that is the problem, else a blank or invalid one.
+        ...entryOf(errors.future ? 'future' : errors.beforeIssue ? 'beforeIssue' : 'date'),
         ...entryOf('changeReason'),
       ]
     : [];
@@ -976,210 +985,213 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         </div>
       )}
 
-      {mode === 'request' && (
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-ink">{t('movements:entry.mode.kind')}</legend>
-          {(['CORRECT', 'VOID'] as const).map((option) => (
-            <label key={option} className="flex min-h-11 items-center gap-2 text-base">
-              <input type="radio" name="edit-kind" checked={kind === option} onChange={() => { setKind(option); setErrors({}); edited(); }} />
-              {t(option === 'CORRECT' ? 'movements:entry.mode.kindCorrect' : 'movements:entry.mode.kindVoid')}
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {/* Nothing changes while it is sent: what was typed meanwhile would be neither in the entry nor on the form after it (D-246). */}
+      <fieldset disabled={saving} className="min-w-0 space-y-5">
+        {mode === 'request' && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-ink">{t('movements:entry.mode.kind')}</legend>
+            {(['CORRECT', 'VOID'] as const).map((option) => (
+              <label key={option} className="flex min-h-11 items-center gap-2 text-base">
+                <input type="radio" name="edit-kind" checked={kind === option} onChange={() => { setKind(option); setErrors({}); edited(); }} />
+                {t(option === 'CORRECT' ? 'movements:entry.mode.kindCorrect' : 'movements:entry.mode.kindVoid')}
+              </label>
+            ))}
+          </fieldset>
+        )}
 
-      {editing && (
-        <>
-          <div className="space-y-3">
-            {/* A transfer is not a movement this form records: it has its own screen, so it sits beside the types as a link. */}
-            <div data-tour="movement-type" className="flex flex-wrap items-end gap-3">
-              <SegmentedControl
-                name="movement-type"
-                label={t('movements:entry.type')}
-                value={type}
-                options={typeOptions.map(typeOption)}
-                onChange={onTypeChange}
-              />
-              {!prefill && (
-                <Link to="/transfers/new" className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
-                  {t('movements:entry.transfer')}
-                </Link>
-              )}
-              {/* D-240: one delivery, or one trip to the site, is often several items. Opens on the same type and project. */}
-              {!prefill && hasCustomFields && (
-                <Link to="/movements/several" state={{ type, projectId }} className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
-                  {t('movements:entry.several.open')}
-                </Link>
+        {editing && (
+          <>
+            <div className="space-y-3">
+              {/* A transfer is not a movement this form records: it has its own screen, so it sits beside the types as a link. */}
+              <div data-tour="movement-type" className="flex flex-wrap items-end gap-3">
+                <SegmentedControl
+                  name="movement-type"
+                  label={t('movements:entry.type')}
+                  value={type}
+                  options={typeOptions.map(typeOption)}
+                  onChange={onTypeChange}
+                />
+                {!prefill && (
+                  <Link to="/transfers/new" className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
+                    {t('movements:entry.transfer')}
+                  </Link>
+                )}
+                {/* D-240: one delivery, or one trip to the site, is often several items. Opens on the same type and project. */}
+                {!prefill && hasCustomFields && (
+                  <Link to="/movements/several" state={{ type, projectId }} className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
+                    {t('movements:entry.several.open')}
+                  </Link>
+                )}
+              </div>
+              {correctionOptions.length > 0 && (
+                // Shares the one `value`: exactly one option is checked across both groups; arrows stay inside each.
+                <SegmentedControl
+                  name="movement-correction-type"
+                  label={t('movements:entry.corrections')}
+                  value={type}
+                  options={correctionOptions.map(typeOption)}
+                  onChange={onTypeChange}
+                />
               )}
             </div>
-            {correctionOptions.length > 0 && (
-              // Shares the one `value`: exactly one option is checked across both groups; arrows stay inside each.
-              <SegmentedControl
-                name="movement-correction-type"
-                label={t('movements:entry.corrections')}
-                value={type}
-                options={correctionOptions.map(typeOption)}
-                onChange={onTypeChange}
+
+            <SelectField
+              id="movement-project"
+              label={t('movements:entry.project')}
+              className="min-h-11"
+              value={projectId}
+              required
+              error={errorText('project')}
+              // A correction stays in its movement's project; the server refuses a replacement that moves it. Edit and retry may move it.
+              disabled={mode !== 'create' && Boolean(prefill)}
+              onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
+            >
+              <option value="">{t('movements:entry.projectPlaceholder')}</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </SelectField>
+
+            <div>
+              <div className="space-y-5">
+                <ItemPicker required nextId={afterItem} projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+                {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
+                {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
+              </div>
+              {/* Said when it arrives: the focus is in the quantity by then, past it. Not in a correction: the movement being
+                  replaced is still in the balance, so the figure would be short by it. */}
+              <div aria-live="polite">
+                {mode === 'create' && item && available !== null && (
+                  <p id={availableId} className="mt-5 text-sm font-semibold text-ink">
+                    {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {type === MovementType.ISSUE && projectLists && (
+              <IssueFields
+                lists={projectLists}
+                tags={tags}
+                onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags((current) => exceptTag(current, field)); edited(); }}
+                refused={refusedTags}
+                hiddenIssueFields={hiddenIssueFields}
               />
             )}
-          </div>
 
-          <SelectField
-            id="movement-project"
-            label={t('movements:entry.project')}
-            className="min-h-11"
-            value={projectId}
-            required
-            error={errorText('project')}
-            // A correction stays in its movement's project; the server refuses a replacement that moves it. Edit and retry may move it.
-            disabled={mode !== 'create' && Boolean(prefill)}
-            onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
-          >
-            <option value="">{t('movements:entry.projectPlaceholder')}</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </SelectField>
+            {type === MovementType.RETURN_FROM_SITE && item && projectId && (
+              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id, issue) => { setSourceId(id); setSource(issue); edited(); }} onFound={setSource} />
+            )}
 
-          <div>
-            <div className="space-y-5">
-              <ItemPicker required nextId={afterItem} projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
-              {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
-              {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
-            </div>
-            {/* Said when it arrives: the focus is in the quantity by then, past it. Not in a correction: the movement being
-                replaced is still in the balance, so the figure would be short by it. */}
-            <div aria-live="polite">
-              {mode === 'create' && item && available !== null && (
-                <p id={availableId} className="mt-5 text-sm font-semibold text-ink">
-                  {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {type === MovementType.ISSUE && projectLists && (
-            <IssueFields
-              lists={projectLists}
-              tags={tags}
-              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
-              refused={refusedTags}
-              hiddenIssueFields={hiddenIssueFields}
-            />
-          )}
-
-          {type === MovementType.RETURN_FROM_SITE && item && projectId && (
-            <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id) => { setSourceId(id); edited(); }} />
-          )}
-
-          <Field
-            id="movement-qty"
-            label={item ? isolateName(t, 'movements:entry.qtyWithUnit', item.unit) : t('movements:entry.qty')}
-            required
-            error={errorText('qty')}
-            invalid={overIssue}
-            describedBy={[mode === 'create' && item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
-          >
-            <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
-          </Field>
-          {left !== null && item && (
-            <p data-testid="movement-left" className="text-md text-ink-muted">{t('movements:entry.left', { qty: formatQtyUnit(left, item.unit, locale) })}</p>
-          )}
-          {overPlan && (
-            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-control bg-warning-50 p-3 text-sm text-warning-700">
-              <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
-              <p>{t('movements:entry.overPlan.intro')}</p>
-              <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
-                {overPlan.lines.map((line) => (
-                  <li key={line.planLineId}>
-                    {t('movements:entry.overPlan.line', {
-                      planned: formatQty(line.planned, locale),
-                      actual: formatQty(line.actual, locale),
-                      requested: formatQty(line.requested, locale),
-                    })}
-                  </li>
-                ))}
-              </ul>
-              <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} required error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
-                <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
-              </Field>
-              <Button writes loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
-            </section>
-          )}
-          {overIssue && item && shownAvailable !== null && (
-            <p id={warningId} role="status" className="animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
-              {t('movements:entry.overIssue', { qty: formatQtyUnit(shownAvailable, item.unit, locale) })}
-            </p>
-          )}
-
-          {(type === MovementType.RETURN_FROM_SITE || type === MovementType.RETURN_TO_SUPPLIER) && (
-            <ReturnFields
-              reason={returnReason}
-              note={returnNote}
-              onReason={(value) => { setReturnReason(value); edited(); }}
-              onNote={(value) => { setReturnNote(value); edited(); }}
-              reasonError={errorText('returnReason')}
-              noteError={errorText('returnNote')}
-            />
-          )}
-
-          {type === MovementType.ADJUSTMENT && (
-            <AdjustmentFields
-              direction={direction}
-              reason={adjustReason}
-              onDirection={(value) => { setDirection(value); if (value === 'OUT') setPrice(''); edited(); }}
-              onReason={(value) => { setAdjustReason(value); edited(); }}
-              directionError={errorText('direction')}
-              reasonError={errorText('reason')}
-            />
-          )}
-
-          {priceOffered && (
             <Field
-              id="movement-price"
-              label={t(type === MovementType.RECEIPT ? 'movements:entry.price' : 'movements:entry.cost', { currency })}
-              hint={type === MovementType.RECEIPT ? t('movements:entry.priceHint') : undefined}
-              error={errorText('price')}
+              id="movement-qty"
+              label={item ? isolateName(t, 'movements:entry.qtyWithUnit', item.unit) : t('movements:entry.qty')}
+              required
+              error={errorText('qty')}
+              invalid={overIssue}
+              describedBy={[mode === 'create' && item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
             >
-              <Input ltr className="min-h-11" inputMode="decimal" value={price} onChange={(event) => { setPrice(westernDigits(event.target.value)); edited(); }} />
+              <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
             </Field>
-          )}
+            {left !== null && item && (
+              <p data-testid="movement-left" className="text-md text-ink-muted">{t('movements:entry.left', { qty: formatQtyUnit(left, item.unit, locale) })}</p>
+            )}
+            {overPlan && (
+              <section aria-labelledby="over-plan-title" className="space-y-3 rounded-control bg-warning-50 p-3 text-sm text-warning-700">
+                <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
+                <p>{t('movements:entry.overPlan.intro')}</p>
+                <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
+                  {overPlan.lines.map((line) => (
+                    <li key={line.planLineId}>
+                      {t('movements:entry.overPlan.line', {
+                        planned: formatQty(line.planned, locale),
+                        actual: formatQty(line.actual, locale),
+                        requested: formatQty(line.requested, locale),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+                <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} required error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
+                  <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
+                </Field>
+                <Button writes loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
+              </section>
+            )}
+            {overIssue && item && shownAvailable !== null && (
+              <p id={warningId} role="status" className="animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
+                {t('movements:entry.overIssue', { qty: formatQtyUnit(shownAvailable, item.unit, locale) })}
+              </p>
+            )}
 
-          {supplierOffered && (
-            <SupplierFields
-              projectId={projectId}
-              supplier={supplier}
-              docNo={docNo}
-              onSupplier={(value) => { setSupplier(value); edited(); }}
-              onDocNo={(value) => { setDocNo(value); edited(); }}
-            />
-          )}
+            {(type === MovementType.RETURN_FROM_SITE || type === MovementType.RETURN_TO_SUPPLIER) && (
+              <ReturnFields
+                reason={returnReason}
+                note={returnNote}
+                onReason={(value) => { setReturnReason(value); edited(); }}
+                onNote={(value) => { setReturnNote(value); edited(); }}
+                reasonError={errorText('returnReason')}
+                noteError={errorText('returnNote')}
+              />
+            )}
 
-          {expiryOffered && (
-            <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
-              <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
+            {type === MovementType.ADJUSTMENT && (
+              <AdjustmentFields
+                direction={direction}
+                reason={adjustReason}
+                onDirection={(value) => { setDirection(value); if (value === 'OUT') setPrice(''); edited(); }}
+                onReason={(value) => { setAdjustReason(value); edited(); }}
+                directionError={errorText('direction')}
+                reasonError={errorText('reason')}
+              />
+            )}
+
+            {priceOffered && (
+              <Field
+                id="movement-price"
+                label={t(type === MovementType.RECEIPT ? 'movements:entry.price' : 'movements:entry.cost', { currency })}
+                hint={type === MovementType.RECEIPT ? t('movements:entry.priceHint') : undefined}
+                error={errorText('price')}
+              >
+                <Input ltr className="min-h-11" inputMode="decimal" value={price} onChange={(event) => { setPrice(westernDigits(event.target.value)); edited(); }} />
+              </Field>
+            )}
+
+            {supplierOffered && (
+              <SupplierFields
+                projectId={projectId}
+                supplier={supplier}
+                docNo={docNo}
+                onSupplier={(value) => { setSupplier(value); edited(); }}
+                onDocNo={(value) => { setDocNo(value); edited(); }}
+              />
+            )}
+
+            {expiryOffered && (
+              <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
+                <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
+              </Field>
+            )}
+
+            {hasCustomFields && (
+              <CustomFieldInputs
+                entity={CustomFieldEntity.MOVEMENT}
+                definitions={customDefs}
+                values={customValues}
+                onChange={(values) => { setCustomValues(values); setCustomErrors([]); edited(); }}
+                errors={customErrors}
+              />
+            )}
+
+            <Field id="movement-date" label={t('movements:entry.date')} required hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('beforeIssue') ?? errorText('date')}>
+              <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
             </Field>
-          )}
+          </>
+        )}
 
-          {hasCustomFields && (
-            <CustomFieldInputs
-              entity={CustomFieldEntity.MOVEMENT}
-              definitions={customDefs}
-              values={customValues}
-              onChange={(values) => { setCustomValues(values); setCustomErrors([]); edited(); }}
-              errors={customErrors}
-            />
-          )}
-
-          <Field id="movement-date" label={t('movements:entry.date')} required hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('date')}>
-            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
+        {mode !== 'create' && (
+          <Field id="movement-change-reason" label={t('movements:entry.mode.changeReason')} required error={errorText('changeReason')}>
+            <Input className="min-h-11" value={changeReason} onChange={(event) => { setChangeReason(event.target.value); edited(); }} />
           </Field>
-        </>
-      )}
-
-      {mode !== 'create' && (
-        <Field id="movement-change-reason" label={t('movements:entry.mode.changeReason')} required error={errorText('changeReason')}>
-          <Input className="min-h-11" value={changeReason} onChange={(event) => { setChangeReason(event.target.value); edited(); }} />
-        </Field>
-      )}
+        )}
+      </fieldset>
 
       {/* Below sm the submit row stays in reach at the foot of the screen, directly above the bottom bar; index.css sets
           its inset (no utility competes with it) and gives the page scroll padding to match, so a focused field never
@@ -1188,7 +1200,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         {/* Beside the button just pressed (D-217): at the top of a long form a refusal was out of sight. */}
         {formError && <Alert>{formError}</Alert>}
         <ReadOnlyReason />
-        <Button type="submit" writes loading={saving} className="!min-h-14 w-full !text-lg">
+        <Button id={SUBMIT_ID} type="submit" writes loading={saving} className="!min-h-14 w-full !text-lg">
           {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
         </Button>
       </div>

@@ -16,6 +16,8 @@ interface ReturnSourcePickerProps {
   /** The chosen issue's id, or '' for "Not from a specific issue". */
   value: string;
   onChange: (id: string, issue: ReturnableIssue | null) => void;
+  /** The chosen issue, as soon as the list that holds it is read. */
+  onFound?: (issue: ReturnableIssue) => void;
 }
 
 /**
@@ -24,7 +26,7 @@ interface ReturnSourcePickerProps {
  * the server enforces that cap (RETURN_EXCEEDS_ISSUED), this only tells the user before they type. Offline (or on a
  * NETWORK failure) the list is the cached one (B4): the same query, over the last 90 days.
  */
-export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }: ReturnSourcePickerProps) {
+export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange, onFound }: ReturnSourcePickerProps) {
   const { t, i18n } = useTranslation('movements');
   const api = useApi();
   const { forError } = useErrorText();
@@ -47,6 +49,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
   }, [api, forError, projectId, itemId, read]);
 
   const chosen = issues.find((issue) => issue.id === value) ?? null;
+  useEffect(() => { if (chosen) onFound?.(chosen); }, [chosen, onFound]);
   const label = (issue: ReturnableIssue) =>
     [dayInZone(issue.occurredAt, timeZone), formatQtyUnit(issue.qty, unit, locale), [issue.block, issue.element].filter(Boolean).join(' / ')]
       .filter(Boolean)

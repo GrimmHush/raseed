@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ProjectListKind, type HideableIssueField, type ProjectListKindValue } from '@raseed/shared';
+import { ERROR_CODES, ProjectListKind, type HideableIssueField, type ProjectListKindValue } from '@raseed/shared';
 import type { ProjectListEntry, ProjectLists } from '../../api/queries';
 import { useErrorText } from '../../auth/formErrors';
 import { Field } from '../ui/Field';
@@ -17,6 +17,18 @@ const KIND_OF: Partial<Record<TagField, ProjectListKindValue>> = {
   element: ProjectListKind.ELEMENT,
 };
 export const ISSUE_TAGS: readonly TagField[] = ['block', 'floor', 'apartment', 'element', 'supervisor'];
+
+/** The tag a refusal names as not in the project's list, from its code and details (an answer's, or a sync issue's). */
+export function refusedTagIn(code: string | null, details: unknown): Partial<Record<TagField, true>> {
+  const field = (details as { field?: unknown } | undefined)?.field as TagField;
+  return code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST && ISSUE_TAGS.includes(field) ? { [field]: true } : {};
+}
+
+/** The refusals left once one field was changed: the others are still not in their lists. */
+export function exceptTag(refused: Partial<Record<TagField, true>>, field: TagField): Partial<Record<TagField, true>> {
+  const { [field]: _changed, ...others } = refused;
+  return others;
+}
 
 /** The list's own spelling of `value`, matched the way the server matches it (ignoring case), or undefined. */
 export function listedSpelling(entries: ProjectListEntry[], value: string): string | undefined {

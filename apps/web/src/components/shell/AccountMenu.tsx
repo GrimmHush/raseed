@@ -36,7 +36,10 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
   useEffect(() => {
     if (!open) return;
     const onOutside = (event: Event) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+      if (!(event.target instanceof Node) || root.current?.contains(event.target)) return;
+      // Log out at work may still have to ask something, and one question of its gives way to the next (D-246): looked at
+      // once that is done, for the focus is outside in between.
+      queueMicrotask(() => { if (!root.current?.querySelector('[aria-busy="true"], dialog[open]')) setOpen(false); });
     };
     document.addEventListener('pointerdown', onOutside);
     document.addEventListener('focusin', onOutside);

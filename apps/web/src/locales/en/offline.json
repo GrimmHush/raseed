@@ -67,6 +67,9 @@
     "title": "Entries waiting to sync",
     "body_one": "{{count}} entry is waiting to sync. It stays on this phone, unsent, until you sign in again.",
     "body_other": "{{count}} entries are waiting to sync. They stay on this phone, unsent, until you sign in again.",
+    "countsTitle": "Counts not saved yet",
+    "counts_one": "{{count}} counted item has not reached the server. It is only on this device, and logging out deletes it. If you can still count there, open its stock count first to send it.",
+    "counts_other": "{{count}} counted items have not reached the server. They are only on this device, and logging out deletes them. If you can still count there, open their stock count first to send them.",
     "confirm": "Log out anyway"
   },
   "indicator": {

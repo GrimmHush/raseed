@@ -13,7 +13,7 @@ export type EntryType =
 
 /** Where an entry error can be shown. Each is a key under `movements:entry.errors`. */
 export type EntryField =
-  | 'item' | 'project' | 'qty' | 'price' | 'date' | 'future'
+  | 'item' | 'project' | 'qty' | 'price' | 'date' | 'future' | 'beforeIssue'
   | 'expiry' | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
 export type EntryErrors = Partial<Record<EntryField, true>>;
 
@@ -46,6 +46,8 @@ export interface EntryValues {
   customFields?: Record<string, string | null>;
   /** A return from site only; blank means "not from a specific issue". */
   sourceMovementId?: string;
+  /** When that issue was recorded, where the screen knows it: nothing comes back before it went out. */
+  sourceOccurredAt?: string;
   /** An adjustment only; blank until chosen, which is refused. */
   direction?: '' | 'IN' | 'OUT';
   /** An adjustment's own reason. */
@@ -162,6 +164,16 @@ export function movementFieldErrors(fields: { path: string; code: string }[], ch
 }
 
 /**
+ * A server that refuses the date of a return from a given issue names the date alone. A `day` before the one it was entered on
+ * is not in the future: it is before that issue.
+ */
+export function returnDateErrors(errors: EntryErrors, type: string, sourceId: unknown, day: string, entered: string): EntryErrors {
+  if (!errors.future || type !== MovementType.RETURN_FROM_SITE || !sourceId || day >= entered) return errors;
+  const { future: _future, ...others } = errors;
+  return { ...others, beforeIssue: true };
+}
+
+/**
  * Checks the entry against the shared schemas the API uses (so the two cannot drift) and builds the
  * request body. The server repeats every check: this only saves a round trip and points at the field.
  * A future day needs no check of its own: the schema refuses the instant it becomes, and that issue maps to `future`.
@@ -234,7 +246,8 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
   if (!parsed.success) {
     Object.assign(errors, movementFieldErrors((parsed.error?.issues ?? []).map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }))));
   }
-  if (!parsed.success || errors.changeReason) return { ok: false, errors };
+  if (parsed.success && values.type === MovementType.RETURN_FROM_SITE && values.sourceOccurredAt && Date.parse(base.occurredAt) < Date.parse(values.sourceOccurredAt)) errors.beforeIssue = true;
+  if (!parsed.success || Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, type: values.type, body, ...(changeReason !== undefined ? { changeReason } : {}) };
 }
 

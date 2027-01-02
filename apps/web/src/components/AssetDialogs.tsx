@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type FormHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type FormHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ASSET_TOTAL_QTY_MAX,
@@ -17,7 +17,10 @@ import {
 import { ApiError } from '../api/client';
 import { useApi, type Asset, type Project } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
+import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
+import { ConfirmDialog } from './ConfirmDialog';
 import { instantFor } from './movementBody';
 import { ReadOnlyReason } from './ReadOnlyReason';
 import { westernDigits } from './westernDigits';
@@ -33,32 +36,56 @@ import { useToast } from './ui/LiveAnnouncer';
 import { SelectField } from './ui/SelectField';
 import { FieldError } from './ui/FieldError';
 
+/** The server may have done it: no answer came, or not its own. */
+const noAnswer = (error: unknown) => !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+
 /** Marks a deactivated asset: it still lists, reads and takes returns, but cannot be assigned. */
 export function InactiveBadge() {
   const { t } = useTranslation('assets');
   return <Badge tone="neutral">{t('inactive')}</Badge>;
 }
 
-/** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */
-export function Modal({ title, onClose, onSubmit, children, confirm, saving, check }: {
+/**
+ * The shell the asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. It stays
+ * open while it is saved: a refusal has to be seen, with what was typed.
+ */
+export function Modal({ open = true, title, onClose, onSubmit, children, confirm, saving, failure, check }: {
+  /** False while a question of its own stands in its place; what was typed is kept. */
+  open?: boolean;
   title: string;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   children: ReactNode;
   confirm: string;
   saving: boolean;
+  /** Why it was not saved. Said beside the button that was pressed, which may be far below the start of the form. */
+  failure: string | null;
   /** The form's blur and keystroke checks (useFormErrors' formProps). */
   check: Pick<FormHTMLAttributes<HTMLFormElement>, 'onChange' | 'onBlur'>;
 }) {
   const { t } = useTranslation('common');
+  // After its question the form goes on in the field the person was in; the dialog itself opens at its first one.
+  const field = useRef<HTMLElement | null>(null);
+  const left = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    // Opening has just put the focus, and `field` with it, on the first one: the field is the one noted as the form closed.
+    if (open) left.current?.focus();
+    else left.current = field.current;
+  }, [open]);
+  const foot = useRef<HTMLDivElement>(null);
+  // It comes in above the button and may push it out of sight.
+  useEffect(() => { if (failure) foot.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
   return (
-    <Dialog open onClose={onClose} title={title}>
-      <form onSubmit={onSubmit} {...check} noValidate className="space-y-4">
+    <Dialog open={open} onClose={saving ? () => undefined : onClose} title={title}>
+      <form onSubmit={onSubmit} {...check} onFocus={(event) => { if (!(event.target instanceof HTMLButtonElement)) field.current = event.target; }} noValidate className="space-y-4">
         {children}
-        <ReadOnlyReason />
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('actions.cancel')}</Button>
-          <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
+        <div ref={foot} className="space-y-4">
+          {failure && <Alert>{failure}</Alert>}
+          <ReadOnlyReason />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" className="min-h-11" disabled={saving} onClick={onClose}>{t('actions.cancel')}</Button>
+            <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
+          </div>
         </div>
       </form>
     </Dialog>
@@ -106,6 +133,11 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
     return { parsed, found };
   };
   const { errors, refuse, clear, formProps } = useFormErrors(() => parseForm().found);
+  // One id for each thing the form held when it was sent: the same again after a lost answer is the same assignment (D-246),
+  // also when something else was tried and refused in between. What was changed is another one.
+  const typed = [qty, projectId, person, issued, expected, notes].join('\0');
+  const ids = useRef(new Map<string, string>());
+  const [unsure, setUnsure] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,10 +150,13 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
     clear();
     setSaving(true);
     try {
-      await api.assignAsset(assetId, parsed.data);
+      const clientCommandId = ids.current.get(typed) ?? newId();
+      ids.current.set(typed, clientCommandId);
+      await api.assignAsset(assetId, { ...parsed.data, clientCommandId });
       toast(tc('toast.saved'));
       onDone();
     } catch (error) {
+      if (noAnswer(error)) setUnsure(true);
       // A server 422 naming the project or the person marks those fields, as the client-side refine does.
       const named = serverFields(error).map((f) => f.path.split('.')[0]);
       if (named.includes('projectId') || named.includes('personName')) {
@@ -141,8 +176,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
 
   const active = projects.filter((p) => p.status === ProjectStatus.ACTIVE);
   return (
-    <Modal title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <Modal title={t('assign.title', { name: assetName })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving} failure={failure} check={formProps}>
       <Field id="assign-qty" label={t('assign.qty')} required error={errors.qty}>
         <Input name="qty" ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
       </Field>
@@ -200,6 +234,7 @@ export function ReturnDialog({ assignmentId, issuedAt, qty, onClose, onDone }: {
     ...(returned && returned < issuedDay ? { returnedAt: t('return.beforeIssue') } : {}),
   });
   const { errors, refuse, clear, formProps } = useFormErrors(() => problems(parseForm()));
+  const [unsure, setUnsure] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -217,14 +252,14 @@ export function ReturnDialog({ assignmentId, issuedAt, qty, onClose, onDone }: {
       toast(tc('toast.saved'));
       onDone();
     } catch (error) {
+      if (noAnswer(error)) setUnsure(true);
       setFailure(forError(error));
       setSaving(false);
     }
   }
 
   return (
-    <Modal title={t('return.title', { count: qty, qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <Modal title={t('return.title', { count: qty, qty: formatInt(qty, locale) })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} failure={failure} check={formProps}>
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
       </SelectField>
@@ -264,6 +299,18 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   const [serials, setSerials] = useState((details?.serialNumbers ?? []).join('\n'));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // D-246: what was typed is not lost to an Escape, a phone's Back or a slip on Cancel.
+  const typed = [name, category, unitPrice, totalQty, notes, serials].join('\0');
+  const [opened] = useState(typed);
+  const dirty = typed !== opened;
+  const { guard } = useUnsavedChanges(dirty);
+  const [asking, setAsking] = useState(false);
+  // A new asset keeps one id while its form is open: saved again after a lost answer, it is not made twice (D-246).
+  const [commandId] = useState(newId);
+  /** What the form held when an answer was lost; '' once it held more than one thing then. Null: nothing was lost. */
+  const [lost, setLost] = useState<string | null>(null);
+  // It may have been saved all the same, so what is behind the form is read again.
+  const leave = lost === null ? onClose : onDone;
 
   const parseForm = () => {
     const qtyText = westernDigits(totalQty).trim();
@@ -301,18 +348,23 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
     setSaving(true);
     try {
       if (asset) await api.updateAsset(asset.id, parsed.data);
-      else await api.createAsset(createAssetSchema.parse(body));
+      else {
+        const made = await api.createAsset({ ...createAssetSchema.parse(body), clientCommandId: commandId });
+        // The one made before the answer was lost is as the form was then. Every field is sent: one emptied since is cleared.
+        if (lost !== null && lost !== typed) await api.updateAsset(made.id, updateAssetSchema.parse({ ...body, category: category.trim(), notes: notes.trim() }));
+      }
       toast(tc('toast.saved'));
       onDone();
     } catch (error) {
+      if (noAnswer(error)) setLost((before) => (before === null || before === typed ? typed : ''));
       setFailure(forError(error));
       setSaving(false);
     }
   }
 
   return (
-    <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <>
+    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty ? setAsking(true) : leave())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} failure={failure} check={formProps}>
       <Field id="asset-name" label={t('form.name')} required error={errors.name}>
         <Input name="name" className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -335,5 +387,10 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
         {errors.serialNumbers && <FieldError id="asset-serials-error">{errors.serialNumbers}</FieldError>}
       </div>
     </Modal>
+    {asking && (
+      <ConfirmDialog title={t('form.leave')} body={tc('unsaved.body')} confirm={t('form.leaveConfirm')} confirmVariant="danger" onCancel={() => setAsking(false)} onConfirm={leave} />
+    )}
+    {guard}
+    </>
   );
 }

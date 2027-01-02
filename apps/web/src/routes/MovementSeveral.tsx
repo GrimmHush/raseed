@@ -19,7 +19,7 @@ import { recentItems } from '../components/recentItems';
 import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, nearBackdateLimit } from '../components/movementBody';
-import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { exceptTag, IssueFields, NO_TAGS, refusedTagIn, resolveTags, type Tags } from '../components/movement-fields/IssueFields';
 import { lineIds, SeveralLine, type SeveralLineValue } from '../components/movement-fields/SeveralLine';
 import { SupplierFields } from '../components/movement-fields/SupplierFields';
 import { buildSeveral, hasSeveralErrors, refusedLineOf, severalFieldErrors, type LineErrors, type SeveralErrors, type SeveralType } from '../components/severalBody';
@@ -37,6 +37,7 @@ import { Page } from '../components/ui/Page';
 import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
+import { useFocusBack } from '../components/ui/useFocusBack';
 import { isNetworkFailure, itemFromCache } from '../offline/cache';
 import type { OutboxItem, SyncIssue } from '../offline/db';
 import { useOffline } from '../offline/OfflineProvider';
@@ -54,6 +55,7 @@ interface Retry {
   code: string;
   /** The line the server refused, by index. */
   refusedLine: number | null;
+  details: unknown;
   /** The custom fields the server refused, with why (D-245). */
   customErrors: CustomFieldIssue[];
   type: SeveralType;
@@ -88,6 +90,7 @@ async function loadRetry(issue: SyncIssue, userId: string, getItem: (id: string)
   return {
     issueId: issue.id,
     code: issue.code,
+    details: issue.details,
     refusedLine: refusedLineOf(issue.code, issue.details),
     customErrors: customFieldIssuesIn(issue.code, issue.details),
     type: command.type === SyncCommandType.ISSUE_LINES ? MovementType.ISSUE : MovementType.RECEIPT,
@@ -206,7 +209,9 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const { forCode, forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
   const sessionCurrency = useCompanyCurrency();
-  const { backdateLimitDays, hiddenIssueFields } = settings;
+  const { backdateLimitDays } = settings;
+  // A field the server refused is shown to be put right, though the company hides it since.
+  const hiddenIssueFields = settings.hiddenIssueFields.filter((field) => !(retry && refusedTagIn(retry.code, retry.details)[field]));
   // Record movement opens this screen on the type and the project it had.
   const from = useLocation().state as { type?: string; projectId?: string } | null;
   const payload = retry?.payload;
@@ -221,7 +226,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const [supplier, setSupplier] = useState(text(payload?.supplier));
   const [docNo, setDocNo] = useState(text(payload?.docNo));
   const [tags, setTags] = useState<Tags>(() => (payload ? (Object.fromEntries(TAG_FIELDS.map((f) => [f, text(payload[f])])) as Tags) : NO_TAGS));
-  const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
+  const [refusedTags, setRefusedTags] = useState(() => (retry ? refusedTagIn(retry.code, retry.details) : {}));
   const [defsRead, setDefsRead] = useState(0);
   const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT, defsRead);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(payload?.customFields as Record<string, unknown> | undefined));
@@ -237,7 +242,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const [refresh, setRefresh] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   // Edit and retry opens with what the server refused, so its summary is there from the start: the field may be off the screen.
-  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0);
+  const [summaryShown, setSummaryShown] = useState(() => customErrors.length > 0 || Object.keys(refusedTags).length > 0);
   const [submitCount, setSubmitCount] = useState(0);
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<string>();
   const [recorded, setRecorded] = useState<Recorded | null>(null);
@@ -282,12 +287,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
     focusNext.current = null;
   }, [lines, recorded]);
 
-  // The form is off while it is saved, and that took the focus from the button: it goes back there, unless the summary or the confirmation has it.
-  const wasSaving = useRef(false);
-  useEffect(() => {
-    if (wasSaving.current && !saving && document.activeElement === document.body) document.getElementById(SUBMIT_ID)?.focus({ preventScroll: true });
-    wasSaving.current = saving;
-  }, [saving]);
+  useFocusBack(saving, SUBMIT_ID);
 
   /**
    * Enter goes on to the next field, and from the last one to Add item: typing down a delivery note must not record it after the
@@ -390,7 +390,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
 
   function show(failure: unknown) {
     const code = failure instanceof ApiError ? failure.code : null;
-    const details = (failure instanceof ApiError ? failure.details : undefined) as { field?: unknown } | undefined;
+    const details = failure instanceof ApiError ? failure.details : undefined;
     const at = code === null ? null : refusedLineOf(code, details);
     const line = at === null ? undefined : sent[at];
     if (line) {
@@ -399,8 +399,9 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
       if (code === ERROR_CODES.INSUFFICIENT_STOCK) setRefresh((n) => n + 1);
       return;
     }
-    if (code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST && TAG_FIELDS.includes(details?.field as TagField)) {
-      setRefusedTags({ [details!.field as TagField]: true });
+    const refusedTag = refusedTagIn(code, details);
+    if (Object.keys(refusedTag).length > 0) {
+      setRefusedTags(refusedTag);
       failed();
       return;
     }
@@ -677,7 +678,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
             <IssueFields
               lists={projectLists}
               tags={tags}
-              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags((current) => exceptTag(current, field)); edited(); }}
               refused={refusedTags}
               hiddenIssueFields={hiddenIssueFields}
             />
@@ -708,7 +709,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
             <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
 
-          <fieldset className="space-y-4">
+          <fieldset className="min-w-0 space-y-4">
             <legend className="text-sm font-semibold text-ink">{t('movements:entry.several.lines')}</legend>
             {lines.map((line, i) => (
               <SeveralLine

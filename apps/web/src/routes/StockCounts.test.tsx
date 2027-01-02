@@ -61,6 +61,39 @@ describe('StockCounts', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('says which stock count has counts that wait on this device, and how many', async () => {
+    const draft = { text: '5', at: 1, onPaper: false, version: 0 };
+    localStorage.setItem('raseed.count.u.c1.x', JSON.stringify({ drafts: { a: draft, b: draft }, sent: [] }));
+    localStorage.setItem('raseed.count.u2.c2.x', JSON.stringify({ drafts: { a: draft }, sent: [] }));
+    open('STOREKEEPER', { '/stock-counts': page([row(), row({ id: 'c2' })]) });
+    const [first, second] = await screen.findAllByRole('link', { name: /Westlands/ });
+    expect(first).toHaveTextContent('Not saved yet: 2');
+    expect(second).not.toHaveTextContent('Not saved yet');
+  });
+
+  it('names counts that wait for a stock count out of reach, once every one in reach is read, and lets them be removed', async () => {
+    const draft = { text: '5', at: 1, onPaper: false, version: 0 };
+    for (const id of ['c1', 'c2', 'c3']) localStorage.setItem(`raseed.count.u.${id}.x`, JSON.stringify({ drafts: { a: draft, b: draft }, sent: [] }));
+    open('STOREKEEPER', { '/stock-counts': page([row()], 'next'), '/stock-counts?cursor=next': page([row({ id: 'c2' })]) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }).then((more) => {
+      expect(screen.queryByText(/cannot open now/)).toBeNull();
+      return more;
+    }));
+    expect(await screen.findByText(/cannot open now: 2/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove them from this device' }));
+    expect(screen.queryByText(/cannot open now/)).toBeNull();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('raseed.count.')).sort()).toEqual(['raseed.count.u.c1.x', 'raseed.count.u.c2.x']);
+  });
+
+  it('a stock count that counts began to wait for after the list was read is not said to be out of reach', async () => {
+    open('STORES_MANAGER', { '/stock-counts': page([row()]) });
+    await screen.findByRole('link', { name: /Westlands/ });
+    localStorage.setItem('raseed.count.u.new.x', JSON.stringify({ drafts: { a: { text: '5', at: 1, onPaper: false, version: 0 } }, sent: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start a count' }));
+    await screen.findByRole('dialog');
+    expect(screen.queryByText(/cannot open now/)).toBeNull();
+  });
+
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('%s is not offered a start', async (role) => {
     open(role, { '/stock-counts': page([]) });
     expect(await screen.findByTestId('empty-state')).toHaveTextContent('No stock counts yet.');

@@ -156,6 +156,57 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(await listIssues('u')).toEqual([]);
   });
 
+  it('Edit and retry of an issue refused for its block names it at the top and marks the field, until it is changed (D-246)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }, { qty: '3', block: 'Block Z' });
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    const block = await screen.findByLabelText('Block');
+    expect(block).toHaveAttribute('aria-invalid', 'true');
+    const named = { name: "Block: This value isn't in the project's list. Choose one from the list." };
+    expect(screen.getByRole('link', named)).toHaveAttribute('href', '#movement-block');
+    fireEvent.change(block, { target: { value: 'Block A' } });
+    expect(block).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('link', named)).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    expect((await listMine('u'))[0]!.payload).toMatchObject({ block: 'Block A' });
+  });
+
+  it('a return refused for its date alone is before its issue, here and on Edit and retry before it is queued again (D-246)', async () => {
+    const WRONG = 'A return cannot be dated before the issue it comes from.';
+    const source = '44444444-4444-4444-8444-444444444444';
+    await seedReference(referenceData({ returnableIssues: [{ projectId: P1, itemId: I1, id: source, occurredAt: new Date(Date.now() - 3_600_000).toISOString(), qty: '10', returnedQty: '0', returnableQty: '10', block: null, element: null }] } as never));
+    await seedIssue({ code: 'VALIDATION_FAILED', details: {}, fields: [{ path: 'occurredAt', code: 'custom' }] } as never, { returnReason: 'DAMAGED', sourceMovementId: source, occurredAt: `${localDate(-3)}T09:30:00.000Z` }, 'RETURN_FROM_SITE');
+    await openOffline();
+    const u = userEvent.setup();
+    expect(within(await issueCard()).getByText(WRONG)).toBeInTheDocument();
+    expect(screen.queryByText('The date cannot be in the future.')).toBeNull();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    await screen.findByText(/Returnable from this issue/);
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByRole('link', { name: WRONG })).toHaveAttribute('href', '#movement-date');
+    expect(await listMine('u')).toEqual([]);
+  });
+
+  it('a refused place the company hides since is shown, to be put right; in Arabic too (D-246)', async () => {
+    const data = referenceData();
+    await seedReference({ ...data, company: { ...data.company, hiddenIssueFields: ['block', 'floor'] } });
+    await seedIssue({ code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }, { qty: '3', block: 'Block Z' });
+    await setLocale('ar');
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'تعديل وإعادة المحاولة' }));
+    const block = await screen.findByLabelText('المبنى');
+    expect(screen.queryByLabelText('الدور')).toBeNull();
+    const reason = 'هذه القيمة ليست في قائمة المشروع. اختر قيمة من القائمة.';
+    expect(block).toHaveAccessibleDescription(reason);
+    const link = screen.getByRole('link', { name: new RegExp(reason) });
+    await u.click(link);
+    expect(block).toHaveFocus();
+  });
+
   it('Edit and retry of a PRICE_NOT_ALLOWED receipt hides the price and re-queues none, though the cached project still allows prices (O3, D-106)', async () => {
     // A stale snapshot: the project allowed storekeeper prices when it was cached; the server has since refused the price.
     await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] }));

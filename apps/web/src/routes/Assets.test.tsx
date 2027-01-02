@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi, type Reply } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY } from '../test/timeZone';
 import { AssetDetail } from './AssetDetail';
 import { Assets } from './Assets';
@@ -449,7 +449,201 @@ describe('Assets', () => {
     const row = await screen.findByTestId('asset-row');
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '7', '0', '0', '7', '1,500.50', '10,503.50']);
     const post = callsTo(mock, '/assets').find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
-    expect(bodyOf(post)).toEqual({ name: 'Concrete mixer', unitPrice: '1500.5', totalQty: 7, serialNumbers: ['S1', 'S2'] });
+    expect(bodyOf(post)).toEqual({ name: 'Concrete mixer', unitPrice: '1500.5', totalQty: 7, serialNumbers: ['S1', 'S2'], clientCommandId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
+  describe('the asset form with something typed asks before it is closed or left (D-246)', () => {
+    const ASK = { name: 'Close without saving?' };
+    const form = () => screen.getByRole('dialog', { name: 'New asset' });
+    /** Escape, and a phone's Back: the dialog's own cancel event. */
+    const escape = () => fireEvent(form(), new Event('cancel', { cancelable: true }));
+    async function openForm() {
+      const user = userEvent.setup();
+      openList('STORES_MANAGER', { '/assets': reply(200, page([])) });
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      return user;
+    }
+
+    it('untouched, Cancel closes it at once', async () => {
+      const user = await openForm();
+      await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Escape and Cancel ask, one dialog at a time; staying keeps what was typed', async () => {
+      const user = await openForm();
+      await user.type(within(form()).getByLabelText('Name'), 'Mixer');
+      escape();
+      expect(screen.getAllByRole('dialog')).toEqual([await screen.findByRole('dialog', ASK)]);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(within(form()).getByLabelText('Name')).toHaveValue('Mixer');
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByRole('button', { name: 'Close without saving' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('while it is saved it stays open: a refusal is seen with what was typed', async () => {
+      const user = userEvent.setup();
+      const answer = deferred<Reply>();
+      openList('STORES_MANAGER', { '/assets': (init) => (init.method === 'POST' ? answer.promise : reply(200, page([]))) });
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      for (const [label, text] of [['Name', 'Mixer'], ['Unit price', '5'], ['Total units', '1']] as const) await user.type(within(form()).getByLabelText(label), text);
+      await user.click(within(form()).getByRole('button', { name: 'Save' }));
+      expect(within(form()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      escape();
+      expect(screen.getAllByRole('dialog')).toEqual([form()]);
+      await act(async () => answer.resolve(reply(500, { code: 'INTERNAL' })));
+      expect(await within(form()).findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      expect(within(form()).getByLabelText('Name')).toHaveValue('Mixer');
+    });
+
+    it('after staying, the focus is in the field the person was in, whichever way they asked to leave', async () => {
+      const user = await openForm();
+      const notes = () => within(form()).getByLabelText('Notes (optional)');
+      // As a browser does: an opened dialog gives the focus to its first control.
+      vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+        this.querySelector<HTMLElement>('input, button')?.focus();
+      });
+      await user.type(notes(), 'blue');
+      for (const ask of [escape, () => within(form()).getByRole('button', { name: 'Cancel' }).click()]) {
+        act(ask);
+        await user.click(within(await screen.findByRole('dialog', ASK)).getByRole('button', { name: 'Cancel' }));
+        expect(notes()).toHaveFocus();
+      }
+    });
+
+    it('Back asks too', async () => {
+      const user = userEvent.setup();
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/assets': reply(200, page([])) });
+      const router = createMemoryRouter([{ path: '/', element: <h1>Home</h1> }, { path: '/assets', element: <Assets /> }], { initialEntries: ['/', '/assets'] });
+      render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      await user.type(within(form()).getByLabelText('Name'), 'Mixer');
+      await act(() => router.navigate(-1));
+      await user.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+      expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+  });
+
+  describe('an answer that is lost (D-246)', () => {
+    const posted = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map((call) => bodyOf(call));
+    const form = () => screen.getByRole('dialog', { name: 'New asset' });
+    const save = () => userEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    /** A server that makes an asset once per id, and loses its first answers. */
+    async function openLosing(losses: number) {
+      const mock = openList('STORES_MANAGER', {
+        '/assets': (init) => {
+          if (init.method !== 'POST') return reply(200, page([]));
+          if (posted(mock, '/assets').length <= losses) throw new TypeError('connection reset');
+          return reply(200, asset());
+        },
+        [`/assets/${A1}`]: reply(200, asset()),
+      });
+      await userEvent.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      for (const [label, text] of [['Name', 'Genny'], ['Unit price', '7'], ['Total units', '2'], ['Notes (optional)', 'blue']] as const) await userEvent.type(within(form()).getByLabelText(label), text);
+      await save();
+      await within(form()).findByRole('alert');
+      return mock;
+    }
+
+    it('saved again, a new asset goes under the same id, so that it is made once', async () => {
+      const mock = await openLosing(1);
+      await save();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const [first, second] = posted(mock, '/assets');
+      expect(first!.clientCommandId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toEqual(first);
+      expect(callsTo(mock, `/assets/${A1}`)).toHaveLength(0);
+      // The next new asset is another one.
+      await userEvent.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      for (const [label, text] of [['Name', 'Genny'], ['Unit price', '7'], ['Total units', '2']] as const) await userEvent.type(within(form()).getByLabelText(label), text);
+      await save();
+      await waitFor(() => expect(posted(mock, '/assets')).toHaveLength(3));
+      expect(posted(mock, '/assets')[2]!.clientCommandId).not.toBe(first!.clientCommandId);
+    });
+
+    it.each([1, 2])('changed before it is saved again (%i lost), the asset made then is brought up to the form', async (losses) => {
+      const mock = await openLosing(losses);
+      await userEvent.type(within(form()).getByLabelText('Total units'), '5');
+      await userEvent.clear(within(form()).getByLabelText('Notes (optional)'));
+      await save();
+      if (losses === 2) {
+        await waitFor(() => expect(posted(mock, '/assets')).toHaveLength(2));
+        await within(form()).findByRole('alert');
+        await save();
+      }
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(new Set(posted(mock, '/assets').map((body) => body.clientCommandId)).size).toBe(1);
+      expect(bodyOf(callsTo(mock, `/assets/${A1}`)[0])).toEqual({ name: 'Genny', category: '', unitPrice: '7', totalQty: 25, notes: '', serialNumbers: [] });
+    });
+
+    it('closed after that, the list is read again: the asset may be in it', async () => {
+      const mock = await openLosing(1);
+      const reads = () => mock.mock.calls.filter(([url]) => String(url).includes('/assets?')).length;
+      const before = reads();
+      await userEvent.click(within(form()).getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Close without saving' }));
+      await waitFor(() => expect(reads()).toBe(before + 1));
+    });
+
+    it('a save that gets no answer is given up after a minute, and the form can be closed again', async () => {
+      openList('STORES_MANAGER', {
+        '/assets': (init) => (init.method === 'POST' ? new Promise<Reply>((_, no) => { init.signal?.addEventListener('abort', () => no(new TypeError('aborted'))); }) : reply(200, page([]))),
+      });
+      await userEvent.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      for (const [label, text] of [['Name', 'Genny'], ['Unit price', '7'], ['Total units', '2']] as const) await userEvent.type(within(form()).getByLabelText(label), text);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+        await act(() => vi.advanceTimersByTimeAsync(59_000));
+        expect(within(form()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        await act(() => vi.advanceTimersByTimeAsync(1_000));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(within(form()).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(within(form()).getByRole('alert')).toBeInTheDocument();
+      expect(within(form()).getByLabelText('Name')).toHaveValue('Genny');
+    });
+
+    it('units assigned again after it go under the same id, unless something was changed', async () => {
+      const mock = openDetail('STORES_MANAGER', { [`/assets/${A1}`]: reply(200, detail([])), [`/assets/${A1}/assign`]: () => { throw new TypeError('connection reset'); } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Assign' }));
+      const dialog = await screen.findByRole('dialog');
+      const assign = async (times: number) => {
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Assign' }));
+        await waitFor(() => expect(posted(mock, '/assign')).toHaveLength(times));
+        await within(dialog).findByRole('alert');
+      };
+      await userEvent.type(within(dialog).getByLabelText(/Person/), 'Ann');
+      await assign(1);
+      await assign(2);
+      await userEvent.type(within(dialog).getByLabelText(/Person/), 'a');
+      await assign(3);
+      const [first, second, third] = posted(mock, '/assign').map((body) => body.clientCommandId);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toBe(first);
+      expect(third).not.toBe(first);
+      // What was sent first, after something else was tried in between, is the first one again.
+      await userEvent.type(within(dialog).getByLabelText(/Person/), '{Backspace}');
+      await assign(4);
+      expect(posted(mock, '/assign')[3]!.clientCommandId).toBe(first);
+    });
+
+    it('why a save failed is said beside its button, and both are brought into view', async () => {
+      const into = vi.fn(function (this: Element) { return this.contains(within(form()).getByRole('alert')) && this.contains(within(form()).getByRole('button', { name: 'Save' })); });
+      Element.prototype.scrollIntoView = into;
+      try {
+        await openLosing(2);
+        expect(into.mock.results.map((r) => r.value as unknown)).toEqual([true]);
+        await save();
+        await waitFor(() => expect(into).toHaveBeenCalledTimes(2));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    });
   });
 
   it('a total over the cap names the 1,000,000 maximum, in each language, and sends nothing', async () => {

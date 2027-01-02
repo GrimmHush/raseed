@@ -1,6 +1,6 @@
 # M38 close-out: ten feature gaps
 
-**Built (2027-01-01), D-237 to D-244, in seven stacked pull requests.** Not merged and not released: both wait for the owner. A separate session tests each part.
+**Built (2027-01-01), D-237 to D-244, in seven stacked pull requests.** Merged to `master` on 2027-01-02, after a separate session tested the whole. Not released: that waits for the owner.
 
 | Part | PR | What | Decision | Migration |
 |---|---|---|---|---|
@@ -55,16 +55,22 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
 - **Its third round found eleven more, three of them major; nine are fixed.** Safari puts the caret down after the click is over, so what a box does with the
   first digit may not depend on a selection (D-243). A question that hides itself while a save runs, and whose opening starts a save, never ends. A field that
   takes the focus must not pass others the person should see: on an issue the item leads to the block (D-240).
+- **Its fourth round passed the whole.** The six small faults it left are fixed after the merge (D-246).
+- **Its fifth round, on those fixes, found nine more small faults;** all are fixed with them, and counts that wait for a signal now survive a dropped page (D-246).
+  The one to remember: a browser sends `selectionchange` to the input, and React 18 hears only the document's, so it told of a moved caret at the next key. A test
+  that sends the event to the document hides that.
+- **Its sixth round found thirteen more, none of which blocks the merge;** all are fixed too (D-246). The one to remember: a lock that is let go and asked for again is free in
+  between.
 
 ## Left open
 
-- Log out while the last count is being saved asks about losing it, and the question stays after the count is saved. Nothing is lost.
-- Record movement and a new transfer are not locked while they are sent (older than M38): what is changed in that second is not recorded.
 - No note to sign for returns. No list of counts by project. No note per counted line.
 - Counts other people save appear on the sheet only after a reload, or when two saves clash.
 - While ten entries wait for one locked item they hold every database connection, and other requests answer `SERVER_BUSY` for some seconds. It needs a large
   count or import on a busy item. To think about: a limit on how many requests of one company may wait at once.
-- To try on a real iPhone: the first tap in a count box selects its number, and the keyboard stays up when a picked item leads to its quantity.
+- To try on a real iPhone: the first tap in a count box selects its number, its handles move the caret, counts typed in flight mode are there again after the app was
+  closed, and the keyboard stays up when a picked item leads to its quantity.
+- The list of issues a return is charged to writes the block and the element side by side without keeping their directions apart.
 - The news card still names M37: change `LATEST_NEWS` and `news.message` with the release.
 - After the release: move the upgrade fixture to it, and bring the manuals up to date.
 - Not built, as the owner has not asked: delivery-note photos, barcodes, stock alerts by email or WhatsApp, a storekeeper on several projects, bulk item

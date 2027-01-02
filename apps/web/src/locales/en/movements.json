@@ -52,6 +52,7 @@
       "price": "Enter a valid price.",
       "date": "Choose a valid date.",
       "future": "The date cannot be in the future.",
+      "beforeIssue": "A return cannot be dated before the issue it comes from.",
       "expiry": "Choose a valid expiry date.",
       "returnReason": "Choose a reason.",
       "returnNote": "A note is required when the reason is Other.",

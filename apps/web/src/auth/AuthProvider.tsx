@@ -10,11 +10,14 @@ import {
 } from '../api/client';
 import { setLocale } from '../i18n';
 import { pingServer } from '../offline/connectivity';
+import { keptCounts } from '../offline/keptCounts';
 import {
   clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
 } from '../offline/session';
+import { clearSearchMemo } from '../offline/search';
 import { clearKnown, ownerKey } from './alertStore';
 import { resolveDeviceId } from './deviceId';
+import { lastLogOut, tellLogOut } from './loggedOut';
 
 interface SessionUser {
   id: string;
@@ -173,7 +176,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Every replacement of the session goes through here; in-place edits (the flag, company settings) do not. */
   /** Final review Minor 4 (D-167): the user whose requests the recent request ids are. */
   const idsUser = useRef<string | null>(null);
+  /** The Log out on this device that was the last one when this user's session began here. */
+  const outBefore = useRef('');
   const acceptAs = useCallback((next: Session | null) => {
+    if (next && next.user.id !== currentSession.current?.user.id) outBefore.current = lastLogOut();
     // The same object twice (two callers sharing one single-flight refresh) is one session, one generation.
     if (next !== currentSession.current) {
       currentSession.current = next;
@@ -556,6 +562,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const userId = currentSession.current?.user.id;
+    /** This session had ended already: another one of the user replaced it, perhaps in a window here, which keeps its counts. */
+    let replaced = false;
     try {
       // Through authedFetch so an expired token is refreshed first: the server
       // clears the refresh cookie on logout, and a failed call would leave it
@@ -566,9 +575,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // the session itself, the cookie may still be valid (no connection, a server error): the next
       // online boot signs it out instead of restoring it.
       if (!isAuthRefusal(error)) void setLogoutPending(true);
+      replaced = error instanceof ApiError && error.code === ERROR_CODES.SESSION_REPLACED;
     } finally {
       acceptAs(null);
       setOffline(false);
+      // D-246: asked about (SignOutButton). A session that ends by itself leaves them for its user's next one.
+      if (userId && !replaced) {
+        keptCounts.drop(userId);
+        tellLogOut(userId);
+      }
       // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
       void clearSessionData();
       // M18 T10 review M1 (D-167): the next user's problem report must not quote this user's requests.
@@ -578,6 +593,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setNotice((current) => (quiet || current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }
   }, [authedFetch, setOffline, acceptAs]);
+
+  // D-246: logged out in another tab. That one has cleared the device, for whoever may have signed in since: here only what
+  // this tab holds goes. Looked at on the way back to it too, for a tab the phone had put to sleep.
+  useEffect(() => {
+    const check = () => {
+      const userId = currentSession.current?.user.id;
+      const last = lastLogOut();
+      if (!userId || last === outBefore.current || !last.startsWith(`${userId}.`)) return;
+      acceptAs(null);
+      setOffline(false);
+      setNotice(null);
+      clearSearchMemo();
+      clearRecentRequestIds();
+    };
+    window.addEventListener('storage', check);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('storage', check);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [acceptAs, setOffline]);
 
   const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => {
     setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));

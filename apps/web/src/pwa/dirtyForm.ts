@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * A module-level count of mounted forms with unsaved input (D-047): the movement forms, and the signed-out forms
@@ -52,19 +52,64 @@ export function useDirtyForm(dirty: boolean): void {
   }, [dirty]);
 }
 
-/** The forms that ask before they are left (`useUnsavedChanges`), while they have something to lose: Log out asks for them. */
-let askingForms = 0;
+/** A form that asks before it is left. `settling`: a save of its own is on its way; undefined when it does not save by itself. */
+interface AskingForm { settling: boolean | undefined; /** Something is still unsaved in it: asked as it goes. */ holds?: () => boolean }
 
-export function asksBeforeLeaving(): boolean {
-  return askingForms > 0;
+/** The forms that ask before they are left (`useUnsavedChanges`), while they have something to lose: Log out asks for them. */
+const askingForms = new Set<AskingForm>();
+/** Forms that saved by themselves and went with something unsaved: what they saved to was closed under them. */
+let lost = 0;
+export const lostForms = (): number => lost;
+const askingListeners = new Set<() => void>();
+const askingChanged = () => askingListeners.forEach((listener) => listener());
+
+/** Nothing would be lost; or all that would is being saved; or it must be asked about. */
+export function leaving(): 'free' | 'saving' | 'asks' {
+  const forms = [...askingForms];
+  return forms.length === 0 ? 'free' : forms.every((form) => form.settling) ? 'saving' : 'asks';
 }
 
-export function useAsksBeforeLeaving(active: boolean): void {
+/** Every form with something to lose saves by itself, so the question goes once it has. */
+export function savesItself(): boolean {
+  return askingForms.size > 0 && [...askingForms].every((form) => form.settling !== undefined);
+}
+
+/** Calls `listener` whenever `leaving()` may have changed. */
+export function onLeavingChange(listener: () => void): () => void {
+  askingListeners.add(listener);
+  return () => { askingListeners.delete(listener); };
+}
+
+/** Once no form is waiting for its own save alone. */
+export function saveSettled(): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (leaving() === 'saving') return;
+      stop();
+      resolve();
+    };
+    const stop = onLeavingChange(check);
+    check();
+  });
+}
+
+export function useAsksBeforeLeaving(active: boolean, settling?: boolean, holds?: () => boolean): void {
+  const form = useRef<AskingForm>({ settling });
+  // Before the effect that counts the form in, so that it is never counted with an old state.
+  useEffect(() => {
+    form.current.settling = settling;
+    form.current.holds = holds;
+    askingChanged();
+  }, [settling, holds]);
   useEffect(() => {
     if (!active) return undefined;
-    askingForms += 1;
+    const mine = form.current;
+    askingForms.add(mine);
+    askingChanged();
     return () => {
-      askingForms -= 1;
+      askingForms.delete(mine);
+      if (mine.holds?.()) lost += 1;
+      askingChanged();
     };
   }, [active]);
 }

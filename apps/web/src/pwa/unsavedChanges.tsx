@@ -18,12 +18,13 @@ export { suppressUnloadWarning } from './dirtyForm';
  *
  * A form that saves by itself passes `settling`, true while a save is on its way: a link pressed meanwhile waits for it, and
  * is followed as soon as nothing is left unsaved. It is asked about only when something is. A form that does not pass it asks
- * until it is answered.
+ * until it is answered. `holds` says whether something is still unsaved as such a form goes: then it was not all saved.
+ * `onLeave` runs when the person answers that it may be lost: a form that keeps its input on the device lets go of it then.
  *
- * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out asks the same
- * question (SignOutButton); a session that ends by itself does not.
+ * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out waits for a save
+ * and asks the same question (SignOutButton); a session that ends by itself does not.
  */
-export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLeave(): void; guard: ReactNode } {
+export function useUnsavedChanges(dirty: boolean, settling?: boolean, holds?: () => boolean, onLeave?: () => void): { allowLeave(): void; guard: ReactNode } {
   useDirtyForm(dirty);
   const { session } = useAuth();
   const [allowed, setAllowed] = useState(false);
@@ -31,7 +32,7 @@ export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLe
   // React commits the `allowed` state, and the router asks its blocker synchronously inside navigate().
   const allowedRef = useRef(false);
   const active = dirty && !allowed && session !== null;
-  useAsksBeforeLeaving(active);
+  useAsksBeforeLeaving(active, settling, holds);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -50,22 +51,22 @@ export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLe
     setAllowed(true);
   }, []);
 
-  return { allowLeave, guard: <UnsavedChangesGuard when={active} leaveAllowed={allowedRef} settling={settling} /> };
+  return { allowLeave, guard: <UnsavedChangesGuard when={active} leaveAllowed={allowedRef} settling={settling} onLeave={onLeave} /> };
 }
 
-interface GuardProps { when: boolean; leaveAllowed?: { readonly current: boolean }; settling?: boolean }
+interface GuardProps { when: boolean; leaveAllowed?: { readonly current: boolean }; settling?: boolean; onLeave?: () => void }
 
 /**
  * Asks before an in-app navigation to another path while `when` holds. Renders nothing outside a data router, so a
  * form under a test's MemoryRouter behaves as before. `leaveAllowed`, when given, is read at the moment of the
  * navigation (see useUnsavedChanges).
  */
-export function UnsavedChangesGuard({ when, leaveAllowed, settling }: GuardProps) {
+export function UnsavedChangesGuard({ when, leaveAllowed, settling, onLeave }: GuardProps) {
   const dataRouter = useContext(UNSAFE_DataRouterContext);
-  return dataRouter ? <BlockerPrompt when={when} leaveAllowed={leaveAllowed} settling={settling} /> : null;
+  return dataRouter ? <BlockerPrompt when={when} leaveAllowed={leaveAllowed} settling={settling} onLeave={onLeave} /> : null;
 }
 
-function BlockerPrompt({ when, leaveAllowed, settling }: GuardProps) {
+function BlockerPrompt({ when, leaveAllowed, settling, onLeave }: GuardProps) {
   const { t } = useTranslation('common');
   const whenRef = useRef(when);
   // A layout effect, so the ref is current before any passive effect of the same commit navigates (RequireAuth's
@@ -107,7 +108,7 @@ function BlockerPrompt({ when, leaveAllowed, settling }: GuardProps) {
       confirm={t('unsaved.leave')}
       confirmVariant="danger"
       onCancel={() => blocker.reset()}
-      onConfirm={() => blocker.proceed()}
+      onConfirm={() => { onLeave?.(); blocker.proceed(); }}
     />
   );
 }

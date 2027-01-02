@@ -7,7 +7,7 @@ import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone, zonedDayBounds } from '@raseed/shared';
-import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 import { movementTags } from './movementTags';
@@ -460,6 +460,26 @@ describe('MovementEntry', () => {
       await submit(u);
       await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: 'Choose a valid date.' })).toBeInTheDocument());
       expect(within(summaryOf()).getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('nothing on the form can be changed while it is sent; when the send fails, it comes back as it was (D-246)', async () => {
+      const u = userEvent.setup();
+      const answer = deferred<ReturnType<typeof reply>>();
+      const mock = open('STOREKEEPER', { '/movements/receipt': () => answer.promise });
+      await pickCement(u);
+      setQty('4');
+      await u.type(screen.getByLabelText(/^Quantity/), '{Enter}');
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      const off = [screen.getByLabelText(/^Quantity/), screen.getByLabelText('Project'), screen.getByLabelText('Supplier'), screen.getByLabelText('Date'), screen.getByRole('radio', { name: 'Issue' })];
+      for (const control of off) expect(control).toBeDisabled();
+      // A browser takes the focus off a field that is turned off.
+      act(() => (document.activeElement as HTMLElement).blur());
+      await act(async () => answer.resolve(reply(500, { code: 'INTERNAL' })));
+      expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      for (const control of off) expect(control).toBeEnabled();
+      expect(screen.getByLabelText(/^Quantity/)).toHaveValue('4');
+      // Back where it was: Enter in the quantity sent it.
+      expect(screen.getByLabelText(/^Quantity/)).toHaveFocus();
     });
 
     it('a refused tag and a custom field error are listed, each with its field label', async () => {
@@ -1176,6 +1196,62 @@ describe('MovementEntry', () => {
       expect(bodyOf(posts(mock, '/movements/return-from-site')[0])).not.toHaveProperty('sourceMovementId');
     });
 
+    describe('a return dated before the issue it comes from', () => {
+      const WRONG = 'A return cannot be dated before the issue it comes from.';
+      /** An issue of `issuedAgo` days ago, and a return from it dated four days ago. */
+      async function returned(issuedAgo: number, answer: Reply) {
+        const mock = open('STOREKEEPER', { [ISSUES]: reply(200, [{ id: ISSUE_1, occurredAt: new Date(Date.now() - issuedAgo * 86_400_000).toISOString(), qty: '10', returnedQty: '0', returnableQty: '10', block: null, element: null }]), '/movements/return-from-site': answer });
+        const u = userEvent.setup();
+        await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
+        await pickCement(u);
+        await u.selectOptions(await screen.findByLabelText('Returning from'), ISSUE_1);
+        setQty('2');
+        await u.selectOptions(screen.getByLabelText('Reason'), 'DAMAGED');
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10) } });
+        await submit(u);
+        return { mock, u };
+      }
+
+      it('is said on its date before anything is sent, and goes with the date put right', async () => {
+        const { mock, u } = await returned(2, created('RETURN_FROM_SITE'));
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        expect(screen.getByRole('link', { name: WRONG })).toHaveAttribute('href', '#movement-date');
+        expect(posts(mock, '/movements/return-from-site')).toHaveLength(0);
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } });
+        expect(screen.queryByText(WRONG)).toBeNull();
+        await submit(u);
+        await waitFor(() => expect(posts(mock, '/movements/return-from-site')).toHaveLength(1));
+      });
+
+      it('stays said when another issue is chosen that is later than the return too, and goes with one that is not', async () => {
+        const [LATE, LATER, EARLY] = ['1', '2', '3'].map((n) => `44444444-4444-4444-8444-44444444444${n}`) as [string, string, string];
+        const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+        const issue = (id: string, ago: number) => ({ id, occurredAt: day(ago), qty: '10', returnedQty: '0', returnableQty: '10', block: null, element: null });
+        open('STOREKEEPER', { [ISSUES]: reply(200, [issue(LATE, 1), issue(LATER, 2), issue(EARLY, 6)]) });
+        const u = userEvent.setup();
+        await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
+        await pickCement(u);
+        const from = await screen.findByLabelText('Returning from');
+        await u.selectOptions(from, LATER);
+        setQty('2');
+        await u.selectOptions(screen.getByLabelText('Reason'), 'DAMAGED');
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: day(4).slice(0, 10) } });
+        await submit(u);
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        await u.selectOptions(from, LATE);
+        expect(screen.getAllByText(WRONG)).toHaveLength(2);
+        await u.selectOptions(from, EARLY);
+        expect(screen.queryByText(WRONG)).toBeNull();
+      });
+
+      it('refused by the server for its date alone, is not called a future one', async () => {
+        // The issue was corrected to a later day after the list was read.
+        await returned(6, reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'occurredAt', code: 'custom' }] } }));
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        expect(screen.queryByText('The date cannot be in the future.')).toBeNull();
+      });
+    });
+
     it('picking a source issue shows its returnable quantity with Western digits in Arabic', async () => {
       await setLocale('ar');
       open('STOREKEEPER', { [ISSUES]: issues });
@@ -1616,6 +1692,13 @@ describe('MovementEntry', () => {
       expect(await screen.findByRole('link', { name: "Block: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-block');
       expect(screen.getAllByText("This value isn't in the project's list. Choose one from the list.")).toHaveLength(1);
       expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
+      // Another field changed: this one is still wrong.
+      await u.type(screen.getByLabelText('Supervisor'), 'Ann');
+      expect(screen.getByLabelText('Block')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('link', { name: /^Block:/ })).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Block'), '');
+      expect(screen.getByLabelText('Block')).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByRole('link', { name: /^Block:/ })).toBeNull();
     });
 
     describe('in the correct mode', () => {

@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AppShell } from '../components/shell/AppShell';
 import { CountStatusBadge } from '../components/stock-count/CountStatusBadge';
+import { OutOfReach } from '../components/stock-count/LeftCounts';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -20,22 +21,29 @@ import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { RetryButton } from '../components/ui/RetryButton';
 import { SelectField } from '../components/ui/SelectField';
+import { keptCounts } from '../offline/keptCounts';
 
 /** The stock counts the reader's scope reaches, newest first (D-243). The stores manager starts one from here. */
 export function StockCounts() {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
-  const canStart = useAuth().session?.user.role === Role.STORES_MANAGER;
+  const user = useAuth().session?.user;
+  const userId = user?.id;
+  const canStart = user?.role === Role.STORES_MANAGER;
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const [rows, setRows] = useState<StockCountSummary[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The stock counts that counts waited for here as the list was read. */
+  const [keptBefore, setKeptBefore] = useState<string[]>([]);
   const [more, setMore] = useState(false);
   const [starting, setStarting] = useState(false);
 
   const load = useCallback(async (after?: string) => {
+    // Before the list: a stock count begun meanwhile is not out of reach because it is not in it.
+    if (!after) setKeptBefore(userId ? keptCounts.countsOf(userId) : []);
     try {
       const page = await api.listStockCounts(after ? { cursor: after } : {});
       setRows((current) => (after && current ? [...current, ...page.items] : page.items));
@@ -44,9 +52,13 @@ export function StockCounts() {
     } catch (failure) {
       setError(forError(failure));
     }
-  }, [api, forError]);
+  }, [api, forError, userId]);
   useEffect(() => { void load(); }, [load]);
 
+  /** Counts of a stock count that wait on this device: opening it sends them (D-246). */
+  const waiting = (id: string) => (user ? Object.keys(keptCounts.of(user.id, id).drafts).length : 0);
+  // Once every stock count in reach is here, the others that counts wait for are out of it.
+  const away = rows && cursor === null && !error ? keptBefore.filter((id) => !rows.some((row) => row.id === id)) : [];
   const loading = rows === null && error === null;
   return (
     <AppShell>
@@ -64,6 +76,7 @@ export function StockCounts() {
           </div>
         )}
         {loading && <LoadingStatus />}
+        <OutOfReach countIds={away} />
         {rows?.length === 0 && !error && (
           <Card><EmptyState title={t('empty')} body={t(canStart ? 'start.body' : 'emptyView')} /></Card>
         )}
@@ -77,6 +90,7 @@ export function StockCounts() {
                     <span className="block text-xs text-ink-muted">
                       <bdi>{dayInZone(row.createdAt, timeZone)}</bdi> · {t('progress', { counted: formatInt(row.counted, locale), total: formatInt(row.total, locale) })}
                     </span>
+                    {waiting(row.id) > 0 && <span className="block text-sm text-warning-700">{t('waiting', { n: formatInt(waiting(row.id), locale) })}</span>}
                   </span>
                   <span className="shrink-0"><CountStatusBadge status={row.status} /></span>
                 </Link>
