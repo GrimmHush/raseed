@@ -35,6 +35,29 @@ and sent the same entries again for ever. Nothing was lost or doubled (the ids a
 
 **Consequences.** A field made required after the phone last read the company's fields is still refused when the entry syncs, and then shown.
 
+## D-242 — Purchases by supplier joins the spellings of one name, and the supplier field suggests names (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-031 and D-032.
+
+**Context.** A receipt could name its supplier, but nothing added up what was bought from whom. The name is free text, so one firm is written in
+several ways.
+
+**Decision.**
+- **`PURCHASES` is a period report** for the accountant, the stores manager and management: live receipts by supplier, then item. Returns to suppliers
+  are not taken off, and a note says so.
+- **Spellings are joined by a key** (`supplierKey`): the search fold, without spaces, punctuation and invisible marks. The most used spelling in the
+  report is shown, then the latest, and a note names what was joined. Nothing stored changes. Different words stay apart ("Bamburi" and "Bamburi Ltd").
+  Cost if wrong: two firms whose names differ only in punctuation share a row, and the note shows it.
+- **A receipt without a price is counted, and its value is blank, never 0.00.** The report is provisional when a receipt in it has no price, not when one
+  elsewhere does.
+- **The count is of receipt lines and is named so.** A delivery of three items is three lines. The API field stays `receipts`.
+- **Highest value first, "No supplier" last.** Cost if wrong: a supplier is harder to find by name.
+- **The supplier field suggests the names already used in the project.** Any other can be typed. Offline, or on a failure, there are none and nothing
+  says so.
+
+**Consequences.** The shown spelling can differ between two periods or projects. There is no supplier list to maintain.
+
 ## D-241 — All movements in one list (M38)
 
 **Date:** 2027-01-01

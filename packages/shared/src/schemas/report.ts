@@ -8,6 +8,7 @@ export const PERIOD_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>
   ReportId.CONSUMPTION,
   ReportId.TRANSFERS,
   ReportId.RETURNS,
+  ReportId.PURCHASES,
   ReportId.AUDIT_LOG,
   ReportId.ASSET_ASSIGNMENTS,
 ]);
@@ -45,6 +46,7 @@ export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
   [ReportId.PLAN_VS_ACTUAL]: ALL_ROLES,
   [ReportId.TRANSFERS]: ALL_ROLES,
   [ReportId.RETURNS]: ALL_ROLES,
+  [ReportId.PURCHASES]: FINANCIAL,
   [ReportId.AUDIT_LOG]: [Role.MANAGEMENT],
   [ReportId.ASSETS]: [Role.STORES_MANAGER, Role.MANAGEMENT],
   [ReportId.ASSET_ASSIGNMENTS]: [Role.STORES_MANAGER, Role.MANAGEMENT],

@@ -251,7 +251,7 @@ describe('Reports', () => {
   it('lists only the reports the role may run: no audit log for the stores manager, the asset reports instead', async () => {
     open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
     await screen.findByLabelText('Report');
-    expect(optionNames()).toEqual(['Stock on hand', 'Stock valuation', 'Fast and slow movers', 'Consumption', 'Plan vs actual', 'Transfers', 'Returns', 'Asset register', 'Asset assignments']);
+    expect(optionNames()).toEqual(['Stock on hand', 'Stock valuation', 'Fast and slow movers', 'Consumption', 'Plan vs actual', 'Transfers', 'Returns', 'Purchases by supplier', 'Asset register', 'Asset assignments']);
   });
 
   it('lists the audit log for management, and valuation and movers not for a storekeeper', async () => {
@@ -344,6 +344,39 @@ describe('Reports', () => {
     expect(within(totals).getByText('864,150.00')).toBeInTheDocument();
     expect(screen.getByTestId('provisional-badge')).toBeInTheDocument();
     expect(screen.getByText('Cumulative to date.')).toBeInTheDocument();
+  });
+
+  it('purchases by supplier: on a phone each row is a card with its labels, an unpriced value is left out, the total keeps its place (D-242)', async () => {
+    open('ACCOUNTANT', P1, {
+      '/reports/PURCHASES': reply(200, result({
+        id: 'PURCHASES', title: 'Purchases by supplier', provisional: true,
+        columns: [
+          { key: 'supplier', label: 'Supplier', kind: 'text' }, { key: 'code', label: 'Code', kind: 'text' }, { key: 'name', label: 'Item', kind: 'text' },
+          { key: 'unit', label: 'Unit', kind: 'text' }, { key: 'receipts', label: 'Receipt lines', kind: 'int' }, { key: 'qty', label: 'Quantity', kind: 'qty' },
+          { key: 'value', label: 'Value', kind: 'money' }, { key: 'unpricedReceipts', label: 'Without a price', kind: 'int' },
+        ],
+        rows: [
+          { rowKind: 'ITEM', supplier: 'Bamburi', itemId: 'i1', code: 'CEM-01', name: 'Cement', unit: 'bag', receipts: '2', qty: '30', value: null, unpricedReceipts: '2' },
+          { rowKind: 'SUBTOTAL', supplier: 'Bamburi', itemId: null, code: null, name: 'Subtotal', unit: null, receipts: '2', qty: null, value: null, unpricedReceipts: '2' },
+        ],
+        totals: { receipts: '2', unpricedReceipts: '2' },
+        notes: ['Goods returned to suppliers are not taken off.'],
+      })),
+    }, '/reports?report=PURCHASES');
+    const table = await screen.findByRole('table', { name: /Purchases by supplier/ });
+    const [, item, subtotal] = within(table).getAllByRole('row');
+    const cells = within(item!).getAllByRole('cell');
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Supplier', null, null, 'Unit', 'Receipt lines', 'Quantity', 'Value', 'Without a price']);
+    // Blank, not 0.00, and no empty label on the card.
+    expect(cells[6]).toHaveTextContent(/^$/);
+    expect(cells[6]!.className).toContain('hidden sm:table-cell');
+    expect(within(item!).getByRole('link', { name: 'Cement' })).toHaveAttribute('href', '/items/i1/card');
+    expect(subtotal).toHaveAttribute('data-row-kind', 'SUBTOTAL');
+    const totals = within(screen.getByTestId('totals-row')).getAllByRole('cell');
+    expect(totals[0]).toHaveTextContent('Total');
+    expect(totals[4]).toHaveTextContent(/^2$/);
+    expect(totals[6]).toHaveTextContent(/^$/);
+    expect(screen.getByTestId('provisional-badge')).toBeInTheDocument();
   });
 
   it('money column headers carry the company currency', async () => {

@@ -37,6 +37,14 @@ Routes are written without the `/api` prefix the web origin adds.
 - `POST /sync/commands`: a result refused with `CUSTOM_FIELD_INVALID` carries its `{ key, reason }` list in `details.fields`, as the online
   endpoints do. It was in `fields`, which holds only `{ path, code }`.
 
+### Purchases by supplier (D-242)
+
+`CLIENT_LEVEL` stays 2.
+
+- New report `GET /reports/PURCHASES` (and `.pdf`, `.xlsx`): `from` and `to` required, `projectId` optional; accountant, stores manager, management.
+  `receipts` counts receipt lines, one per item received.
+- New route `GET /movements/suppliers?projectId=`, answering `{ suppliers: string[] }`; storekeeper, stores manager.
+
 ### All movements in one list (D-241)
 
 `CLIENT_LEVEL` stays 2.
