@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -162,6 +162,29 @@ describe('TransferNew', () => {
     const [first, second] = posts(mock).map(bodyOf);
     expect(first!.clientCommandId).toMatch(/^[0-9a-f-]{36}$/);
     expect(second!.clientCommandId).toBe(first!.clientCommandId);
+  });
+
+  it('nothing on the form can be changed while it is sent; when the send fails, it comes back as it was (D-246)', async () => {
+    const u = userEvent.setup();
+    const answer = deferred<ReturnType<typeof reply>>();
+    const mock = open('STORES_MANAGER', { '/transfers': () => answer.promise });
+    await u.selectOptions(await screen.findByLabelText('From project'), P1);
+    await within(screen.getByLabelText('To project')).findByRole('option', { name: 'Kilimani' });
+    await u.selectOptions(screen.getByLabelText('To project'), P2);
+    await pickCement(u);
+    const qty = screen.getByLabelText('Quantity');
+    fireEvent.change(qty, { target: { value: '5' } });
+    const send = screen.getByRole('button', { name: 'Dispatch' });
+    await u.click(send);
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    const off = [qty, ...['From project', 'To project', 'Date', 'Document number (optional)', 'Note (optional)'].map((name) => screen.getByLabelText(name)), screen.getByRole('button', { name: 'Add item' })];
+    for (const control of off) expect(control).toBeDisabled();
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => answer.resolve(reply(500, { code: 'INTERNAL' })));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    for (const control of off) expect(control).toBeEnabled();
+    expect(qty).toHaveValue('5');
+    expect(send).toHaveFocus();
   });
 
   it('a changed form gets a new clientCommandId (a different transfer)', async () => {

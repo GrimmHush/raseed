@@ -156,6 +156,24 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(await listIssues('u')).toEqual([]);
   });
 
+  it('Edit and retry of an issue refused for its block names it at the top and marks the field, until it is changed (D-246)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }, { qty: '3', block: 'Block Z' });
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    const block = await screen.findByLabelText('Block');
+    expect(block).toHaveAttribute('aria-invalid', 'true');
+    const named = { name: "Block: This value isn't in the project's list. Choose one from the list." };
+    expect(screen.getByRole('link', named)).toHaveAttribute('href', '#movement-block');
+    fireEvent.change(block, { target: { value: 'Block A' } });
+    expect(block).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('link', named)).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    expect((await listMine('u'))[0]!.payload).toMatchObject({ block: 'Block A' });
+  });
+
   it('Edit and retry of a PRICE_NOT_ALLOWED receipt hides the price and re-queues none, though the cached project still allows prices (O3, D-106)', async () => {
     // A stale snapshot: the project allowed storekeeper prices when it was cached; the server has since refused the price.
     await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] }));

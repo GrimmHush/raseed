@@ -20,8 +20,8 @@ export { suppressUnloadWarning } from './dirtyForm';
  * is followed as soon as nothing is left unsaved. It is asked about only when something is. A form that does not pass it asks
  * until it is answered.
  *
- * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out asks the same
- * question (SignOutButton); a session that ends by itself does not.
+ * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out waits for a save
+ * and asks the same question (SignOutButton); a session that ends by itself does not.
  */
 export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLeave(): void; guard: ReactNode } {
   useDirtyForm(dirty);
@@ -31,7 +31,7 @@ export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLe
   // React commits the `allowed` state, and the router asks its blocker synchronously inside navigate().
   const allowedRef = useRef(false);
   const active = dirty && !allowed && session !== null;
-  useAsksBeforeLeaving(active);
+  useAsksBeforeLeaving(active, settling);
 
   useEffect(() => {
     if (!active) return undefined;

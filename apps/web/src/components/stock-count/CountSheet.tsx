@@ -27,6 +27,8 @@ const PAGE = 100;
 const RESEND_MS = 15_000;
 /** Keys that move the caret: the number in the box is being changed, not typed anew. */
 const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+/** A caret that moves this long after a press or the focus was moved by the person; sooner, by the browser (Safari, after the click). */
+const SETTLED_MS = 700;
 /** A press on a button must not take the focus from the box first: leaving it saves, and what that moves swallows the press. */
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
@@ -262,8 +264,13 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
   // Safari puts the caret down after the click is over, and the other browsers drop a selection that is pressed on. The
   // press that brought the person here leaves the box 'entered'; the next one places the caret, to change the number in it.
   const entered = useRef<'entered' | 'pressed' | null>(null);
-  // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left.
+  /** When the box was last pressed or given the focus. */
+  const touched = useRef(0);
+  const touch = () => { touched.current = Date.now(); };
+  // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left. What is in
+  // the box may be half a number, so it is not saved until the box itself is left; the line says so.
   const away = useRef(false);
+  const [interrupted, setInterrupted] = useState(false);
   const shown = draft ?? countedQty ?? '';
   // The answer to a save may write the number in a shorter form under the person who came back to it.
   useLayoutEffect(() => {
@@ -276,7 +283,13 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
     entered.current = null;
     onType(westernDigits(box.value));
   }
+  /** A phone's handles move the caret without a press or a key. */
+  function caretMoved(box: HTMLInputElement) {
+    const whole = box.selectionStart === 0 && box.selectionEnd === box.value.length;
+    if (!whole && Date.now() - touched.current > SETTLED_MS) entered.current = null;
+  }
   function pressed() {
+    touch();
     entered.current = entered.current === 'entered' ? 'pressed' : null;
     setTimeout(() => {
       const box = input.current;
@@ -314,12 +327,25 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
               onInput={typed}
               onChange={(event) => onType(westernDigits(event.target.value))}
               onFocus={(event) => {
-                if (!away.current) { entered.current = 'entered'; event.currentTarget.select(); }
+                touch();
+                if (away.current) {
+                  // The press that comes back is not the second one.
+                  if (entered.current !== null) entered.current = 'entered';
+                } else {
+                  entered.current = 'entered';
+                  event.currentTarget.select();
+                  onEnter();
+                }
                 away.current = false;
-                onEnter();
               }}
+              onPointerUp={touch}
               onClick={pressed}
-              onBlur={(event) => { away.current = document.activeElement === event.currentTarget; onLeave(); }}
+              onSelect={(event) => caretMoved(event.currentTarget)}
+              onBlur={(event) => {
+                away.current = document.activeElement === event.currentTarget;
+                setInterrupted(away.current);
+                if (!away.current) onLeave();
+              }}
               onKeyDown={(event) => {
                 if (CARET_KEYS.has(event.key)) entered.current = null;
                 onKeyDown(event);
@@ -345,7 +371,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
             <Button variant="ghost" size="sm" onClick={onTheirs}>{t('sheet.theirs')}</Button>
           </div>
         )}
-        {mark === undefined && unsaved && <p className="text-sm text-warning-700">{t('sheet.unsaved')}</p>}
+        {mark === undefined && (unsaved || (interrupted && draft !== undefined)) && <p className="text-sm text-warning-700">{t('sheet.unsaved')}</p>}
         {mark === undefined && draft === undefined && countedBy && countedAt && (
           <p className="text-xs text-ink-muted">
             {t('sheet.by', { name: `⁨${countedBy.name}⁩`, when: `⁦${dayInZone(countedAt, zone)} ${timeInZone(countedAt, zone)}⁩` })}

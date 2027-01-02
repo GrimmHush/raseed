@@ -462,6 +462,26 @@ describe('MovementEntry', () => {
       expect(within(summaryOf()).getAllByRole('link')).toHaveLength(1);
     });
 
+    it('nothing on the form can be changed while it is sent; when the send fails, it comes back as it was (D-246)', async () => {
+      const u = userEvent.setup();
+      const answer = deferred<ReturnType<typeof reply>>();
+      const mock = open('STOREKEEPER', { '/movements/receipt': () => answer.promise });
+      await pickCement(u);
+      setQty('4');
+      await u.type(screen.getByLabelText(/^Quantity/), '{Enter}');
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      const off = [screen.getByLabelText(/^Quantity/), screen.getByLabelText('Project'), screen.getByLabelText('Supplier'), screen.getByLabelText('Date'), screen.getByRole('radio', { name: 'Issue' })];
+      for (const control of off) expect(control).toBeDisabled();
+      // A browser takes the focus off a field that is turned off.
+      act(() => (document.activeElement as HTMLElement).blur());
+      await act(async () => answer.resolve(reply(500, { code: 'INTERNAL' })));
+      expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      for (const control of off) expect(control).toBeEnabled();
+      expect(screen.getByLabelText(/^Quantity/)).toHaveValue('4');
+      // Back where it was: Enter in the quantity sent it.
+      expect(screen.getByLabelText(/^Quantity/)).toHaveFocus();
+    });
+
     it('a refused tag and a custom field error are listed, each with its field label', async () => {
       const u = userEvent.setup();
       const fields = reply(200, [

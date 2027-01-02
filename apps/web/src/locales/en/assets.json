@@ -74,6 +74,8 @@
   },
   "form": {
     "newTitle": "New asset",
+    "leave": "Close without saving?",
+    "leaveConfirm": "Close without saving",
     "editTitle": "Edit asset",
     "name": "Name",
     "category": "Category (optional)",

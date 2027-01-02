@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
@@ -126,6 +126,70 @@ describe('SignOutButton', () => {
       await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
       expect(callsTo(api, '/auth/logout')).toHaveLength(1);
       expect(await db.outbox.count()).toBe(1);
+    });
+
+    describe('that saves by itself', () => {
+      /** Leaving its box starts a save; the test says how that save ends. */
+      let end: (state: 'saved' | 'failed' | 'saving') => void = () => undefined;
+      function SelfSaving() {
+        const [state, setState] = useState<'typed' | 'saving' | 'saved' | 'failed'>('typed');
+        end = (next) => act(() => setState(next));
+        const { guard } = useUnsavedChanges(state !== 'saved', state === 'saving');
+        return <><input aria-label="Count" onBlur={() => setState('saving')} />{guard}</>;
+      }
+      const pressed = async () => {
+        const api = await signedInOn(<SelfSaving />);
+        await userEvent.click(screen.getByLabelText('Count'));
+        // Safari leaves the focus in the box when a button is pressed.
+        fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Log out' })).toHaveAttribute('aria-busy', 'true');
+        expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+        return api;
+      };
+
+      it('waits for the save on its way, then signs out without a question', async () => {
+        const api = await pressed();
+        end('saved');
+        await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+        expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      it('asks once that save has failed, and signs out if all is saved after all while it asks', async () => {
+        const api = await pressed();
+        end('failed');
+        await screen.findByRole('dialog', { name: LEAVE });
+        end('saving');
+        expect(screen.getByRole('dialog', { name: LEAVE })).toBeInTheDocument();
+        end('saved');
+        await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+        expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+      });
+
+      it('with entries waiting to sync, asks about those once it is saved', async () => {
+        await db.outbox.put(command('c1', 'u', 'Saif'));
+        const api = await pressed();
+        end('saved');
+        expect(await screen.findByRole('dialog')).toHaveTextContent('1 entry is waiting to sync');
+        expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+      });
+    });
+
+    it('any other form asks until it is answered, even when nothing is left unsaved meanwhile', async () => {
+      let clean: () => void = () => undefined;
+      function Typed() {
+        const [dirty, setDirty] = useState(true);
+        clean = () => act(() => setDirty(false));
+        return <>{useUnsavedChanges(dirty).guard}</>;
+      }
+      const api = await signedInOn(<Typed />);
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await screen.findByRole('dialog', { name: LEAVE });
+      clean();
+      expect(screen.getByRole('dialog', { name: LEAVE })).toBeInTheDocument();
+      expect(callsTo(api, '/auth/logout')).toHaveLength(0);
     });
 
     it('a page that only holds back an update, with nothing to lose, is not asked about', async () => {

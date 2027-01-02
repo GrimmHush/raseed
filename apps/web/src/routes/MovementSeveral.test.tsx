@@ -544,6 +544,15 @@ describe('MovementSeveral (D-240)', () => {
       expect(await listIssues('u')).toEqual([]);
     });
 
+    it('an issue refused for its floor names it at the top and marks the field (D-246)', async () => {
+      await seedReference();
+      await seedIssue({ code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'floor', value: '9' } }, 'ISSUE_LINES', { floor: '9' });
+      await openOffline(`/movements/several?retry=${ISSUE_ID}`);
+      const floor = await screen.findByLabelText('Floor');
+      expect(floor).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('link', { name: "Floor: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-floor');
+    });
+
     it('a price the project refuses is dropped from the retry', async () => {
       await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] } as never));
       await seedIssue({ code: 'PRICE_NOT_ALLOWED', details: { projectId: P1 } }, 'RECEIPT_LINES', { lines: [{ itemId: I1, qty: '4', unitPrice: '12' }] });

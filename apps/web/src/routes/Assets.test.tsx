@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -450,6 +450,50 @@ describe('Assets', () => {
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '7', '0', '0', '7', '1,500.50', '10,503.50']);
     const post = callsTo(mock, '/assets').find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
     expect(bodyOf(post)).toEqual({ name: 'Concrete mixer', unitPrice: '1500.5', totalQty: 7, serialNumbers: ['S1', 'S2'] });
+  });
+
+  describe('the asset form with something typed asks before it is closed or left (D-246)', () => {
+    const ASK = { name: 'Close without saving?' };
+    const form = () => screen.getByRole('dialog', { name: 'New asset' });
+    /** Escape, and a phone's Back: the dialog's own cancel event. */
+    const escape = () => fireEvent(form(), new Event('cancel', { cancelable: true }));
+    async function openForm() {
+      const user = userEvent.setup();
+      openList('STORES_MANAGER', { '/assets': reply(200, page([])) });
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      return user;
+    }
+
+    it('untouched, Cancel closes it at once', async () => {
+      const user = await openForm();
+      await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Escape and Cancel ask, one dialog at a time; staying keeps what was typed', async () => {
+      const user = await openForm();
+      await user.type(within(form()).getByLabelText('Name'), 'Mixer');
+      escape();
+      expect(screen.getAllByRole('dialog')).toEqual([await screen.findByRole('dialog', ASK)]);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(within(form()).getByLabelText('Name')).toHaveValue('Mixer');
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByRole('button', { name: 'Close without saving' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Back asks too', async () => {
+      const user = userEvent.setup();
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/assets': reply(200, page([])) });
+      const router = createMemoryRouter([{ path: '/', element: <h1>Home</h1> }, { path: '/assets', element: <Assets /> }], { initialEntries: ['/', '/assets'] });
+      render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      await user.type(within(form()).getByLabelText('Name'), 'Mixer');
+      await act(() => router.navigate(-1));
+      await user.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+      expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
   });
 
   it('a total over the cap names the 1,000,000 maximum, in each language, and sends nothing', async () => {

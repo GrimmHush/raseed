@@ -36,6 +36,7 @@ import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
+import { useFocusBack } from '../components/ui/useFocusBack';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -66,15 +67,6 @@ function onEnter(event: KeyboardEvent<HTMLFormElement>) {
     next.focus();
     next.select();
   } else event.currentTarget.querySelector<HTMLElement>('button[type="submit"]')?.focus();
-}
-
-/** The form is off while it is sent, and that took the focus from the button (`id`): it goes back there when the send fails. */
-function useFocusBack(saving: boolean, id: string) {
-  const wasSaving = useRef(false);
-  useEffect(() => {
-    if (wasSaving.current && !saving && document.activeElement === document.body) document.getElementById(id)?.focus({ preventScroll: true });
-    wasSaving.current = saving;
-  }, [saving, id]);
 }
 
 /**

@@ -18,6 +18,8 @@ import { ApiError } from '../api/client';
 import { useApi, type Asset, type Project } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
+import { ConfirmDialog } from './ConfirmDialog';
 import { instantFor } from './movementBody';
 import { ReadOnlyReason } from './ReadOnlyReason';
 import { westernDigits } from './westernDigits';
@@ -40,7 +42,9 @@ export function InactiveBadge() {
 }
 
 /** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */
-export function Modal({ title, onClose, onSubmit, children, confirm, saving, check }: {
+export function Modal({ open = true, title, onClose, onSubmit, children, confirm, saving, check }: {
+  /** False while a question of its own stands in its place; what was typed is kept. */
+  open?: boolean;
   title: string;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -52,7 +56,7 @@ export function Modal({ title, onClose, onSubmit, children, confirm, saving, che
 }) {
   const { t } = useTranslation('common');
   return (
-    <Dialog open onClose={onClose} title={title}>
+    <Dialog open={open} onClose={onClose} title={title}>
       <form onSubmit={onSubmit} {...check} noValidate className="space-y-4">
         {children}
         <ReadOnlyReason />
@@ -264,6 +268,12 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   const [serials, setSerials] = useState((details?.serialNumbers ?? []).join('\n'));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // D-246: what was typed is not lost to an Escape, a phone's Back or a slip on Cancel.
+  const typed = [name, category, unitPrice, totalQty, notes, serials].join('\0');
+  const [opened] = useState(typed);
+  const dirty = typed !== opened;
+  const { guard } = useUnsavedChanges(dirty);
+  const [asking, setAsking] = useState(false);
 
   const parseForm = () => {
     const qtyText = westernDigits(totalQty).trim();
@@ -311,7 +321,8 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   }
 
   return (
-    <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
+    <>
+    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty && !saving ? setAsking(true) : onClose())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
       <Field id="asset-name" label={t('form.name')} required error={errors.name}>
         <Input name="name" className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
@@ -335,5 +346,10 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
         {errors.serialNumbers && <FieldError id="asset-serials-error">{errors.serialNumbers}</FieldError>}
       </div>
     </Modal>
+    {asking && (
+      <ConfirmDialog title={t('form.leave')} body={tc('unsaved.body')} confirm={t('form.leaveConfirm')} confirmVariant="danger" onCancel={() => setAsking(false)} onConfirm={onClose} />
+    )}
+    {guard}
+    </>
   );
 }

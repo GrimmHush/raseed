@@ -111,6 +111,7 @@ describe('StockCountDetail', () => {
       const cement = await box<HTMLInputElement>(/CEM-01/);
       await userEvent.click(cement);
       cement.setSelectionRange(1, 1);
+      fireEvent(document, new Event('selectionchange'));
       await userEvent.keyboard('5');
       expect(cement).toHaveValue('5');
       await userEvent.keyboard('0{Enter}');
@@ -124,6 +125,28 @@ describe('StockCountDetail', () => {
       await userEvent.click(sand);
       await userEvent.keyboard('{ArrowRight}7');
       expect(sand).toHaveValue('127');
+    });
+
+    it('a caret moved by hand in the number (a phone\'s handle) changes that number; one the browser puts down after a slow press does not', async () => {
+      open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '125'), countedLine(SAND, '12')] })), [LINES]: saves });
+      const cement = await box<HTMLInputElement>(/CEM-01/);
+      await userEvent.click(cement);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+      later(5_000);
+      cement.setSelectionRange(1, 1);
+      fireEvent(document, new Event('selectionchange'));
+      await userEvent.keyboard('0');
+      expect(cement).toHaveValue('1025');
+
+      const sand = await box<HTMLInputElement>(/SND-01/);
+      act(() => sand.focus());
+      later(5_000);
+      fireEvent.pointerUp(sand);
+      sand.setSelectionRange(2, 2);
+      fireEvent(document, new Event('selectionchange'));
+      fireEvent.click(sand);
+      await userEvent.keyboard('7');
+      expect(sand).toHaveValue('7');
     });
 
     it('a saved number written shorter under the person who came back to its box is still replaced', async () => {
@@ -166,7 +189,7 @@ describe('StockCountDetail', () => {
       await userEvent.type(cement, '97');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        fireEvent.blur(cement);
+        act(() => cement.blur());
         await act(() => vi.advanceTimersByTimeAsync(2_000));
         expect(screen.queryByText('Not saved yet')).toBeNull();
         await act(() => vi.advanceTimersByTimeAsync(2_000));
@@ -301,16 +324,40 @@ describe('StockCountDetail', () => {
       expect(screen.queryByText(/here meanwhile/)).toBeNull();
     });
 
-    it('a number interrupted by another app goes on where it was left', async () => {
+    it('a number interrupted by another app is not saved half typed: its line says so, and it goes on where it was left', async () => {
       const mock = open({ [LINES]: saves });
       const cement = await box(/CEM-01/);
       await userEvent.type(cement, '1');
       // The window loses the focus and gets it back; the box stays the page's active element.
       fireEvent.blur(cement);
-      await waitFor(() => expect(sent(mock)).toHaveLength(1));
+      expect(await screen.findByText('Not saved yet')).toBeInTheDocument();
+      fireEvent(window, new Event('online'));
       fireEvent.focus(cement);
       await userEvent.keyboard('2{Enter}');
-      await waitFor(() => expect(sent(mock)[1]).toEqual([{ lineId: 'l1', version: 1, countedQty: '12' }]));
+      await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '12' }]]));
+      await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+    });
+
+    it('a finished number left for another app is saved as its box is left after the return, though nothing more is typed', async () => {
+      const mock = open({ [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '12');
+      fireEvent.blur(cement);
+      fireEvent.focus(cement);
+      await userEvent.tab();
+      await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '12' }]]));
+    });
+
+    it('a press that comes back from another app to an untouched box does not count as the second one', async () => {
+      open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '5'), SAND] })), [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.click(cement);
+      fireEvent.blur(cement);
+      expect(screen.queryByText('Not saved yet')).toBeNull();
+      fireEvent.focus(cement);
+      await userEvent.click(cement);
+      await userEvent.keyboard('5');
+      expect(cement).toHaveValue('5');
     });
 
     it('a count cancelled by someone else while it is typed in leaves nothing to save', async () => {
@@ -381,19 +428,21 @@ describe('StockCountDetail', () => {
       await waitFor(() => expect(sent(mock)[2]).toEqual([{ lineId: 'l1', version: 1, countedQty: '75' }]));
     });
 
-    it('a phone put down with the last box still active sends its count when the connection returns', async () => {
+    it('a phone put down with its box still active sends what failed before when the connection returns, and says the number in the box is not saved', async () => {
       let down = true;
       const mock = open({ [LINES]: (init) => { if (down) throw new TypeError('offline'); return saves(init); } });
+      await userEvent.type(await box(/CEM-01/), '97{Enter}');
+      await screen.findByText('Not saved yet');
       const sand = await box(/SND-01/);
       await userEvent.type(sand, '40');
       // The screen goes dark: the box is told, and stays the page's active element.
       fireEvent.blur(sand);
-      await screen.findByText('Not saved yet');
       expect(sand).toHaveFocus();
       down = false;
       fireEvent(window, new Event('online'));
-      await waitFor(() => expect(sent(mock)).toHaveLength(2));
+      await waitFor(() => expect(sent(mock).at(-1)).toEqual([{ lineId: 'l1', version: 0, countedQty: '97' }]));
       expect(await screen.findByText('1 of 2 counted')).toBeInTheDocument();
+      expect(screen.getAllByText('Not saved yet')).toHaveLength(1);
     });
 
     it('a count refused because too many requests came at once is sent again by itself', async () => {
@@ -426,7 +475,7 @@ describe('StockCountDetail', () => {
       await userEvent.type(cement, '97');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        fireEvent.blur(cement);
+        act(() => cement.blur());
         await act(() => vi.advanceTimersByTimeAsync(60_000));
       } finally {
         vi.useRealTimers();
