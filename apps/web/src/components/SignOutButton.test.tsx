@@ -164,14 +164,15 @@ describe('SignOutButton', () => {
         expect(other()).toHaveTextContent('out');
       });
 
-      it('a window whose session was replaced logs out alone: the one that replaced it is still signed in on the server', async () => {
+      it('a window whose session was replaced only closes: the one that replaced it may be here, with its counts', async () => {
         stubApi({ '/auth/refresh': reply(200, session), '/auth/logout': reply(401, { code: 'SESSION_REPLACED' }) });
-        localStorage.clear();
         render(<AuthProvider><State /><SignOutButton /></AuthProvider>);
         await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('in'));
         await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Log out anyway' }));
         await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
         expect(localStorage.getItem('raseed.loggedOut')).toBeNull();
+        expect(localStorage.getItem(KEPT)).not.toBeNull();
       });
 
       it('an earlier log out does not end a session that began after it', async () => {

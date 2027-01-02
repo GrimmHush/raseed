@@ -697,11 +697,33 @@ describe('StockCountDetail', () => {
           near(at(sentWhole(mock).flat()[1]!), Date.now());
         });
 
+        it('takes a number typed anew in the emptied box of a half typed one', async () => {
+          await onPaper();
+          half(false);
+          const mock = open({ [LINES]: saves });
+          expect(await box(/CEM-01/)).toHaveFocus();
+          await userEvent.keyboard('{Backspace}97{Enter}');
+          await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '97' }]]));
+          near(at(sentWhole(mock)[0]![0]!), Date.parse(countView().createdAt));
+        });
+
         it('on a later day asks for its time also with a number left half typed, and stays at the question', async () => {
           half(true);
           localStorage.setItem(`raseed.paper.u.${COUNT}`, JSON.stringify({ at: HALF_AT, on: '2026-12-20' }));
-          open({ [LINES]: saves });
-          expect(await box(/CEM-01/)).toBeDisabled();
+          // Another count waited too, and is sent as the sheet opens: that does not lead away from the question either.
+          const kept = JSON.parse(localStorage.getItem(`raseed.count.u.${COUNT}.h`)!) as { drafts: Record<string, unknown> };
+          localStorage.setItem(`raseed.count.u.${COUNT}.h`, JSON.stringify({ ...kept, drafts: { ...kept.drafts, l2: { text: '8', at: HALF_AT, onPaper: true, version: 0 } } }));
+          const into = vi.fn();
+          Element.prototype.scrollIntoView = into;
+          try {
+            open({ [LINES]: saves });
+            expect(await box(/CEM-01/)).toBeDisabled();
+            await screen.findByText('1 of 2 counted');
+            await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+            expect(into).not.toHaveBeenCalled();
+          } finally {
+            Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+          }
           expect(await box(/CEM-01/)).toHaveValue('4');
           expect(when()).toHaveValue('');
           expect(JSON.parse(remembered()!)).toMatchObject({ on: '2026-12-20' });

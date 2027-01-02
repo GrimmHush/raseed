@@ -40,7 +40,8 @@ signal were lost when a phone dropped the page. The test of those fixes found th
 5. **Log out asks about counts that are only on the device,** even if their sheet is not open, and then removes that user's. A session that ends by itself
    keeps them for its user, as it keeps the outbox. Nobody else sees them. The list of stock counts says how many wait. **It ends the session in the app's other
    tabs too,** also without a signal: a sheet open there would send what was said to be deleted. What is typed in a form there goes with it, as it did at that
-   tab's next request. A window whose session another one had replaced logs out alone. Nothing is told to them before the question is answered.
+   tab's next request. A window whose session was replaced by another sign-in has no session to
+   log out of: it only closes, and as with any session that ends by itself the counts stay. Nothing is told to them before the question is answered.
 6. **A caret the person moves changes the number in the box; one the browser puts down does not.** 0.7 seconds after a press the whole number is selected
    again, whatever the browser did meanwhile, so what is seen is what the next digit does. A caret anywhere else after that was moved by the person, and that is
    looked at again just before a digit goes in. The two can be told apart only by that pause. Cost if wrong: someone who moves the caret within 0.7
@@ -61,7 +62,8 @@ signal were lost when a phone dropped the page. The test of those fixes found th
 14. **A paper sheet stays one when the count is opened again,** with its time, under `raseed.paper.<user>.<count>`. Without this the rest of the paper was dated
     now, and the review showed differences that were not there. The sheet says so and offers to count on the screen instead. On a later day the time has to be given
     again before anything can be typed, so that an old paper does not date a count made on the screen. It ends with the stock count and with Log out. Only what the person last said or typed decides: a number left
-    half typed keeps its own moment when it goes on, and does not change the sheet. Two tabs of one stock count share it, and the one last typed in from paper wins: the other
+    half typed does not change the sheet. One from paper keeps the paper's time when it goes on, and one from the screen its own if the sheet is on paper by then; on the screen a number
+    is dated when it is finished, as always. Emptied, its box takes a new number. Two tabs of one stock count share it, and the one last typed in from paper wins: the other
     then says so as it opens.
 15. **What the app sends a person to is shown whole.** The focus alone does not do it: a box that has it already scrolls nowhere, and Safari calls its scrolling off
     when the number is selected. So the line is scrolled into view with its message and buttons, and the asset dialogs say why a save failed beside the button.

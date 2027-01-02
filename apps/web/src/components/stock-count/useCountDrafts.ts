@@ -158,8 +158,8 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
     const was = typedNow.current[id];
     const version = was?.version ?? known.current.get(id)?.version ?? 0;
     typing.current = { id, typed: true };
-    // The rest of a half typed number is of its moment, on paper or on the screen, whatever the sheet is typed in from now.
-    const goesOn = was && (was.onPaper || when.onPaper) && !gone.current.has(id) && restored.drafts.some(([line, draft]) => line === id && draft.half);
+    // The rest of a half typed number does not go over from paper to the screen, or back. Once emptied, the box takes a new one.
+    const goesOn = was && was.text !== '' && (was.onPaper || when.onPaper) && !gone.current.has(id) && restored.drafts.some(([line, draft]) => line === id && draft.half);
     const { at, onPaper } = goesOn ? was : when;
     writeDrafts({ ...typedNow.current, [id]: { text, at, onPaper, version } });
     // A clash stays until it is answered.
@@ -289,7 +289,7 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
   useEffect(() => {
     if (sentKept.current || !restored.drafts.some(([, draft]) => !draft.half)) return;
     sentKept.current = true;
-    void save().then(() => setRefused([...known.current.keys()].find((id) => id in marksNow.current) ?? null));
+    void save().then(() => setRefused([...known.current.keys()].find((id) => id in marksNow.current && marksNow.current[id] !== 'half') ?? null));
   }, [restored, save]);
 
   return {
