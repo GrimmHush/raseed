@@ -30,6 +30,14 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### A new asset and an assignment are made once (D-246)
+
+`CLIENT_LEVEL` stays 2. No migration.
+
+- `POST /assets` and `POST /assets/:id/assign` take an optional `clientCommandId`, which becomes the id of the asset or the assignment. Sent again, it is answered
+  200 with that row as it is now, and nothing is written. An id that another company, or another asset's assignment, has is 409 `SYNC_ID_CONFLICT`.
+- An API from before this ignores the field and behaves as it did.
+
 ### A refused custom field in a sync answer (D-245)
 
 `CLIENT_LEVEL` stays 2: an installed web app reads the new shape, and could not read the old one.

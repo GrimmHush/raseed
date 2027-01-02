@@ -14,9 +14,11 @@ import {
   type UpdateAssetInput,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { isUniqueViolation } from '../catalog/catalog-errors';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { SYNC_LOCK_CLASS, type OnlineOutcome } from '../sync/sync-command-ledger.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 
@@ -73,6 +75,15 @@ function blankToNull(v: string | undefined): string | null | undefined {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A row made under a client's id that is there already, where RLS does not show it: another company's. Its id is not disclosed
+ * further than that it cannot be used (D-246).
+ */
+function idTaken(error: unknown): never {
+  if (isUniqueViolation(error)) throw DomainException.conflict(ERROR_CODES.SYNC_ID_CONFLICT);
+  throw error;
+}
 
 /** The `(name, id)` an asset page ended at, opaque to the client. */
 export function encodeAssetCursor(row: { name: string; id: string }): string {
@@ -221,9 +232,22 @@ export class AssetsService {
     return rows.map((r) => r.name);
   }
 
-  async create(input: CreateAssetInput) {
+  /**
+   * D-246: a `clientCommandId` becomes the asset's own id, so that the asset itself says whether it was made already: no
+   * ledger row, which would need a new command type in the database. The lock makes a second request with the id wait for the
+   * first. The asset is answered as it is now, and nothing is written.
+   */
+  async create(input: CreateAssetInput): Promise<OnlineOutcome<ReturnType<AssetsService['view']>>> {
+    const id = input.clientCommandId?.toLowerCase();
+    if (id !== undefined) {
+      const key = `${currentTenant().companyId}:${id}`;
+      await this.prisma.db.$executeRaw`SELECT pg_advisory_xact_lock(${SYNC_LOCK_CLASS}::int, hashtext(${key}))`;
+      const made = await this.prisma.db.asset.findFirst({ where: { id }, select: ASSET_SELECT });
+      if (made) return { replayed: true, result: this.view(made, (await this.tallies([id])).get(id) ?? emptyTally()) };
+    }
     const row = await this.prisma.db.asset.create({
       data: tenantCreate<Prisma.AssetUncheckedCreateInput>({
+        ...(id !== undefined && { id }),
         name: input.name,
         category: blankToNull(input.category) ?? null,
         unitPrice: input.unitPrice,
@@ -232,7 +256,7 @@ export class AssetsService {
         serialNumbers: input.serialNumbers ?? [],
       }),
       select: ASSET_SELECT,
-    });
+    }).catch(idTaken);
     const view = this.view(row, emptyTally());
     await this.audit.record({
       action: 'ASSET_CREATED',
@@ -240,7 +264,7 @@ export class AssetsService {
       entityId: row.id,
       after: { name: row.name, category: row.category, unitPrice: view.unitPrice, totalQty: row.totalQty },
     });
-    return view;
+    return { replayed: false, result: view };
   }
 
   async update(id: string, input: UpdateAssetInput) {
@@ -284,10 +308,16 @@ export class AssetsService {
     return view;
   }
 
-  async assign(assetId: string, input: AssignAssetInput) {
+  /** A `clientCommandId` is the assignment's own id, as in `create`; the asset's lock is the one that makes a second request wait. */
+  async assign(assetId: string, input: AssignAssetInput): Promise<OnlineOutcome<ReturnType<typeof assignmentView>>> {
     await this.lockAsset(assetId);
     const asset = await this.prisma.db.asset.findFirst({ where: { id: assetId }, select: ASSET_SELECT });
     if (!asset) throw DomainException.notFound('asset');
+    const id = input.clientCommandId?.toLowerCase();
+    if (id !== undefined) {
+      const made = await this.prisma.db.assetAssignment.findFirst({ where: { id, assetId }, select: ASSIGNMENT_SELECT });
+      if (made) return { replayed: true, result: assignmentView(made) };
+    }
     // Decided under the asset lock, so a concurrent deactivation cannot slip an assignment past it.
     if (!asset.active) throw DomainException.conflict(ERROR_CODES.ASSET_INACTIVE, { assetId });
     if (input.projectId !== undefined) await this.projects.assertWritable(input.projectId);
@@ -300,6 +330,7 @@ export class AssetsService {
     const userId = requireUserId();
     const row = await this.prisma.db.assetAssignment.create({
       data: tenantCreate<Prisma.AssetAssignmentUncheckedCreateInput>({
+        ...(id !== undefined && { id }),
         assetId,
         qty: input.qty,
         projectId: input.projectId ?? null,
@@ -310,14 +341,14 @@ export class AssetsService {
         issuedById: userId,
       }),
       select: ASSIGNMENT_SELECT,
-    });
+    }).catch(idTaken);
     await this.audit.record({
       action: 'ASSET_ASSIGNED',
       entity: 'AssetAssignment',
       entityId: row.id,
       after: { assetId, qty: row.qty, projectId: row.projectId, personName: row.personName },
     });
-    return assignmentView(row);
+    return { replayed: false, result: assignmentView(row) };
   }
 
   /**

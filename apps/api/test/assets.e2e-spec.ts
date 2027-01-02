@@ -166,6 +166,56 @@ describe('assets', () => {
     expect(await ctx.owner.assetAssignment.count({ where: { assetId: asset.id } })).toBe(1);
   });
 
+  describe('sent again under the same clientCommandId (D-246)', () => {
+    const id = '7B1E8C1A-5D0B-4C8E-9B7A-2F1D3C4B5A69';
+
+    it('an asset is made once: the second answer is that asset as it is now, in 200, and writes nothing', async () => {
+      const made = await makeAsset({ clientCommandId: id });
+      expect(made.id).toBe(id.toLowerCase());
+      await assign(made.id).expect(201);
+      await patch(`/assets/${made.id}`, { totalQty: 6 }, sm.token).expect(200);
+      const again = (await post('/assets', { name: 'Drill', unitPrice: '250.5', totalQty: 5, clientCommandId: id.toLowerCase() }, sm.token).expect(200)).body;
+      expect(again).toEqual({ ...made, totalQty: 6, outstandingQty: 3, availableQty: 3, value: '1503' });
+      expect(await ctx.owner.asset.count({ where: { companyId } })).toBe(1);
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'ASSET_CREATED' } })).toBe(1);
+    });
+
+    it('two at once make one asset', async () => {
+      const both = await Promise.all([1, 2].map(() => post('/assets', { name: 'Drill', unitPrice: '1', totalQty: 1, clientCommandId: id }, sm.token).then((r) => r)));
+      expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+      expect(await ctx.owner.asset.count({ where: { companyId } })).toBe(1);
+    });
+
+    it('units are assigned once, also when none are left for a second time or the asset is inactive since', async () => {
+      const asset = await makeAsset();
+      const first = (await assign(asset.id, { clientCommandId: id }).expect(201)).body;
+      await patch(`/assets/${asset.id}`, { active: false }, sm.token).expect(200);
+      expect((await assign(asset.id, { clientCommandId: id }).expect(200)).body).toEqual(first);
+      expect(await ctx.owner.assetAssignment.count({ where: { assetId: asset.id } })).toBe(1);
+    });
+
+    it('an id another company has used is refused, and says nothing of theirs', async () => {
+      await makeAsset({ clientCommandId: id });
+      const other = await makeTenant(app, ctx, 'asset-other');
+      const osm = await newUser(other.companyId, other.token, 'STORES_MANAGER', other.projectId);
+      const refused = await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: id }, osm.token).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(JSON.stringify(refused.body)).not.toContain('Drill');
+      expect(await ctx.owner.asset.count({ where: { companyId: other.companyId } })).toBe(0);
+    });
+
+    it('the id of one asset\'s assignment is no assignment of another', async () => {
+      const [a, b] = [await makeAsset(), await makeAsset()];
+      await assign(a.id, { clientCommandId: id }).expect(201);
+      expect((await assign(b.id, { clientCommandId: id }).expect(409)).body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+    });
+
+    it('a malformed id is 422, and a storekeeper is refused as before', async () => {
+      await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: 'x' }, sm.token).expect(422);
+      await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: id }, sk.token).expect(403);
+    });
+  });
+
   it('double return -> 409 ASSET_ASSIGNMENT_RETURNED', async () => {
     const asset = await makeAsset();
     const a = (await assign(asset.id).expect(201)).body;

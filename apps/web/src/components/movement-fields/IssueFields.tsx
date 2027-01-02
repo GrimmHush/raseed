@@ -24,6 +24,12 @@ export function refusedTagIn(code: string | null, details: unknown): Partial<Rec
   return code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST && ISSUE_TAGS.includes(field) ? { [field]: true } : {};
 }
 
+/** The refusals left once one field was changed: the others are still not in their lists. */
+export function exceptTag(refused: Partial<Record<TagField, true>>, field: TagField): Partial<Record<TagField, true>> {
+  const { [field]: _changed, ...others } = refused;
+  return others;
+}
+
 /** The list's own spelling of `value`, matched the way the server matches it (ignoring case), or undefined. */
 export function listedSpelling(entries: ProjectListEntry[], value: string): string | undefined {
   const wanted = value.trim().toLowerCase();

@@ -3,20 +3,16 @@ import { countedQtySchema, dec, ERROR_CODES, STOCK_COUNT_SAVE_MAX, type StockCou
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/queries';
 import { useAuth } from '../../auth/AuthProvider';
+import { keptCounts, type CountedWhen, type Draft, type Entry, type OwnCounts } from '../../offline/keptCounts';
+import { suppressUnloadWarning } from '../../pwa/dirtyForm';
 import { isStaleWrite } from '../StaleWriteAlert';
-import { keptCount } from './keptCount';
 import { timed, toServer } from './serverClock';
 
-/** Why a typed count is still unsaved: it is not a number, or someone else saved the line meanwhile. */
-export type DraftMark = 'invalid' | 'stale';
-/** When a count was made: by this device's clock as it was typed, or the true time written on the paper it is typed from. */
-export interface CountedWhen { at: number; onPaper: boolean }
 /**
- * `version` is the line as the person saw it when they began to type: what arrives under a draft later does not change what
- * it may replace.
+ * Why a typed count is still unsaved: it is not a number; someone else saved the line meanwhile; or the page was dropped
+ * while it was typed, so that it may be half a number.
  */
-interface Draft extends CountedWhen { text: string; version: number }
-interface Entry { lineId: string; version: number; countedQty: string | null; typed: Draft }
+export type DraftMark = 'invalid' | 'stale' | 'half';
 
 /** A save without an answer for this long leaves its lines marked as not saved. */
 const SLOW_MS = 3_000;
@@ -24,6 +20,8 @@ const SLOW_MS = 3_000;
 const without = <T,>(all: Record<string, T>, ids: readonly string[]): Record<string, T> =>
   Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(id)));
 const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : dec(a).equals(dec(b)));
+/** One and the same count, also after it was kept and read again. */
+const sameCount = (a: Draft, b: Draft) => a.text === b.text && a.at === b.at;
 
 /**
  * What is typed on a count sheet and not saved yet. Saves run one after another, each with the line's version as the one
@@ -33,11 +31,14 @@ const same = (a: string | null, b: string | null) => (a === null || b === null ?
  * whatever is typed in it until then: nothing of theirs is overwritten unasked. This sheet's own save is no one else's,
  * though its answer was lost.
  *
- * What is in a box when another app takes over may be half a number (D-246). It is not saved then, but kept on this device: a
- * phone may drop the page meanwhile, and the sheet then opens with it in its box again.
+ * All of it is kept on this device too (D-246): a phone may drop the page while it waits for a signal, and the sheet then
+ * opens with it again and sends it. What is in a box when another app takes over may be half a number. It is not saved then,
+ * and after a dropped page it waits until the person has said that it is whole.
  */
-export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: {
+export function useCountDrafts({ countId, own, canCount, lines, onLines, onClosed }: {
   countId: string;
+  /** Where the counts are kept, with what was there; null for a reader who can save nothing now. */
+  own: OwnCounts | null;
   canCount: boolean;
   lines: readonly StockCountLine[];
   /** Lines as the server now has them. */
@@ -48,15 +49,13 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
   const api = useApi();
   const userId = useAuth().session?.user.id;
   const [restored] = useState(() => {
-    const kept = userId && canCount ? keptCount.read(userId, countId) : null;
-    return kept && lines.some((line) => line.id === kept.lineId) ? kept : null;
+    const drafts = Object.entries(own?.kept.drafts ?? {}).filter(([id]) => lines.some((line) => line.id === id));
+    return { drafts, half: drafts.find(([, draft]) => draft.half)?.[0] };
   });
-  const [drafts, setDraftState] = useState<Record<string, Draft>>(() => {
-    if (!restored) return {};
-    const { lineId, text, at, onPaper, version } = restored;
-    return { [lineId]: { text, at, onPaper, version } };
-  });
-  const [marks, setMarks] = useState<Record<string, DraftMark>>({});
+  const [drafts, setDraftState] = useState<Record<string, Draft>>(() =>
+    Object.fromEntries(restored.drafts.map(([id, { text, at, onPaper, version }]) => [id, { text, at, onPaper, version }])));
+  const [marks, setMarks] = useState<Record<string, DraftMark>>(() =>
+    Object.fromEntries(restored.drafts.filter(([, draft]) => draft.half).map(([id]) => [id, 'half' as const])));
   const [failure, setFailure] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -67,9 +66,9 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waitingJobs = useRef(0);
   /** The line whose box has the focus and was typed in since: what is in it may be half a number. */
-  const typing = useRef<{ id: string; typed: boolean } | null>(restored && { id: restored.lineId, typed: true });
+  const typing = useRef<{ id: string; typed: boolean } | null>(null);
   /** What was sent and not answered: it may have been saved. */
-  const unanswered = useRef<Entry[]>([]);
+  const unanswered = useRef<Entry[]>(own?.kept.sent ?? []);
 
   const remember = (next: readonly StockCountLine[]) => {
     for (const line of next) if (line.version >= (known.current.get(line.id)?.version ?? 0)) known.current.set(line.id, line);
@@ -77,43 +76,79 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
   useEffect(() => remember(lines), [lines]);
 
   /** The line another app interrupted: no save but one of its own takes it along until its box is entered and left. */
-  const [interrupted, setInterrupted] = useState<string | null>(restored && restored.lineId);
+  const [interrupted, setInterrupted] = useState<string | null>(restored.half ?? null);
   const interruptedNow = useRef(interrupted);
-  const forget = useCallback(() => {
-    interruptedNow.current = null;
-    setInterrupted(null);
-    if (userId) keptCount.forget(userId, countId);
-  }, [countId, userId]);
+  /** `dropped`: no longer to be kept. `stored`: something is, as it is now. */
+  const keeping = useRef({ dropped: false, stored: restored.drafts.length > 0 && !own?.from });
+  const open = useRef(canCount);
+  open.current = canCount;
+  const store = useCallback(() => {
+    if (!own || !open.current) return;
+    // Gone from under the sheet: the person logged out, here or in another tab. An answer that comes after that brings nothing back.
+    if (keeping.current.stored && !keptCounts.has(own.key)) keeping.current.dropped = true;
+    if (keeping.current.dropped) return;
+    const half = (id: string) => (typing.current?.typed && typing.current.id === id) || interruptedNow.current === id || marksNow.current[id] === 'half';
+    const now = Object.entries(typedNow.current).map(([id, draft]) => [id, half(id) ? { ...draft, half: true } : draft] as const);
+    const sent = unanswered.current.filter((e) => e.lineId in typedNow.current);
+    keeping.current.stored = keptCounts.write(own, { drafts: Object.fromEntries(now), sent }) && now.length > 0;
+  }, [own]);
+  const drop = useCallback(() => {
+    keeping.current.dropped = true;
+    if (own) keptCounts.write(own, { drafts: {}, sent: [] });
+  }, [own]);
+  const interrupt = useCallback((id: string | null) => {
+    interruptedNow.current = id;
+    setInterrupted(id);
+  }, []);
   /** Another app is in front, or the screen went dark. */
   const keep = useCallback(() => {
     const at = typing.current;
-    const draft = at?.typed ? typedNow.current[at.id] : undefined;
-    if (!at || !draft) return;
-    interruptedNow.current = at.id;
-    setInterrupted(at.id);
-    if (userId) keptCount.write(userId, countId, { lineId: at.id, ...draft });
-  }, [countId, userId]);
+    if (!at?.typed || !(at.id in typedNow.current)) return;
+    interrupt(at.id);
+    store();
+  }, [interrupt, store]);
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === 'hidden') keep(); };
     document.addEventListener('visibilitychange', hidden);
     return () => document.removeEventListener('visibilitychange', hidden);
   }, [keep]);
-  // A sheet that is left took its question with it: nothing of it comes back. A page that is dropped does not get here.
-  useEffect(() => forget, [forget]);
+  useEffect(() => {
+    if (!own) return undefined;
+    let held = keptCounts.hold(own.key);
+    own.held?.letGo();
+    // The browser may set the page aside and bring it back, as Back does. Meanwhile its counts are anyone's to take over.
+    const aside = (event: PageTransitionEvent) => { if (event.persisted) held.letGo(); };
+    const back = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      held = keptCounts.hold(own.key);
+      if (!keeping.current.stored || keptCounts.has(own.key)) return;
+      suppressUnloadWarning();
+      window.location.reload();
+    };
+    window.addEventListener('pagehide', aside);
+    window.addEventListener('pageshow', back);
+    return () => {
+      window.removeEventListener('pagehide', aside);
+      window.removeEventListener('pageshow', back);
+      // The answer to a save on its way still changes what is kept.
+      void queue.current.finally(() => held.letGo());
+    };
+  }, [own]);
 
   const writeDrafts = useCallback((next: Record<string, Draft>) => {
     typedNow.current = next;
     setDraftState(next);
-    if (interruptedNow.current !== null && !(interruptedNow.current in next)) forget();
-  }, [forget]);
+    if (interruptedNow.current !== null && !(interruptedNow.current in next)) interrupt(null);
+    store();
+  }, [interrupt, store]);
   const writeMarks = useCallback((next: Record<string, DraftMark>) => { marksNow.current = next; setMarks(next); }, []);
 
   const setDraft = useCallback((id: string, text: string, when: CountedWhen) => {
     const version = typedNow.current[id]?.version ?? known.current.get(id)?.version ?? 0;
-    writeDrafts({ ...typedNow.current, [id]: { text, ...when, version } });
     typing.current = { id, typed: true };
+    writeDrafts({ ...typedNow.current, [id]: { text, ...when, version } });
     // A clash stays until it is answered.
-    if (marksNow.current[id] === 'invalid') writeMarks(without(marksNow.current, [id]));
+    if (marksNow.current[id] !== 'stale') writeMarks(without(marksNow.current, [id]));
   }, [writeDrafts, writeMarks]);
   const discard = useCallback((id: string) => {
     writeDrafts(without(typedNow.current, [id]));
@@ -125,6 +160,10 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
     if (batch.length === 0) return null;
     const settled = (entries: Entry[]) =>
       writeDrafts(without(typedNow.current, entries.filter((e) => typedNow.current[e.lineId] === e.typed).map((e) => e.lineId)));
+    // Said before it goes: a page that is dropped now never learns whether it arrived.
+    const before = unanswered.current;
+    unanswered.current = [...before, ...batch.filter((e) => !before.some((u) => u.lineId === e.lineId && u.version === e.version && sameCount(u.typed, e.typed)))];
+    store();
     try {
       const now = Date.now();
       const sentAt = toServer(now);
@@ -132,24 +171,24 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
         sentAt: new Date(sentAt).toISOString(),
         // A paper's time is a true one: taken from the time of sending that goes with it, it arrives to the minute.
         lines: batch.map(({ lineId, version, countedQty, typed }) => ({ lineId, version, countedQty, countedAgoMs: Math.max(0, (typed.onPaper ? sentAt : now) - typed.at) })),
-      }));
+      }, userId === undefined ? undefined : { expectUserId: userId }));
+      unanswered.current = before.filter((e) => !batch.some((b) => b.lineId === e.lineId));
       remember(saved.lines);
       onLines(saved.lines);
       settled(batch);
       // Typed again while it was being saved: the newer one stays a draft, even at the same number, and replaces this one.
       const newer = saved.lines.filter((line) => line.id in typedNow.current);
       writeDrafts({ ...typedNow.current, ...Object.fromEntries(newer.map(({ id, version }) => [id, { ...typedNow.current[id]!, version }])) });
-      if (newer.some((line) => line.id === interruptedNow.current)) keep();
-      unanswered.current = unanswered.current.filter((e) => !batch.some((b) => b.lineId === e.lineId));
       return null;
     } catch (error) {
+      if (error instanceof ApiError && error.status !== 0 && error.status < 500) {
+        unanswered.current = before;
+        store();
+      }
       const current = isStaleWrite(error) ? (error as ApiError).details?.current : undefined;
       if (!Array.isArray(current) || current.length === 0) {
         const code = error instanceof ApiError ? error.code : null;
         if (code === ERROR_CODES.STOCK_COUNT_CLOSED || code === ERROR_CODES.PROJECT_ARCHIVED) onClosed(error);
-        if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
-          unanswered.current = [...unanswered.current, ...batch.filter((e) => !unanswered.current.some((u) => u.typed === e.typed && u.version === e.version))];
-        }
         return error;
       }
       const theirs = new Map((current as StockCountLine[]).map((line) => [line.id, line]));
@@ -161,11 +200,12 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
         const { version, countedQty, countedBy } = theirs.get(e.lineId)!;
         return u.lineId === e.lineId && u.version + 1 === version && same(u.countedQty, countedQty) && (countedQty === null || countedBy?.id === userId);
       });
-      const agreed = clash.filter((e) => landed(e)?.typed === e.typed || (!landed(e) && same(theirs.get(e.lineId)!.countedQty, e.countedQty)));
+      const itself = (e: Entry) => { const there = landed(e); return there !== undefined && sameCount(there.typed, e.typed); };
+      const agreed = clash.filter((e) => itself(e) || (!landed(e) && same(theirs.get(e.lineId)!.countedQty, e.countedQty)));
       // The same number is there already. Counted no earlier than this one, there is nothing to save. Counted before it,
       // this is a recount: it is saved for its time.
       const again = clash.filter((e) => {
-        if (landed(e)) return landed(e)!.typed !== e.typed;
+        if (landed(e)) return !itself(e);
         const { version, countedAt } = theirs.get(e.lineId)!;
         return agreed.includes(e) && version > e.version && countedAt !== null && Date.parse(countedAt) < (e.typed.onPaper ? e.typed.at : toServer(e.typed.at));
       });
@@ -178,11 +218,11 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
         ...again.map((e) => ({ ...e, version: theirs.get(e.lineId)!.version })),
       ]);
     }
-  }, [api, countId, keep, onClosed, onLines, userId, writeDrafts, writeMarks]);
+  }, [api, countId, onClosed, onLines, store, userId, writeDrafts, writeMarks]);
 
   /**
    * Saves everything typed and not saved yet, so that a count that failed goes with the next one. The box being typed in
-   * when the save's turn comes is left out, unless `all`. `over` names a line to save over what someone else left
+   * when the save's turn comes is left out, unless `all`, and one that a dropped page left half typed always is. `over` names a line to save over what someone else left
    * there. That answer holds for what they left, however often it has to be sent.
    */
   const save = useCallback(({ over, all = false }: { over?: string; all?: boolean } = {}): Promise<void> => {
@@ -196,7 +236,7 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
       for (const [lineId, typed] of Object.entries(typedNow.current)) {
         const line = known.current.get(lineId);
         const half = (typing.current?.typed && lineId === typing.current.id) || lineId === interruptedNow.current;
-        if ((!all && half && lineId !== over) || line === undefined || marksNow.current[lineId] === 'stale') continue;
+        if ((!all && half && lineId !== over) || line === undefined || marksNow.current[lineId] === 'stale' || marksNow.current[lineId] === 'half') continue;
         const value = typed.text.trim();
         if (value !== '' && !countedQtySchema.safeParse(value).success) {
           writeMarks({ ...marksNow.current, [lineId]: 'invalid' });
@@ -230,6 +270,14 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
     return queue.current;
   }, [discard, send, writeDrafts, writeMarks]);
 
+  // The sheet could be read, so there is a signal: what a dropped page left is sent, once.
+  const sentKept = useRef(false);
+  useEffect(() => {
+    if (sentKept.current || !restored.drafts.some(([, draft]) => !draft.half)) return;
+    sentKept.current = true;
+    void save();
+  }, [restored, save]);
+
   return {
     drafts,
     marks,
@@ -247,8 +295,17 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
     goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || (away && typing.current?.id === id), []),
     keep,
     interrupted,
-    /** What this device kept of a page that was dropped, and is in its box again. */
-    restored,
+    /** The line that a dropped page left half typed, in its box again. */
+    half: restored.half,
+    /** The person says that the number a dropped page left in this line is whole. */
+    whole: useCallback((id: string) => {
+      writeMarks(without(marksNow.current, [id]));
+      if (interruptedNow.current === id) interrupt(null);
+      store();
+      void save();
+    }, [interrupt, save, store, writeMarks]),
+    /** The person leaves the sheet and lets go of what is unsaved. */
+    drop,
     /**
      * Its box is left: what was typed in it is saved. Passing through sends nothing, or a save that fails would be repeated
      * as fast as the focus moves; what failed has its own times to go again.
@@ -256,10 +313,11 @@ export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: 
     leave: useCallback(() => {
       const at = typing.current;
       typing.current = null;
-      if (at && at.id === interruptedNow.current) forget();
+      if (at && at.id === interruptedNow.current) interrupt(null);
       else if (!at?.typed) return;
+      store();
       void save();
-    }, [forget, save]),
+    }, [interrupt, save, store]),
     /** The lines whose count waits for the person, read after an awaited `save`. */
     marked: useCallback(() => Object.keys(marksNow.current), []),
     /** Whether anything typed is still unsaved, read after an awaited `save`. */

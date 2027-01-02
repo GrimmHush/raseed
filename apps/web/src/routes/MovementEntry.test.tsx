@@ -7,7 +7,7 @@ import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone, zonedDayBounds } from '@raseed/shared';
-import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 import { movementTags } from './movementTags';
@@ -1196,6 +1196,41 @@ describe('MovementEntry', () => {
       expect(bodyOf(posts(mock, '/movements/return-from-site')[0])).not.toHaveProperty('sourceMovementId');
     });
 
+    describe('a return dated before the issue it comes from', () => {
+      const WRONG = 'A return cannot be dated before the issue it comes from.';
+      /** An issue of `issuedAgo` days ago, and a return from it dated four days ago. */
+      async function returned(issuedAgo: number, answer: Reply) {
+        const mock = open('STOREKEEPER', { [ISSUES]: reply(200, [{ id: ISSUE_1, occurredAt: new Date(Date.now() - issuedAgo * 86_400_000).toISOString(), qty: '10', returnedQty: '0', returnableQty: '10', block: null, element: null }]), '/movements/return-from-site': answer });
+        const u = userEvent.setup();
+        await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
+        await pickCement(u);
+        await u.selectOptions(await screen.findByLabelText('Returning from'), ISSUE_1);
+        setQty('2');
+        await u.selectOptions(screen.getByLabelText('Reason'), 'DAMAGED');
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10) } });
+        await submit(u);
+        return { mock, u };
+      }
+
+      it('is said on its date before anything is sent, and goes with the date put right', async () => {
+        const { mock, u } = await returned(2, created('RETURN_FROM_SITE'));
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        expect(screen.getByRole('link', { name: WRONG })).toHaveAttribute('href', '#movement-date');
+        expect(posts(mock, '/movements/return-from-site')).toHaveLength(0);
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } });
+        expect(screen.queryByText(WRONG)).toBeNull();
+        await submit(u);
+        await waitFor(() => expect(posts(mock, '/movements/return-from-site')).toHaveLength(1));
+      });
+
+      it('refused by the server for its date alone, is not called a future one', async () => {
+        // The issue was corrected to a later day after the list was read.
+        await returned(6, reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'occurredAt', code: 'custom' }] } }));
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        expect(screen.queryByText('The date cannot be in the future.')).toBeNull();
+      });
+    });
+
     it('picking a source issue shows its returnable quantity with Western digits in Arabic', async () => {
       await setLocale('ar');
       open('STOREKEEPER', { [ISSUES]: issues });
@@ -1636,6 +1671,13 @@ describe('MovementEntry', () => {
       expect(await screen.findByRole('link', { name: "Block: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-block');
       expect(screen.getAllByText("This value isn't in the project's list. Choose one from the list.")).toHaveLength(1);
       expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
+      // Another field changed: this one is still wrong.
+      await u.type(screen.getByLabelText('Supervisor'), 'Ann');
+      expect(screen.getByLabelText('Block')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('link', { name: /^Block:/ })).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Block'), '');
+      expect(screen.getByLabelText('Block')).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByRole('link', { name: /^Block:/ })).toBeNull();
     });
 
     describe('in the correct mode', () => {

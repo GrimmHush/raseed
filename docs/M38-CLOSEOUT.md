@@ -56,6 +56,9 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
   first digit may not depend on a selection (D-243). A question that hides itself while a save runs, and whose opening starts a save, never ends. A field that
   takes the focus must not pass others the person should see: on an issue the item leads to the block (D-240).
 - **Its fourth round passed the whole.** The six small faults it left are fixed after the merge (D-246).
+- **Its fifth round, on those fixes, found nine more small faults;** all are fixed with them, and counts that wait for a signal now survive a dropped page (D-246).
+  The one to remember: a browser sends `selectionchange` to the input, and React 18 hears only the document's, so it told of a moved caret at the next key. A test
+  that sends the event to the document hides that.
 
 ## Left open
 
@@ -63,7 +66,8 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
 - Counts other people save appear on the sheet only after a reload, or when two saves clash.
 - While ten entries wait for one locked item they hold every database connection, and other requests answer `SERVER_BUSY` for some seconds. It needs a large
   count or import on a busy item. To think about: a limit on how many requests of one company may wait at once.
-- To try on a real iPhone: the first tap in a count box selects its number, its handles move the caret, and the keyboard stays up when a picked item leads to
+- To try on a real iPhone: the first tap in a count box selects its number, its handles move the caret, counts typed in flight mode are there again after the app was
+  closed, and the keyboard stays up when a picked item leads to
   its quantity.
 - The list of issues a return is charged to writes the block and the element side by side without keeping their directions apart.
 - The news card still names M37: change `LATEST_NEWS` and `news.message` with the release.

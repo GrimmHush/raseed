@@ -551,6 +551,11 @@ describe('MovementSeveral (D-240)', () => {
       const floor = await screen.findByLabelText('Floor');
       expect(floor).toHaveAttribute('aria-invalid', 'true');
       expect(screen.getByRole('link', { name: "Floor: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-floor');
+      // Another field changed: this one is still wrong.
+      await userEvent.type(screen.getByLabelText('Supervisor'), 'Ann');
+      expect(floor).toHaveAttribute('aria-invalid', 'true');
+      await userEvent.type(floor, '0');
+      expect(floor).not.toHaveAttribute('aria-invalid');
     });
 
     it('a price the project refuses is dropped from the retry', async () => {

@@ -389,7 +389,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
           <Input className="min-h-11" value={note} onChange={(event) => { markChanged('note'); setNote(event.target.value); touch(); }} />
         </Field>
 
-        <fieldset className="space-y-4">
+        <fieldset className="min-w-0 space-y-4">
           <legend className="text-sm font-semibold text-ink">{t('transfers:new.lines')}</legend>
           {errors.lines && <FieldError role="alert">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</FieldError>}
           {lines.map((line, index) => (

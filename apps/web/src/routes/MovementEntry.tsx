@@ -14,6 +14,7 @@ import {
   type OverPlanLine,
   type Project,
   type ReceiptBody,
+  type ReturnableIssue,
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
 } from '../api/queries';
@@ -30,7 +31,7 @@ import { recentItems } from '../components/recentItems';
 import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
-import { ISSUE_TAGS, IssueFields, NO_TAGS, refusedTagIn, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { exceptTag, ISSUE_TAGS, IssueFields, NO_TAGS, refusedTagIn, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { QtyInput } from '../components/movement-fields/QtyInput';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { SupplierFields } from '../components/movement-fields/SupplierFields';
@@ -284,6 +285,7 @@ const FIELD_IDS: Record<EntryField, string> = {
   price: 'movement-price',
   expiry: 'movement-expiry',
   future: 'movement-date',
+  beforeIssue: 'movement-date',
   date: 'movement-date',
   changeReason: 'movement-change-reason',
 };
@@ -345,6 +347,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
   const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
   const [sourceId, setSourceId] = useState(prefill?.sourceMovementId ?? '');
+  /** The issue chosen last, with its date: a prefilled one is known by its id only. */
+  const [source, setSource] = useState<ReturnableIssue | null>(null);
   const [direction, setDirection] = useState<'' | 'IN' | 'OUT'>(prefill?.direction ?? '');
   const [adjustReason, setAdjustReason] = useState(prefill?.reason ?? '');
   const [changeReason, setChangeReason] = useState('');
@@ -543,6 +547,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         return false;
       }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
+      // The server names the date alone. A day gone by is not in the future: it is before the issue this comes back from.
+      if (mapped.future && type === MovementType.RETURN_FROM_SITE && sourceId && date < today) {
+        delete mapped.future;
+        mapped.beforeIssue = true;
+      }
       if (Object.keys(mapped).length > 0) {
         setErrors(mapped);
         refusedByServer.current = true;
@@ -575,7 +584,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
       tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
       ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
-      returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
+      returnReason, returnNote, sourceMovementId: sourceId, sourceOccurredAt: source?.id === sourceId ? source.occurredAt : undefined, direction, reason: adjustReason,
       // O3 (D-106): the stored price is re-sent only on the same item; it was set per unit of that item.
       ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: item?.id === prefill?.itemId ? prefill?.unitPrice : null }),
       // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
@@ -877,8 +886,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           const issue = customErrors.find((e) => e.key === def.key);
           return issue ? [{ fieldId: `custom-${def.key}`, message: labelled(fieldLabel(def, locale), customFieldReasonText(i18n, issue.reason)) }] : [];
         }),
-        // One entry for the date: a future day if that is the problem, else a blank or invalid one.
-        ...(errorText('future') ? entryOf('future') : entryOf('date')),
+        // One entry for the date: a future day or one before the issue if that is the problem, else a blank or invalid one.
+        ...entryOf(errors.future ? 'future' : errors.beforeIssue ? 'beforeIssue' : 'date'),
         ...entryOf('changeReason'),
       ]
     : [];
@@ -1066,14 +1075,14 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
               <IssueFields
                 lists={projectLists}
                 tags={tags}
-                onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+                onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags((current) => exceptTag(current, field)); edited(); }}
                 refused={refusedTags}
                 hiddenIssueFields={hiddenIssueFields}
               />
             )}
 
             {type === MovementType.RETURN_FROM_SITE && item && projectId && (
-              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id) => { setSourceId(id); edited(); }} />
+              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id, issue) => { setSourceId(id); setSource(issue); edited(); }} />
             )}
 
             <Field
@@ -1175,7 +1184,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
               />
             )}
 
-            <Field id="movement-date" label={t('movements:entry.date')} required hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('date')}>
+            <Field id="movement-date" label={t('movements:entry.date')} required hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('beforeIssue') ?? errorText('date')}>
               <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
             </Field>
           </>

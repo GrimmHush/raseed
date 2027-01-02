@@ -61,6 +61,16 @@ describe('StockCounts', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('says which stock count has counts that wait on this device, and how many', async () => {
+    const draft = { text: '5', at: 1, onPaper: false, version: 0 };
+    localStorage.setItem('raseed.count.u.c1.x', JSON.stringify({ drafts: { a: draft, b: draft }, sent: [] }));
+    localStorage.setItem('raseed.count.u2.c2.x', JSON.stringify({ drafts: { a: draft }, sent: [] }));
+    open('STOREKEEPER', { '/stock-counts': page([row(), row({ id: 'c2' })]) });
+    const [first, second] = await screen.findAllByRole('link', { name: /Westlands/ });
+    expect(first).toHaveTextContent('Not saved yet: 2');
+    expect(second).not.toHaveTextContent('Not saved yet');
+  });
+
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('%s is not offered a start', async (role) => {
     open(role, { '/stock-counts': page([]) });
     expect(await screen.findByTestId('empty-state')).toHaveTextContent('No stock counts yet.');

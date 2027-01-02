@@ -676,11 +676,15 @@ export function createApi(fetcher: Fetcher) {
     /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
     listAssetPage: (params: PageParams) => fetcher<AssetPage>(`/assets${qs({ ...params })}`),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
-    createAsset: (input: SchemaInput<typeof createAssetSchema>) => fetcher<Asset>('/assets', json('POST', input)),
-    updateAsset: (id: string, input: UpdateAssetInput) => fetcher<Asset>(`/assets/${id}`, json('PATCH', input)),
-    assignAsset: (id: string, input: AssignAssetInput) => fetcher<AssetAssignment>(`/assets/${id}/assign`, json('POST', input)),
+    // Given up after a while: their dialogs stay shut off until there is an answer.
+    createAsset: (input: SchemaInput<typeof createAssetSchema>) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<Asset>('/assets', { ...json('POST', input), signal })),
+    updateAsset: (id: string, input: UpdateAssetInput) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<Asset>(`/assets/${id}`, { ...json('PATCH', input), signal })),
+    assignAsset: (id: string, input: AssignAssetInput) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<AssetAssignment>(`/assets/${id}/assign`, { ...json('POST', input), signal })),
     returnAssignment: (id: string, input: ReturnAssetInput) =>
-      fetcher<AssetAssignment>(`/assets/assignments/${id}/return`, json('POST', input)),
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<AssetAssignment>(`/assets/assignments/${id}/return`, { ...json('POST', input), signal })),
     planVsActual: (projectId: string) => fetcher<{ rows: PlanVsActualRow[] }>(`/plans/vs-actual${qs({ projectId })}`),
     createPlanLine: (input: { projectId: string; itemId: string; block?: string; element?: string; plannedQty: string }) =>
       fetcher<PlanLine>('/plans', json('POST', input)),
@@ -717,8 +721,8 @@ export function createApi(fetcher: Fetcher) {
     getStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}`),
     addStockCountItem: (id: string, input: AddStockCountItemInput) => fetcher<StockCountLine>(`/stock-counts/${id}/items`, json('POST', input)),
     /** Given up after a while: the sheet's saves go one after another, and one that hangs would hold the rest back unseen. */
-    saveStockCountLines: (id: string, input: SaveStockCountLinesInput) =>
-      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, { ...json('PATCH', input), signal })),
+    saveStockCountLines: (id: string, input: SaveStockCountLinesInput, options?: FetchOptions) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<StockCountLinesSaved>(`/stock-counts/${id}/lines`, { ...json('PATCH', input), signal }, options)),
     stockCountReview: (id: string) => fetcher<StockCountReview>(`/stock-counts/${id}/review`),
     postStockCount: (id: string, input: PostStockCountInput) => fetcher<StockCountView>(`/stock-counts/${id}/post`, json('POST', input)),
     cancelStockCount: (id: string) => fetcher<StockCountView>(`/stock-counts/${id}/cancel`, json('POST', {})),

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   assignAssetSchema,
   createAssetSchema,
@@ -40,10 +41,13 @@ export class AssetsController {
     return this.assets.get(id);
   }
 
+  /** D-246: an optional `clientCommandId` makes it idempotent. One sent again is answered 200 with the asset as it is now. */
   @Post()
   @Roles(Role.STORES_MANAGER)
-  create(@Body(new ZodValidationPipe(createAssetSchema)) body: CreateAssetInput) {
-    return this.assets.create(body);
+  async create(@Body(new ZodValidationPipe(createAssetSchema)) body: CreateAssetInput, @Res({ passthrough: true }) res: Response) {
+    const { replayed, result } = await this.assets.create(body);
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Patch(':id')
@@ -52,10 +56,17 @@ export class AssetsController {
     return this.assets.update(id, body);
   }
 
+  /** Idempotent as `create` is. */
   @Post(':id/assign')
   @Roles(Role.STORES_MANAGER)
-  assign(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(assignAssetSchema)) body: AssignAssetInput) {
-    return this.assets.assign(id, body);
+  async assign(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(assignAssetSchema)) body: AssignAssetInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { replayed, result } = await this.assets.assign(id, body);
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Post('assignments/:id/return')

@@ -63,7 +63,7 @@ A [stock count](/stock-counts) compares what is on the shelves with the books of
 
 You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If the number is still the same, press **Counted again** beside it, or type the same number again on the sheet.
 
-Without a connection, keep the sheet open and go on typing. Each count that is not saved yet says so beside its box, and is saved when the connection returns. Do not close the page before then. While a large count is being posted, entries for its items may have to wait a moment.
+Without a connection, keep the sheet open and go on typing. Each count that is not saved yet says so beside its box, and is saved when the connection returns. If the page closes before then, the counts stay on your phone: open the stock count again on the same phone, and they are sent. Do not log out before then. A number you were still typing waits until you finish it or press **Save as it is**. While a large count is being posted, entries for its items may have to wait a moment.
 
 If more has gone out since than the count allows, posting is refused and names the items to count again.
 

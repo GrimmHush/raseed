@@ -20,13 +20,15 @@ import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { RetryButton } from '../components/ui/RetryButton';
 import { SelectField } from '../components/ui/SelectField';
+import { keptCounts } from '../offline/keptCounts';
 
 /** The stock counts the reader's scope reaches, newest first (D-243). The stores manager starts one from here. */
 export function StockCounts() {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
-  const canStart = useAuth().session?.user.role === Role.STORES_MANAGER;
+  const user = useAuth().session?.user;
+  const canStart = user?.role === Role.STORES_MANAGER;
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const [rows, setRows] = useState<StockCountSummary[] | null>(null);
@@ -47,6 +49,8 @@ export function StockCounts() {
   }, [api, forError]);
   useEffect(() => { void load(); }, [load]);
 
+  /** Counts of a stock count that wait on this device: opening it sends them (D-246). */
+  const waiting = (id: string) => (user ? Object.keys(keptCounts.of(user.id, id)).length : 0);
   const loading = rows === null && error === null;
   return (
     <AppShell>
@@ -77,6 +81,7 @@ export function StockCounts() {
                     <span className="block text-xs text-ink-muted">
                       <bdi>{dayInZone(row.createdAt, timeZone)}</bdi> · {t('progress', { counted: formatInt(row.counted, locale), total: formatInt(row.total, locale) })}
                     </span>
+                    {waiting(row.id) > 0 && <span className="block text-sm text-warning-700">{t('waiting', { n: formatInt(waiting(row.id), locale) })}</span>}
                   </span>
                   <span className="shrink-0"><CountStatusBadge status={row.status} /></span>
                 </Link>

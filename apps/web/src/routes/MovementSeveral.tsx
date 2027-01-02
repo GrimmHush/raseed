@@ -19,7 +19,7 @@ import { recentItems } from '../components/recentItems';
 import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, nearBackdateLimit } from '../components/movementBody';
-import { IssueFields, NO_TAGS, refusedTagIn, resolveTags, type Tags } from '../components/movement-fields/IssueFields';
+import { exceptTag, IssueFields, NO_TAGS, refusedTagIn, resolveTags, type Tags } from '../components/movement-fields/IssueFields';
 import { lineIds, SeveralLine, type SeveralLineValue } from '../components/movement-fields/SeveralLine';
 import { SupplierFields } from '../components/movement-fields/SupplierFields';
 import { buildSeveral, hasSeveralErrors, refusedLineOf, severalFieldErrors, type LineErrors, type SeveralErrors, type SeveralType } from '../components/severalBody';
@@ -678,7 +678,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
             <IssueFields
               lists={projectLists}
               tags={tags}
-              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags((current) => exceptTag(current, field)); edited(); }}
               refused={refusedTags}
               hiddenIssueFields={hiddenIssueFields}
             />
@@ -709,7 +709,7 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
             <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
 
-          <fieldset className="space-y-4">
+          <fieldset className="min-w-0 space-y-4">
             <legend className="text-sm font-semibold text-ink">{t('movements:entry.several.lines')}</legend>
             {lines.map((line, i) => (
               <SeveralLine

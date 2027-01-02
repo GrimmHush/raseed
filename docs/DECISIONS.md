@@ -11,29 +11,47 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
-## D-246 — Six small faults after M38: nothing half typed is saved, and nothing typed is lost without a word (2027-01-02)
+## D-246 — Small faults after M38: nothing half typed is saved, and nothing typed is lost without a word (2027-01-02)
 
 **Date:** 2027-01-02
-**Status:** Decided (the owner asked for the fixes; the rulings are the agent's). Amends D-243 on the first two points.
+**Status:** Decided (the owner asked for the fixes, and for counts without a signal to survive a dropped page; the rulings are the agent's). Amends D-243 on
+counts, and D-046 on what a sign-out leaves behind.
 
-**Context.** The tests of M38 passed and left six small faults, two of them older than M38.
+**Context.** The tests of M38 passed and left six small faults. The test of their fixes found nine more, four of them older, and that counts waiting for a
+signal were lost when a phone dropped the page.
 
 **Decision.**
 
-1. **A count box left for another app is not saved until the box itself is left.** It may hold half a number. The line says "Not saved yet", and the number
-   is kept on the device (`raseed.count.<user>.<count>`, wiped on sign-out), so that it is in its box again if the phone dropped the page meanwhile, with its own
-   time. No other line's save takes it along. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back and leaves the box.
-2. **A caret moved with a phone's handles changes the number in the box.** A caret that moves within 0.7 seconds of a press is the browser's own, and the
-   first digit still begins a new number.
-3. **Log out waits for a save that is on its way,** as a link does. It asks when that save fails or takes over three seconds, and goes on by itself once
-   all is saved. Only a form that saves by itself is waited for. A count that was posted or cancelled under it is not a save: that is asked about.
-4. **Record movement and a new transfer are off while they are sent,** as the form for several items is. The focus goes back to where it was.
-5. **Edit and retry of an issue refused for its place** opens with that field marked in red and named at the top, for one item and for several. The field
-   is shown even if the company hides it since, or it could not be put right.
-6. **The asset form asks before it closes with something typed,** on Cancel, Escape, a phone's Back and the browser's Back, for a new asset and for a
-   change. The asset dialogs stay open while they save, so that a refusal is seen.
+1. **Every count the server does not have is kept on the device,** under `raseed.count.<user>.<count>.<sheet>`, with its own moment, the line's version as the
+   person saw it, and whether it was sent without an answer. The sheet sends them when it opens again. So a line that someone else counted meanwhile asks as it
+   always did, and one that had arrived is not written twice. When storage is full or blocked, the sheet works as before without this.
+2. **Each open sheet holds a Web Lock on its key.** The browser frees it when the page is dropped, and the next sheet takes over what nobody holds. Two tabs
+   therefore never send the same count.
+3. **A count box left for another app is not saved until the box itself is left,** because it may hold half a number. If the page was dropped meanwhile, the
+   number is in its box again and the line says so. It is saved only once the person types on, presses Enter in the box or **Save as it is**. Leaving the box,
+   another line's save and Review do not save it. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back.
+4. **Counts of a stock count that was closed are named, never sent.** They stay listed on its page until the person removes them. Cancelling the count
+   yourself removes them.
+5. **Log out asks about counts that are only on the device,** even if their sheet is not open, and then removes that user's. A session that ends by itself
+   keeps them for its user, as it keeps the outbox. Nobody else sees them. The list of stock counts says how many wait.
+6. **A caret the person moves changes the number in the box; one the browser puts down does not.** 0.7 seconds after a press the whole number is selected
+   again, whatever the browser did meanwhile, so what is seen is what the next digit does. A caret anywhere else after that was moved by the person, and that is
+   looked at again just before a digit goes in. The two can be told apart only by that pause. Cost if wrong: someone who moves the caret within 0.7
+   seconds of a press starts a new number, and sees it.
+7. **Log out waits for a save that is on its way,** as a link does. It asks when that save fails or takes over three seconds, and goes on by itself once
+   all is saved. A count that was posted or cancelled under it is not a save: that is asked about.
+8. **Record movement and a new transfer are off while they are sent,** as the form for several items is. The focus goes back to where it was.
+9. **Edit and retry of an issue refused for its place** opens with that field marked in red and named at the top, for one item and for several. The field
+   is shown even if the company hides it since. The mark goes when that field is changed, not when another one is.
+10. **The asset form asks before it closes with something typed,** and goes on in the same field when the person stays. The asset dialogs stay open while they
+    save, and give a save up after 60 seconds, as a count sheet does.
+11. **A new asset and an assignment are made once,** however often they are sent: an optional `clientCommandId` becomes the row's own id. The sync ledger would need
+    a new command type and with it a migration; the row itself already says that it is there. If the form was changed after an answer was lost, the asset is then
+    updated to what the form holds. An assignment cannot be edited, so a changed one is a new one, as with a transfer (D-126).
+12. **A return dated before its issue says so,** on the form and before it is sent when the issue's date is known.
 
-**Consequences.** Other small dialogs (assign, return, void) still close without a question: little is typed in them.
+**Consequences.** Other small dialogs (assign, return, void) still close without a question: little is typed in them. Counts left on a phone go out only when its
+user opens that stock count again.
 
 ## D-245 — One entry the server refuses never holds back the others on a phone (2027-01-01)
 

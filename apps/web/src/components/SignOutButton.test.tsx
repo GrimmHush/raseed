@@ -81,6 +81,49 @@ describe('SignOutButton', () => {
     expect(callsTo(api, '/auth/logout')).toHaveLength(0);
   });
 
+  describe('with counts that are only on this device (D-246)', () => {
+    const KEPT = 'raseed.count.u.c1.x';
+    const OTHERS = 'raseed.count.u2.c1.x';
+    const draft = { text: '5', at: 1, onPaper: false, version: 0 };
+    beforeEach(() => {
+      localStorage.setItem(KEPT, JSON.stringify({ drafts: { l1: draft, l2: draft }, sent: [] }));
+      localStorage.setItem(OTHERS, JSON.stringify({ drafts: { l1: draft }, sent: [] }));
+    });
+
+    it('asks though their sheet is not open, then deletes this user\'s and no one else\'s', async () => {
+      const api = await signedIn();
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      expect(await screen.findByRole('dialog', { name: 'Counts not saved yet' })).toHaveTextContent('2 counted items have not reached the server');
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+      expect(localStorage.getItem(KEPT)).not.toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Log out anyway' }));
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      expect(localStorage.getItem(KEPT)).toBeNull();
+      expect(localStorage.getItem(OTHERS)).not.toBeNull();
+    });
+
+    it('asks about them before the entries waiting to sync', async () => {
+      await db.outbox.put(command('c1', 'u', 'Saif'));
+      await signedIn();
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await screen.findByRole('dialog', { name: 'Counts not saved yet' });
+      await userEvent.click(screen.getByRole('button', { name: 'Log out anyway' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('1 entry is waiting to sync');
+      expect(screen.getByTestId('state')).toHaveTextContent('in');
+    });
+
+    it('a session that ends by itself leaves them for its user', async () => {
+      stubApi({ '/auth/refresh': reply(401, { code: 'SESSION_REPLACED' }) });
+      render(<AuthProvider><State /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(localStorage.getItem(KEPT)).not.toBeNull();
+    });
+  });
+
   describe('with unsaved input on a form that asks before it is left', () => {
     function Form() {
       const { guard } = useUnsavedChanges(true);
@@ -108,6 +151,16 @@ describe('SignOutButton', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
       await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
       expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    });
+
+    it('then asks about counts of a sheet that is not open', async () => {
+      localStorage.setItem('raseed.count.u.c1.x', JSON.stringify({ drafts: { l1: { text: '5', at: 1, onPaper: false, version: 0 } }, sent: [] }));
+      const api = await signedInOn(<Form />);
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await screen.findByRole('dialog', { name: LEAVE });
+      await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+      expect(await screen.findByRole('dialog', { name: 'Counts not saved yet' })).toHaveTextContent('1 counted item has not reached the server');
+      expect(callsTo(api, '/auth/logout')).toHaveLength(0);
     });
 
     it('then, with entries waiting to sync, asks about those, one question at a time, from the account menu too', async () => {

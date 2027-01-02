@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { dayInZone, formatInt, MovementDirection, StockCountStatus, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
 import { useApi } from '../api/queries';
-import { useCompanyTimeZone } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -12,6 +12,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { CountReview } from '../components/stock-count/CountReview';
 import { CountSheet } from '../components/stock-count/CountSheet';
 import { CountStatusBadge } from '../components/stock-count/CountStatusBadge';
+import { LeftCounts } from '../components/stock-count/LeftCounts';
 import { DifferencesTable } from '../components/stock-count/DifferencesTable';
 import { timed } from '../components/stock-count/serverClock';
 import { Alert } from '../components/ui/Alert';
@@ -22,6 +23,7 @@ import { Page } from '../components/ui/Page';
 import { BACK_LINK, PageHeader } from '../components/ui/PageHeader';
 import { RetryButton } from '../components/ui/RetryButton';
 import { useDownload } from '../components/useDownload';
+import { keptCounts } from '../offline/keptCounts';
 
 /** The view with these lines as the server now has them: an answer that arrives late never undoes a newer one. */
 function withLines(view: StockCountView, next: readonly StockCountLine[]): StockCountView {
@@ -40,6 +42,7 @@ export function StockCountDetail() {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
+  const userId = useAuth().session?.user.id;
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const download = useDownload();
@@ -81,6 +84,8 @@ export function StockCountDetail() {
     setCancelling(true);
     try {
       setView(await api.cancelStockCount(id));
+      // The person gave up this count, and what was typed in it with it.
+      if (userId) keptCounts.drop(userId, id);
       setReviewing(false);
       setError(null);
     } catch (failure) {
@@ -150,8 +155,9 @@ export function StockCountDetail() {
                 <DifferencesTable label={t('table.difference')} projectId={view.project.id} rows={resultRows(view.lines)} />
               </Card>
             )}
+            <LeftCounts view={view} />
             {view.status !== StockCountStatus.POSTED && !reviewing && (
-              <CountSheet view={view} paper={paper} onPaper={setPaper} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
+              <CountSheet key={`${userId}.${view.id}`} view={view} paper={paper} onPaper={setPaper} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
             )}
             {reviewing && (
               <CountReview
