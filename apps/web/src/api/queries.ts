@@ -69,6 +69,9 @@ import type {
   ItemDetailResponse,
   ItemPageResponse,
   ItemSummaryResponse,
+  MovementListResponse,
+  MovementListRow,
+  MovementTypeValue,
   ItemResponse,
   ProjectListResponse,
   ProjectResponse,
@@ -488,6 +491,19 @@ export interface TransferPage {
   nextCursor: string | null;
 }
 
+export type { MovementListRow };
+
+/** `GET /movements` (M38, D-241). Without a project, a STOREKEEPER or ACCOUNTANT gets their own. */
+export interface MovementListParams {
+  projectId?: string;
+  itemId?: string;
+  type?: MovementTypeValue;
+  /** Company-zone days, YYYY-MM-DD, inclusive (D-024). */
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
 export interface TransferListParams {
   direction?: 'incoming' | 'outgoing';
   status?: TransferStatusValue;
@@ -661,6 +677,7 @@ export function createApi(fetcher: Fetcher) {
     /** MANAGEMENT only (D-023). */
     listAuditLogs: (params: AuditListParams = {}) => fetcher<AuditPage>(`/audit-logs${qs({ ...params })}`),
     listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
+    listMovements: (params: MovementListParams = {}) => fetcher<MovementListResponse>(`/movements${qs({ ...params })}`),
     /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),

@@ -15,6 +15,7 @@ import {
 } from '@raseed/shared';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { ItemsService } from '../catalog/items.service';
+import { cursorInstant } from '../common/cursor-instant';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -126,20 +127,20 @@ function balanceOut(b: Balance) {
 }
 
 /**
- * The position a page ended at, as an opaque string. A position rather than an offset, so a
+ * The position a page ended at, as an opaque string (the movement list's too, D-241). A position rather than an offset, so a
  * movement back-dated between two page requests moves rows around the cursor instead of
  * shifting every later page by one.
  */
-function encodeCursor(row: MovementOrderKey): string {
+export function encodeCursor(row: MovementOrderKey): string {
   return Buffer.from(JSON.stringify([row.occurredAt.toISOString(), row.createdAt.toISOString(), row.id])).toString('base64url');
 }
 
-function decodeCursor(cursor: string): MovementOrderKey {
+export function decodeCursor(cursor: string): MovementOrderKey {
   try {
     const [occurredAt, createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
     if (typeof occurredAt === 'string' && typeof createdAt === 'string' && typeof id === 'string' && UUID.test(id)) {
-      const key = { id, occurredAt: new Date(occurredAt), createdAt: new Date(createdAt) };
-      if (!Number.isNaN(key.occurredAt.getTime()) && !Number.isNaN(key.createdAt.getTime())) return key;
+      const [occurred, created] = [cursorInstant(occurredAt), cursorInstant(createdAt)];
+      if (occurred && created) return { id, occurredAt: occurred, createdAt: created };
     }
   } catch {
     // falls through to the refusal below

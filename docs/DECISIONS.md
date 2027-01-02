@@ -35,6 +35,30 @@ and sent the same entries again for ever. Nothing was lost or doubled (the ids a
 
 **Consequences.** A field made required after the phone last read the company's fields is still refused when the entry syncs, and then shown.
 
+## D-241 — All movements in one list (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-024 and D-031.
+
+**Context.** A movement could be read only on its item's card, so "what came in this week" meant opening every card.
+
+**Decision.**
+- **`GET /movements` lists every movement in scope,** newest first by business date, then entry time, then id. Filters: project, type, item, and a
+  period in company days (D-024).
+- **Scope is the item card's (D-031).** A storekeeper or accountant who names no project gets the home project: each row names its project and nothing is
+  summed, so no total can be mislabelled.
+- **Costs are the stored ones, with no running balance,** which has no meaning across items. Voided rows and the rows that reversed them are both listed
+  and marked as on the card. As on the card, the list does not say who entered a row.
+- **Each part of a place keeps its own direction,** here and on the item card's screen, so an Arabic floor stays between a Latin block and the apartment
+  number. The text holds no invisible marks, so a copy of it is clean.
+- **The list is for finding, not for changing.** A row opens its item's card on that project and day, where the buttons are. It needs a connection.
+- **No index of its own, on measurement.** An index in the list's order (for the company, or for a project) made the item card of 10,000 movements take
+  9 seconds instead of 0.1 in CI, whenever `movements` had no statistics yet: a new or a just-restored database. The planner then reads the card's ledger
+  through that index. The list sorts the movements in scope instead, which costs little at pilot size (1,983 rows when last counted). Cost if wrong: the
+  list slows as one company's movements grow into the hundreds of thousands. Add the index then, and prove the card first, with and without statistics.
+
+**Consequences.** Cost if the whole screen is wrong: low, as it only reads and can be removed.
+
 ## D-237 — An item's details and an entry's own fields are shown, and items can be filtered (M38)
 
 **Date:** 2027-01-01
