@@ -18,7 +18,7 @@ Find the change by its symbol, file or commit subject instead.
 counts, and D-046 on what a sign-out leaves behind.
 
 **Context.** The tests of M38 passed and left six small faults. The test of their fixes found nine more, four of them older, and that counts waiting for a
-signal were lost when a phone dropped the page.
+signal were lost when a phone dropped the page. The test of those fixes found thirteen more, six of them older, which are fixed here as well.
 
 **Decision.**
 
@@ -26,14 +26,21 @@ signal were lost when a phone dropped the page.
    person saw it, and whether it was sent without an answer. The sheet sends them when it opens again. So a line that someone else counted meanwhile asks as it
    always did, and one that had arrived is not written twice. When storage is full or blocked, the sheet works as before without this.
 2. **Each open sheet holds a Web Lock on its key.** The browser frees it when the page is dropped, and the next sheet takes over what nobody holds. Two tabs
-   therefore never send the same count.
+   therefore never send the same count. The lock taken to claim counts is the one the sheet keeps: let go and asked for again, a tab opening at the same
+   moment got it in between, and the first one then kept nothing.
 3. **A count box left for another app is not saved until the box itself is left,** because it may hold half a number. If the page was dropped meanwhile, the
    number is in its box again and the line says so. It is saved only once the person types on, presses Enter in the box or **Save as it is**. Leaving the box,
-   another line's save and Review do not save it. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back.
-4. **Counts of a stock count that was closed are named, never sent.** They stay listed on its page until the person removes them; one that did arrive, though its answer was lost, is not listed. Cancelling the count
-   yourself removes them.
+   another line's save and Review do not save it. It goes on from where it was only until its box is left: entered again, the box selects it, and a digit begins
+   a new number as in any other, because it may as well have been whole. Cost if wrong: the last number before a phone is put down reaches the server only when
+   the person comes back.
+4. **Counts that cannot be sent are named, with the true reason.** Those of a closed stock count stay listed on its page until the person removes them; one that did
+   arrive, though its answer was lost, is not listed. Cancelling the count yourself removes them. A person who may no longer count in an open one is told that, and
+   the counts are sent if that changes. Those of a stock count out of reach, as after a move to another project, are counted on its page and on the list.
+   One that is refused when the sheet opens is brought into view, and the sheet says when a line that waits for an answer is not among those shown.
 5. **Log out asks about counts that are only on the device,** even if their sheet is not open, and then removes that user's. A session that ends by itself
-   keeps them for its user, as it keeps the outbox. Nobody else sees them. The list of stock counts says how many wait.
+   keeps them for its user, as it keeps the outbox. Nobody else sees them. The list of stock counts says how many wait. **It ends the session in the app's other
+   tabs too,** also without a signal: a sheet open there would send what was said to be deleted. What is typed in a form there goes with it, as it did at that
+   tab's next request. Nothing is told to them before the question is answered.
 6. **A caret the person moves changes the number in the box; one the browser puts down does not.** 0.7 seconds after a press the whole number is selected
    again, whatever the browser did meanwhile, so what is seen is what the next digit does. A caret anywhere else after that was moved by the person, and that is
    looked at again just before a digit goes in. The two can be told apart only by that pause. Cost if wrong: someone who moves the caret within 0.7
@@ -47,9 +54,15 @@ signal were lost when a phone dropped the page.
     save, and give a save up after 60 seconds, as a count sheet does.
 11. **A new asset and an assignment are made once,** however often they are sent: an optional `clientCommandId` becomes the row's own id. The sync ledger would need
     a new command type and with it a migration; the row itself already says that it is there. If the form was changed after an answer was lost, the asset is then
-    updated to what the form holds. An assignment cannot be edited, so a changed one is a new one, as with a transfer (D-126).
+    updated to what the form holds. An assignment cannot be edited, so a changed one is a new one, as with a transfer (D-126). One that is again what was sent
+    before, after something else was tried and refused, is that one.
 12. **A return dated before its issue says so,** on the form, before it is sent when the issue's date is known, and on the Sync page.
 13. **An Arabic digit typed inside a number keeps the caret where it is** in a count box, so that the next one goes beside it.
+14. **A paper sheet stays one when the count is opened again,** with its time, under `raseed.paper.<user>.<count>`. Without this the rest of the paper was dated
+    now, and the review showed differences that were not there. The sheet says so and offers to count on the screen instead. On a later day the time has to be given
+    again before anything can be typed, so that an old paper does not date a count made on the screen. It ends with the stock count and with Log out.
+15. **What the app sends a person to is shown whole.** The focus alone does not do it: a box that has it already scrolls nowhere, and Safari calls its scrolling off
+    when the number is selected. So the line is scrolled into view with its message and buttons, and the asset dialogs say why a save failed beside the button.
 
 **Consequences.** Other small dialogs (assign, return, void) still close without a question: little is typed in them. Counts left on a phone go out only when its
 user opens that stock count again.

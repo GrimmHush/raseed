@@ -17,6 +17,8 @@
   "leftover": {
     "closed": "These counts did not reach the server, and this stock count takes no more. They are only on this device.",
     "waiting": "These counts are only on this device. They are sent when you open this stock count once changes are possible again.",
+    "notYours": "These counts are only on this device, and you cannot save counts in this stock count now. They are sent when you open it once you can again.",
+    "outOfReach": "Counts that are only on this device, from a stock count you cannot open now: {{n}}. They are sent when you open it once you can again.",
     "remove": "Remove them from this device"
   },
   "sheetPdf": "Blank sheet (PDF)",
@@ -36,6 +38,11 @@
     "paperAt": "When the paper was counted",
     "paperHint": "Enter this first. Each item is compared with the books of that time.",
     "paperInvalid": "Choose a time between the start of this count and now.",
+    "paperAgain": "You were typing in a paper sheet when you left, so the next counts are dated by it too.",
+    "paperAgainAt": "You were typing in a paper sheet when you left. Enter its time again to go on.",
+    "onScreen": "I am counting on the screen now",
+    "unseen": "Not saved, and not among the lines shown: {{n}}. They wait for your answer.",
+    "show": "Show the first one",
     "notCounted": "Not counted",
     "invalid": "Enter zero or more, with at most 3 decimals. Use a point, as in 1.5.",
     "stale": "{{name}} counted {{qty}} here meanwhile.",

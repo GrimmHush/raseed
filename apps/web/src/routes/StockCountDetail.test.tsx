@@ -596,6 +596,146 @@ describe('StockCountDetail', () => {
         await waitFor(() => expect(sent(mock).flat()).toEqual([{ lineId: 'l2', version: 0, countedQty: '40' }, { lineId: 'l1', version: 0, countedQty: '12' }]));
       });
 
+      it('a number that came back begins anew once its box was left and entered again, like any other', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '40'));
+        const mock = open({ [LINES]: saves });
+        const cement = await box<HTMLInputElement>(/CEM-01/);
+        expect(cement).toHaveFocus();
+        await userEvent.click(await box(/SND-01/));
+        await userEvent.keyboard('7{Enter}');
+        await userEvent.click(cement);
+        expect([cement.selectionStart, cement.selectionEnd]).toEqual([0, 2]);
+        await userEvent.keyboard('15{Enter}');
+        await waitFor(() => expect(sent(mock).flat()).toEqual([{ lineId: 'l2', version: 0, countedQty: '7' }, { lineId: 'l1', version: 0, countedQty: '15' }]));
+      });
+
+      describe('a paper sheet', () => {
+        const PAPER = { name: /typing in a paper sheet/ };
+        const when = () => screen.getByLabelText<HTMLInputElement>(/^When/);
+        const AGAIN = /You were typing in a paper sheet/;
+        const remembered = () => localStorage.getItem(`raseed.paper.u.${COUNT}`);
+        /** Gives a paper's time, saves one count from it and has the page dropped. */
+        async function onPaper() {
+          open({ [LINES]: saves });
+          await userEvent.click(await screen.findByRole('checkbox', PAPER));
+          fireEvent.change(when(), { target: { value: when().min } });
+          await userEvent.type(await box(/CEM-01/), '97{Enter}');
+          await screen.findByText('1 of 2 counted');
+          expect(screen.queryByText(AGAIN)).toBeNull();
+          cleanup();
+        }
+
+        it('goes on as one though nothing was waiting, says so, and dates the next count by it', async () => {
+          await onPaper();
+          const mock = open({ [LINES]: saves });
+          const sand = await box(/SND-01/);
+          expect(screen.getByRole('checkbox', PAPER)).toBeChecked();
+          expect(when().value).toBe(when().min);
+          expect(screen.getByText(AGAIN)).toBeInTheDocument();
+          await userEvent.type(sand, '40{Enter}');
+          await waitFor(() => expect(sentWhole(mock)).toHaveLength(1));
+          expect(Date.now() - sentWhole(mock)[0]![0]!.countedAgoMs).toBeLessThan(Date.parse(countView().createdAt) + 120_000);
+        });
+
+        it('is left with one press by a person who now counts on the screen, for good', async () => {
+          await onPaper();
+          open({ [LINES]: saves });
+          await userEvent.click(await screen.findByRole('button', { name: 'I am counting on the screen now' }));
+          expect(screen.getByRole('checkbox', PAPER)).not.toBeChecked();
+          expect(screen.queryByText(AGAIN)).toBeNull();
+          expect(remembered()).toBeNull();
+          cleanup();
+          const mock = open({ [LINES]: saves });
+          await userEvent.type(await box(/SND-01/), '40{Enter}');
+          expect(screen.getByRole('checkbox', PAPER)).not.toBeChecked();
+          await waitFor(() => expect(sentWhole(mock)[0]![0]!.countedAgoMs).toBeLessThan(60_000));
+        });
+
+        it('on a later day asks for its time again before anything is typed', async () => {
+          await onPaper();
+          localStorage.setItem(`raseed.paper.u.${COUNT}`, JSON.stringify({ ...JSON.parse(remembered()!), on: '2026-12-20' }));
+          open({ [LINES]: saves });
+          expect(await box(/SND-01/)).toBeDisabled();
+          expect(when()).toHaveValue('');
+          expect(screen.getByText(AGAIN)).toHaveTextContent('Enter its time again');
+          fireEvent.change(when(), { target: { value: when().min } });
+          expect(await box(/SND-01/)).toBeEnabled();
+          expect(screen.queryByText(AGAIN)).toBeNull();
+        });
+
+        it('belongs to its stock count alone, and ends with it', async () => {
+          const OTHER = 'c0000000-0000-4000-8000-000000000002';
+          stubApi({ '/auth/refresh': countSession('STORES_MANAGER'), [AT]: reply(200, countView()), [`/stock-counts/${OTHER}`]: reply(200, countView({ id: OTHER })) });
+          const router = createMemoryRouter([{ path: '/stock-counts/:id', element: <StockCountDetail /> }], { initialEntries: [AT] });
+          render(<AuthProvider><SignedIn><RouterProvider router={router} /></SignedIn></AuthProvider>);
+          await userEvent.click(await screen.findByRole('checkbox', PAPER));
+          expect(remembered()).not.toBeNull();
+          await act(() => router.navigate(`/stock-counts/${OTHER}`));
+          expect(await screen.findByRole('checkbox', PAPER)).not.toBeChecked();
+          cleanup();
+          open({ [AT]: reply(200, countView({ status: 'POSTED', canCount: false, canPost: false, canCancel: false })) });
+          await screen.findByText('Posted');
+          expect(remembered()).toBeNull();
+        });
+
+        it.each(['{', 'null', '5', '{"on":"2026-12-20"}', '{"on":"2026-12-20","at":9e99}'])('storage that holds %s opens as a screen count', async (bad) => {
+          localStorage.setItem(`raseed.paper.u.${COUNT}`, bad);
+          open({ [LINES]: saves });
+          expect(await box(/CEM-01/)).toBeEnabled();
+          expect(screen.getByRole('checkbox', PAPER)).not.toBeChecked();
+        });
+      });
+
+      it('one refused on a line beyond the first hundred is brought to the person; gone from sight, the sheet still says it waits', async () => {
+        const lines = Array.from({ length: 120 }, (_, i) => countLine(i + 1, `ITM-${i + 1}`, `Item ${i + 1}`));
+        const theirs = countedLine(lines[109]!, '40', 'Otieno');
+        localStorage.setItem(`raseed.count.u.${COUNT}.x`, JSON.stringify({ drafts: { l110: { text: '20', at: 1_000, onPaper: false, version: 0 } }, sent: [] }));
+        const into = vi.fn(function (this: Element) { return this.querySelector('input')?.id; });
+        Element.prototype.scrollIntoView = into;
+        try {
+          open({ [AT]: reply(200, countView({ lines, canPost: false })), [LINES]: reply(409, { code: 'STALE_WRITE', details: { current: [theirs] } }) }, 'STOREKEEPER');
+          expect(await screen.findByText(/counted .*40.* here meanwhile/)).toBeInTheDocument();
+          await waitFor(() => expect(document.getElementById('count-l110')).toHaveFocus());
+          expect(into.mock.results.at(-1)!.value).toBe('count-l110');
+          expect(screen.queryByText(/not among the lines shown/)).toBeNull();
+          await userEvent.type(screen.getByRole('searchbox'), 'ITM-7');
+          expect(screen.getByText(/not among the lines shown: 1/)).toBeInTheDocument();
+          await userEvent.click(button('Show the first one'));
+          expect(document.getElementById('count-l110')).toHaveFocus();
+        } finally {
+          Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+        }
+      });
+
+      it('a person who has begun on another line is not taken away from it by one that is refused', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '97{Enter}'), offline);
+        const slow = deferred<Reply>();
+        open({ [LINES]: () => slow.promise });
+        const sand = await box(/SND-01/);
+        await userEvent.click(sand);
+        await act(async () => slow.resolve(reply(409, { code: 'STALE_WRITE', details: { current: [countedLine(CEMENT, '90', 'Otieno')] } })));
+        await screen.findByText(/counted .*90.* here meanwhile/);
+        expect(sand).toHaveFocus();
+      });
+
+      it('a person whose role changed is told that they cannot save here now, not that the stock count is closed', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '97{Enter}'), offline);
+        open({ [AT]: reply(200, countView({ canCount: false, canPost: false, canCancel: false })) }, 'ACCOUNTANT');
+        expect((await screen.findByText(/you cannot save counts in this stock count now/)).closest('[role=alert]')).toHaveTextContent(/CEM-01.*97 bag/);
+        expect(screen.queryByText(/takes no more/)).toBeNull();
+      });
+
+      it.each([[403, 'FORBIDDEN', 1], [500, 'INTERNAL', 0]])('a stock count that answers %i names how many wait for it: %s', async (status, code, told) => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '97{Enter}'), offline);
+        open({ [AT]: reply(status, { code }) });
+        await screen.findByRole('button', { name: 'Retry' });
+        expect(screen.queryAllByText(/a stock count you cannot open now: 1/)).toHaveLength(told);
+        if (told === 0) return;
+        await userEvent.click(button('Remove them from this device'));
+        expect(screen.queryByText(/cannot open now/)).toBeNull();
+        expect(keys()).toEqual([]);
+      });
+
       it('another user of the phone sees nothing of them, and they wait for their own', async () => {
         await dropped(async () => userEvent.type(await box(/CEM-01/), '97{Enter}'), offline);
         const other = open({
@@ -610,16 +750,47 @@ describe('StockCountDetail', () => {
         await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '97' }]]));
       });
 
-      it('a second tab leaves the counts of the first one alone, until that one is gone', async () => {
-        // A lock is held until its work ends, or its page does.
+      /** A lock is held until its work ends, or its page does. */
+      function webLocks() {
         const held = new Map<string, Promise<unknown>>();
-        const locks = { request: async (name: string, { signal }: { signal?: AbortSignal }, work: () => Promise<unknown>) => {
+        const request = async (name: string, { signal }: { signal?: AbortSignal }, work: () => Promise<unknown>) => {
           while (held.has(name)) await Promise.race([held.get(name), new Promise((_, no) => { signal?.addEventListener('abort', () => no(new DOMException('', 'AbortError'))); })]);
           const done = work().finally(() => held.delete(name));
           held.set(name, done);
           return done;
-        } };
-        Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+        };
+        Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+        return { held, request };
+      }
+
+      it('a tab that opens at the same moment never gets the key of counts just taken over', async () => {
+        localStorage.setItem(`raseed.count.u.${COUNT}.x`, JSON.stringify({ drafts: { l1: { text: '97', at: 1_000, onPaper: false, version: 0 } }, sent: [] }));
+        const { held, request } = webLocks();
+        const robbed = vi.fn(() => Promise.resolve());
+        const real = Storage.prototype.setItem;
+        // The other tab asks for the new key as soon as it is there.
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
+          const first = key.startsWith('raseed.count.') && localStorage.getItem(key) === null;
+          real.call(this, key, value);
+          if (first) void request(key, {}, robbed);
+        });
+        try {
+          open({ [LINES]: offline });
+          await screen.findByText('Not saved yet');
+          await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+          expect(keys()).toHaveLength(1);
+          expect(held.has(keys()[0]!)).toBe(true);
+          expect(robbed).not.toHaveBeenCalled();
+          cleanup();
+          // The page is gone: now it may.
+          await waitFor(() => expect(robbed).toHaveBeenCalledTimes(1));
+        } finally {
+          Reflect.deleteProperty(navigator, 'locks');
+        }
+      });
+
+      it('a second tab leaves the counts of the first one alone, until that one is gone', async () => {
+        const { held } = webLocks();
         try {
           const first = open({ [LINES]: offline });
           await userEvent.type(await box(/CEM-01/), '97{Enter}');
@@ -1186,6 +1357,25 @@ describe('StockCountDetail', () => {
       expect(await box(/CEM-01/)).toHaveFocus();
       expect(await box(/CEM-01/)).toHaveValue('1,5');
       expect(callsTo(mock, LINES)).toHaveLength(0);
+    });
+
+    it('shows the whole line that holds the review back, also when its box has the focus already', async () => {
+      open({ [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '1,5');
+      const into = vi.fn(function (this: Element) { return this.contains(cement) && this.tagName; });
+      Element.prototype.scrollIntoView = into;
+      try {
+        // A press on Review leaves the focus in the box.
+        await userEvent.click(button('Review'));
+        await screen.findByText(/Some counts are not saved/);
+        expect(cement).toHaveFocus();
+        expect(into.mock.results.map((r) => r.value as unknown)).toEqual(['LI']);
+        await userEvent.click(button('Review'));
+        await waitFor(() => expect(into).toHaveBeenCalledTimes(2));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
     });
 
     it('a count someone else posted meanwhile shows its result and why', async () => {

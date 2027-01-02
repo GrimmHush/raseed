@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AppShell } from '../components/shell/AppShell';
 import { CountStatusBadge } from '../components/stock-count/CountStatusBadge';
+import { OutOfReach } from '../components/stock-count/LeftCounts';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -51,6 +52,8 @@ export function StockCounts() {
 
   /** Counts of a stock count that wait on this device: opening it sends them (D-246). */
   const waiting = (id: string) => (user ? Object.keys(keptCounts.of(user.id, id).drafts).length : 0);
+  // Once every stock count in reach is here, the others that counts wait for are out of it.
+  const away = rows && cursor === null && !error && user ? keptCounts.countsOf(user.id).filter((id) => !rows.some((row) => row.id === id)) : [];
   const loading = rows === null && error === null;
   return (
     <AppShell>
@@ -68,6 +71,7 @@ export function StockCounts() {
           </div>
         )}
         {loading && <LoadingStatus />}
+        <OutOfReach countIds={away} />
         {rows?.length === 0 && !error && (
           <Card><EmptyState title={t('empty')} body={t(canStart ? 'start.body' : 'emptyView')} /></Card>
         )}

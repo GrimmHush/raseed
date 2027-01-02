@@ -57,13 +57,13 @@ A void or correction can be refused if later entries depend on the movement, for
 A [stock count](/stock-counts) compares what is on the shelves with the books of one project and puts the difference right. It needs a connection.
 
 1. A stores manager chooses **Start a count** and the project. The sheet lists every item the project has had in stock. A project has one open count at a time.
-2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. When you type it in, tick **I am typing in a paper sheet** and enter when the paper was counted. Use **Add an item** for something on the shelf that is not on the sheet.
+2. The storekeeper and the stores manager type what they counted. Each count is saved when you leave its box. If you prefer paper, download the blank sheet first. When you type it in, tick **I am typing in a paper sheet** and enter when the paper was counted. If you leave before you are done, the sheet goes on as a paper sheet when you open it again; on another day it asks for the time once more. Press **I am counting on the screen now** to stop. Use **Add an item** for something on the shelf that is not on the sheet.
 3. The stores manager opens **Review**: what the books held, what was counted, the difference and its value.
 4. **Post count** writes one adjustment for each difference and closes the count. An item nobody counted stays as it is.
 
 You can go on recording while you count. Each item is compared with the books at the moment it was counted, so record what has already come in or gone out before you count it. The review marks an item when something was entered for it afterwards: check its card, or count it again. If the number is still the same, press **Counted again** beside it, or type the same number again on the sheet.
 
-Without a connection, keep the sheet open and go on typing. Each count that is not saved yet says so beside its box, and is saved when the connection returns. If the page closes before then, the counts stay on your phone: open the stock count again on the same phone, and they are sent. Do not log out before then. A number you were still typing waits until you finish it or press **Save as it is**. While a large count is being posted, entries for its items may have to wait a moment.
+Without a connection, keep the sheet open and go on typing. Each count that is not saved yet says so beside its box, and is saved when the connection returns. If the page closes before then, the counts stay on your phone: open the stock count again on the same phone, and they are sent. Do not log out before then. A number you were still typing waits until you finish it or press **Save as it is**. To type it anew, leave its box and press it again. While a large count is being posted, entries for its items may have to wait a moment.
 
 If more has gone out since than the count allows, posting is refused and names the items to count again.
 

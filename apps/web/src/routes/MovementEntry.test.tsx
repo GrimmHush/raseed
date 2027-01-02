@@ -1223,6 +1223,27 @@ describe('MovementEntry', () => {
         await waitFor(() => expect(posts(mock, '/movements/return-from-site')).toHaveLength(1));
       });
 
+      it('stays said when another issue is chosen that is later than the return too, and goes with one that is not', async () => {
+        const [LATE, LATER, EARLY] = ['1', '2', '3'].map((n) => `44444444-4444-4444-8444-44444444444${n}`) as [string, string, string];
+        const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+        const issue = (id: string, ago: number) => ({ id, occurredAt: day(ago), qty: '10', returnedQty: '0', returnableQty: '10', block: null, element: null });
+        open('STOREKEEPER', { [ISSUES]: reply(200, [issue(LATE, 1), issue(LATER, 2), issue(EARLY, 6)]) });
+        const u = userEvent.setup();
+        await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
+        await pickCement(u);
+        const from = await screen.findByLabelText('Returning from');
+        await u.selectOptions(from, LATER);
+        setQty('2');
+        await u.selectOptions(screen.getByLabelText('Reason'), 'DAMAGED');
+        fireEvent.change(screen.getByLabelText('Date'), { target: { value: day(4).slice(0, 10) } });
+        await submit(u);
+        expect(await screen.findAllByText(WRONG)).toHaveLength(2);
+        await u.selectOptions(from, LATE);
+        expect(screen.getAllByText(WRONG)).toHaveLength(2);
+        await u.selectOptions(from, EARLY);
+        expect(screen.queryByText(WRONG)).toBeNull();
+      });
+
       it('refused by the server for its date alone, is not called a future one', async () => {
         // The issue was corrected to a later day after the list was read.
         await returned(6, reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'occurredAt', code: 'custom' }] } }));

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayInZone, formatInt, formatQtyUnit, searchFold, timeInZone, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
 import { ApiError } from '../../api/client';
@@ -20,6 +20,7 @@ import { Quantity } from '../ui/Figures';
 import { Input } from '../ui/Input';
 import { LoadingStatus } from '../ui/LoadingStatus';
 import { westernDigits } from '../westernDigits';
+import { fromLocal, toLocal, type PaperSheet } from './paper';
 import { toServer } from './serverClock';
 import { useCountDrafts, type DraftMark } from './useCountDrafts';
 
@@ -40,21 +41,17 @@ const allSelected = (box: HTMLInputElement) => box.selectionStart === 0 && box.s
 const mayPass = (failure: unknown) =>
   failure !== null && !(failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 408 && failure.status !== 429);
 
-/** An instant as a `datetime-local` value in the company's zone, and back. */
-const toLocal = (at: number | string, zone: string) => `${dayInZone(new Date(at), zone)}T${timeInZone(new Date(at), zone)}`;
-function fromLocal(value: string, zone: string): number {
-  const wall = Date.parse(`${value}:00Z`);
-  if (Number.isNaN(wall)) return NaN;
-  const offset = (at: number) => Date.parse(`${toLocal(at, zone)}:00Z`) - at;
-  // Twice: near a clock change the first guess reads the offset on its wrong side.
-  return wall - offset(wall - offset(wall));
-}
+/**
+ * Shows the whole line of a box, with what it says and its buttons. The focus alone does not: one that the box has already
+ * scrolls nothing, and in Safari the selection made as it arrives calls its scrolling off.
+ */
+const bring = (box: HTMLElement, block: ScrollLogicalPosition) => box.closest('li')?.scrollIntoView?.({ block });
 
 interface CountSheetProps {
   view: StockCountView;
-  /** Typing in a paper sheet: null while counting on the screen, else when the paper was counted. */
-  paper: string | null;
-  onPaper: (at: string | null) => void;
+  /** Typing in a paper sheet; null while counting on the screen (usePaper). */
+  paper: PaperSheet | null;
+  onPaper: (time: string | null, again?: boolean) => void;
   onLines: (lines: StockCountLine[]) => void;
   onClosed: (error: unknown) => void;
   /** Offered to the stores manager, once everything typed is saved. */
@@ -71,21 +68,25 @@ export function CountSheet(props: CountSheetProps) {
   useEffect(() => {
     if (!claiming) return undefined;
     let wanted = true;
-    void keptCounts.claim(userId, view.id, () => wanted).then((mine) => { if (mine) setOwn(mine); });
+    void keptCounts.claim(userId, view.id, () => wanted).then((mine) => {
+      if (wanted) setOwn(mine);
+      // Nobody is here to keep them any more: they stay where they are, for the next sheet.
+      else mine?.held?.letGo();
+    });
     return () => { wanted = false; };
   }, [claiming, userId, view.id]);
   return claiming ? <LoadingStatus shape="record" /> : <Sheet key={own?.key} {...props} own={own} />;
 }
 
 /** The items to count, one line each. Nobody sees the book quantity here; a reader who may not count sees the counts only. */
-function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: CountSheetProps & { own: OwnCounts | null }) {
+function Sheet({ view, own, paper: sheet, onPaper, onLines, onClosed, onReview }: CountSheetProps & { own: OwnCounts | null }) {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
   const { forError } = useErrorText();
   const editable = useCanWrite() && view.canCount;
   const zone = useCompanyTimeZone();
-  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, goesOn, keep, interrupted, half, whole, leave, drop, marked, hasDrafts } = useCountDrafts({ countId: view.id, own, canCount: view.canCount, lines: view.lines, onLines, onClosed });
+  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, goesOn, keep, interrupted, half, refused, whole, leave, drop, marked, hasDrafts } = useCountDrafts({ countId: view.id, own, canCount: view.canCount, lines: view.lines, onLines, onClosed });
   const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0, saving && !slow, hasDrafts, drop);
   const [search, setSearch] = useState('');
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -102,6 +103,8 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
     const focus = () => {
       const box = document.getElementById(`count-${target.lineId}`);
       box?.focus();
+      // To the top: a phone's keyboard may cover the lower half.
+      if (box) bring(box, 'start');
       return !box?.closest('[hidden]');
     };
     if (focus()) return undefined;
@@ -112,10 +115,11 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
   }, [target]);
   // A paper sheet goes on as one, or the rest of that number would be dated now.
   const [begun] = useState(() => (half === undefined ? undefined : drafts[half]));
-  useEffect(() => { if (begun?.onPaper) onPaper(toLocal(begun.at, zone)); }, [begun, onPaper, zone]);
+  useEffect(() => { if (begun) onPaper(begun.onPaper ? toLocal(begun.at, zone) : null, true); }, [begun, onPaper, zone]);
   const [held, setHeld] = useState(false);
   /** The button whose saving is awaited. */
   const [busy, setBusy] = useState<'retry' | 'review' | null>(null);
+  const paper = sheet?.time ?? null;
   const paperAt = paper === null ? null : fromLocal(paper, zone);
   const paperOk = paperAt === null || (paperAt >= fromLocal(toLocal(view.createdAt, zone), zone) && paperAt <= toServer(Date.now()));
 
@@ -127,6 +131,9 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
   const matching = view.lines.filter((line) =>
     keys.get(line.id)!.includes(wanted) && (!onlyUncounted || line.countedQty === null || line.id in drafts || kept.has(line.id)));
   const unsaved = Object.keys(drafts).length;
+  const drawn = matching.slice(0, limit);
+  /** Lines that wait for the person where nobody sees them: beyond the end of the page, or not found by the search. */
+  const unseen = view.lines.filter((line) => line.id in marks && !drawn.includes(line));
 
   // What failed is sent again by itself.
   const waiting = view.canCount && mayPass(failure) && unsaved > Object.keys(marks).length;
@@ -145,8 +152,10 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
     if (marks[lineId] === 'half') whole(lineId);
     const boxes = [...(list.current?.querySelectorAll('input') ?? [])];
     const after = boxes[boxes.indexOf(event.currentTarget) + 1];
-    if (after) after.focus();
-    else event.currentTarget.blur();
+    if (after) {
+      after.focus();
+      bring(after, 'nearest');
+    } else event.currentTarget.blur();
   }
 
   async function add(item: ItemSummary) {
@@ -163,6 +172,21 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
     }
   }
 
+  /** Brings a line into view and to the person, whatever hides it: the search, the filter or the end of the page. */
+  const show = useCallback((lineId: string) => {
+    setSearch('');
+    setOnlyUncounted(false);
+    setLimit((now) => Math.max(now, Math.ceil((view.lines.findIndex((line) => line.id === lineId) + 1) / PAGE) * PAGE));
+    setTarget({ lineId });
+  }, [view.lines]);
+  // Of what was sent as the sheet opened, one waits for an answer: shown to a person who has not gone anywhere yet.
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (refused === null || shown.current === refused) return;
+    shown.current = refused;
+    if (document.activeElement === document.body || document.activeElement?.tagName === 'H1') show(refused);
+  }, [refused, show]);
+
   async function retry() {
     setBusy('retry');
     await save({ all: true });
@@ -177,14 +201,10 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
       onReview?.();
       return;
     }
-    // The search, the filter or the end of the page may hide the line that holds the review back.
-    const at = view.lines.findIndex((line) => marked().includes(line.id));
-    if (at === -1) return;
-    setSearch('');
-    setOnlyUncounted(false);
-    setLimit(Math.ceil((at + 1) / PAGE) * PAGE);
+    const first = view.lines.find((line) => marked().includes(line.id));
+    if (!first) return;
     setHeld(true);
-    setTarget({ lineId: view.lines[at]!.id });
+    show(first.id);
   }
 
   return (
@@ -215,17 +235,29 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
             {t('sheet.paper')}
           </label>
         )}
-        {paper !== null && (
+        {editable && sheet?.again && (
+          <Alert tone="warning">
+            <p>{t(paper === '' ? 'sheet.paperAgainAt' : 'sheet.paperAgain')}</p>
+            <Button variant="secondary" size="sm" className="mt-2" onClick={() => onPaper(null)}>{t('sheet.onScreen')}</Button>
+          </Alert>
+        )}
+        {editable && paper !== null && (
           <Field id="count-paper-at" label={t('sheet.paperAt')} hint={t('sheet.paperHint')} error={paper !== '' && !paperOk ? t('sheet.paperInvalid') : undefined}>
             <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(toServer(Date.now()), zone)} onChange={(event) => onPaper(event.target.value)} />
           </Field>
         )}
 
+        {view.canCount && unseen.length > 0 && (
+          <Alert tone="warning">
+            <p>{t('sheet.unseen', { n: formatInt(unseen.length, locale) })}</p>
+            <Button variant="secondary" size="sm" className="mt-2" onClick={() => show(unseen[0]!.id)}>{t('sheet.show')}</Button>
+          </Alert>
+        )}
         {matching.length === 0 && (
           <p className="text-sm text-ink-muted">{t(onlyUncounted && !wanted && view.total > 0 ? 'sheet.allCounted' : 'sheet.none')}</p>
         )}
         <ul ref={list} className="divide-y divide-slate-100">
-          {matching.slice(0, limit).map((line) => (
+          {drawn.map((line) => (
             <CountLine
               key={line.id}
               line={line}
@@ -241,7 +273,7 @@ function Sheet({ view, own, paper, onPaper, onLines, onClosed, onReview }: Count
               onEnter={() => enter(line.id)}
               goesOn={(away) => goesOn(line.id, away)}
               onAway={keep}
-              onLeave={leave}
+              onLeave={() => leave(line.id)}
               onKeyDown={(event) => next(event, line.id)}
               onMine={() => void save({ over: line.id })}
               onTheirs={() => discard(line.id)}
@@ -405,7 +437,7 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
     </>
   );
   return (
-    <li className="space-y-1 py-3">
+    <li className="scroll-mb-20 scroll-mt-24 space-y-1 py-3">
       <div className="flex items-center justify-between gap-3">
         {editable ? <label htmlFor={box} className="min-w-0 flex-1">{name}</label> : <div className="min-w-0 flex-1">{name}</div>}
         {editable ? (

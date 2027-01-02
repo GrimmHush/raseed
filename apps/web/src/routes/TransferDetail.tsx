@@ -206,7 +206,7 @@ function TransferPage({ id }: { id: string }) {
               />
             )}
             {view.toArchived && view.status === TransferStatus.PARTIALLY_RECEIVED && (
-              <p className="text-sm text-ink-muted">{t('transfers:rest.archived', { project: `\u2068${view.to.name}\u2069` })}</p>
+              <p className="break-words text-sm text-ink-muted">{t('transfers:rest.archived', { project: `\u2068${view.to.name}\u2069` })}</p>
             )}
             {view.canCancel && !offline && (
               <Button variant="secondary" writes className="min-h-11 !text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
@@ -233,7 +233,7 @@ function Header({ view, locale, offline }: { view: TransferView; locale: LocaleV
     value ? (
       <div className="flex flex-wrap gap-x-2">
         <dt className="font-semibold text-ink-muted">{label}</dt>
-        <dd className="text-ink"><bdi>{value}</bdi></dd>
+        <dd className="min-w-0 break-words text-ink"><bdi>{value}</bdi></dd>
       </div>
     ) : null;
   return (
@@ -300,7 +300,7 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
     <tr role="row" className={`${STACK_TR} ${short ? 'bg-danger-50' : ''}`}>
       <td role="cell" className={`${STACK_TD} ${STACK_FULL}`}>
         <span className="block font-mono text-xs font-semibold text-ink"><bdi>{line.item.code}</bdi></span>
-        <span className="block text-ink-muted"><bdi>{displayName(line.item, locale)}</bdi></span>
+        <span className="block break-words text-ink-muted"><bdi>{displayName(line.item, locale)}</bdi></span>
       </td>
       <td role="cell" className={figure} {...cellLabel(t('detail.sent'))}>{qty(line.sentQty)}</td>
       <td role="cell" className={figure} {...cellLabel(t('detail.received'))}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>

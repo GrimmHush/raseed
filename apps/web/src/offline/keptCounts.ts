@@ -18,6 +18,8 @@ export interface KeptCounts { drafts: Record<string, Draft & { half?: boolean }>
  * that ends by itself, as the outbox does, for that user alone; the user's own Log out asks, then removes them.
  */
 const PREFIX = 'raseed.count.';
+/** Whether a user's sheet of a stock count is typed in from paper, one key per user and count: see `paper`. */
+const PAPER = 'raseed.paper.';
 const under = (userId: string, countId?: string) => `${PREFIX}${userId}.${countId === undefined ? '' : `${countId}.`}`;
 
 const NOTHING: KeptCounts = { drafts: {}, sent: [] };
@@ -97,10 +99,15 @@ function hold(key: string, waitMs?: number): Held {
 }
 
 /**
- * What a sheet keeps its counts under, with those it took over. `held` until the sheet holds the key itself; `from` is where
- * they still are, when there was no room to keep them under the new key too.
+ * What a sheet keeps its counts under, with those it took over. `held`: the key's lock, which goes over to the sheet as it is;
+ * let go and asked for again, another tab could get it in between. `from` is where they still are, when there was no room to
+ * keep them under the new key too.
  */
 export interface OwnCounts { key: string; kept: KeptCounts; held?: Held; from?: string[] }
+
+/** The stock counts that a user has counts of here. */
+const countsOf = (userId: string): string[] => [...new Set(keys(under(userId)).map((key) => key.slice(under(userId).length).split('.')[0]!))];
+const of = (userId: string, countId: string): KeptCounts => together(keys(under(userId, countId)));
 
 const ownKey = (userId: string, countId: string) => `${under(userId, countId)}${newId()}`;
 
@@ -131,6 +138,11 @@ function claim(userId: string, countId: string, wanted: () => boolean): Promise<
   return next;
 }
 
+/** `at`: when the paper was counted, null while that is not given. `on`: the day it was said, in the company's zone. */
+export interface Paper { at: number | null; on: string }
+const isPaper = (kept: Partial<Paper> | null): kept is Paper =>
+  typeof kept?.on === 'string' && (kept.at === null || (typeof kept.at === 'number' && !Number.isNaN(new Date(kept.at).getTime())));
+
 export const keptCounts = {
   /** At once when nothing was left of this stock count; null when something is to be claimed. */
   start: (userId: string, countId: string): OwnCounts | null =>
@@ -145,13 +157,29 @@ export const keptCounts = {
   /** Whether a key still has counts: a page that took them over removed it. */
   has: (key: string): boolean => quietly(() => localStorage.getItem(key) !== null, false),
   /** All that is kept of a stock count, whoever holds it. */
-  of: (userId: string, countId: string): KeptCounts => together(keys(under(userId, countId))),
+  of,
+  countsOf,
   /** Lets go of these lines alone. */
   forget: (userId: string, countId: string, lineIds: readonly string[]): void => keys(under(userId, countId)).forEach((key) => {
     const { drafts, sent } = read(key);
     write(key, { drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => !lineIds.includes(id))), sent });
   }),
-  /** How many counts a user has here that the server does not have. */
-  total: (userId: string): number => keys(under(userId)).reduce((sum, key) => sum + Object.keys(read(key).drafts).length, 0),
-  drop: (userId: string, countId?: string): void => keys(under(userId, countId)).forEach(remove),
+  /** How many counted items a user has here that the server does not have: one that is unsaved in two tabs is one. */
+  total: (userId: string): number => countsOf(userId).reduce((sum, countId) => sum + Object.keys(of(userId, countId).drafts).length, 0),
+  /** The paper sheet that was being typed in when this stock count was last open here. */
+  paper: (userId: string, countId: string): Paper | null => quietly(() => {
+    const kept = JSON.parse(localStorage.getItem(`${PAPER}${userId}.${countId}`) ?? 'null') as Partial<Paper> | null;
+    return isPaper(kept) ? kept : null;
+  }, null),
+  setPaper: (userId: string, countId: string, paper: Paper | null): void => {
+    const key = `${PAPER}${userId}.${countId}`;
+    if (paper) quietly(() => localStorage.setItem(key, JSON.stringify(paper)), undefined);
+    else remove(key);
+  },
+  /** With the paper sheet they were typed in from. */
+  drop: (userId: string, countId?: string): void => {
+    keys(under(userId, countId)).forEach(remove);
+    if (countId === undefined) keys(`${PAPER}${userId}.`).forEach(remove);
+    else remove(`${PAPER}${userId}.${countId}`);
+  },
 };

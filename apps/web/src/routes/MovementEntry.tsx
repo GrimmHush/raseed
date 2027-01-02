@@ -1078,7 +1078,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             )}
 
             {type === MovementType.RETURN_FROM_SITE && item && projectId && (
-              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id) => { setSourceId(id); edited(); }} onFound={setSource} />
+              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id, issue) => { setSourceId(id); setSource(issue); edited(); }} onFound={setSource} />
             )}
 
             <Field

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { dayInZone, formatInt, MovementDirection, StockCountStatus, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
+import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -12,8 +13,9 @@ import { AppShell } from '../components/shell/AppShell';
 import { CountReview } from '../components/stock-count/CountReview';
 import { CountSheet } from '../components/stock-count/CountSheet';
 import { CountStatusBadge } from '../components/stock-count/CountStatusBadge';
-import { LeftCounts } from '../components/stock-count/LeftCounts';
+import { LeftCounts, OutOfReach } from '../components/stock-count/LeftCounts';
 import { DifferencesTable } from '../components/stock-count/DifferencesTable';
+import { usePaper } from '../components/stock-count/paper';
 import { timed } from '../components/stock-count/serverClock';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -39,19 +41,26 @@ function withLines(view: StockCountView, next: readonly StockCountLine[]): Stock
  */
 export function StockCountDetail() {
   const { id = '' } = useParams();
+  const userId = useAuth().session?.user.id;
+  // Another count, or another user, is a page of its own: a paper sheet's time above all does not go over to it.
+  return <CountPage key={`${userId}.${id}`} id={id} userId={userId} />;
+}
+
+function CountPage({ id, userId }: { id: string; userId: string | undefined }) {
   const { t, i18n } = useTranslation('counts');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
-  const userId = useAuth().session?.user.id;
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const download = useDownload();
   const [view, setView] = useState<StockCountView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server does not let this user read it (any more). */
+  const [refused, setRefused] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  // Kept here, so that going to the review and back does not date the rest of the paper now.
-  const [paper, setPaper] = useState<string | null>(null);
+  // Kept here and on the device, so that neither the review nor a closed page dates the rest of the paper now.
+  const [paper, setPaper] = usePaper(userId, id);
   const [asking, setAsking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -61,9 +70,12 @@ export function StockCountDetail() {
       setError(null);
     } catch (failure) {
       setError(forError(failure));
+      setRefused(failure instanceof ApiError && (failure.status === 403 || failure.status === 404));
     }
   }, [api, forError, id]);
   useEffect(() => { void load(); }, [load]);
+  const ended = view !== null && view.status !== StockCountStatus.OPEN;
+  useEffect(() => { if (ended && userId) keptCounts.setPaper(userId, id, null); }, [ended, id, userId]);
 
   const onLines = useCallback((lines: StockCountLine[]) => setView((now) => now && withLines(now, lines)), []);
   // Posted or cancelled by someone else, or the project archived: the page shows what is true now, and why.
@@ -119,6 +131,7 @@ export function StockCountDetail() {
             {!view && <RetryButton onRetry={load} />}
           </div>
         )}
+        {!view && refused && <OutOfReach countIds={[id]} />}
         {notice && <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">{notice}</p>}
         {!view && !error && <LoadingStatus shape="record" />}
         {view && (
@@ -157,7 +170,7 @@ export function StockCountDetail() {
             )}
             <LeftCounts view={view} />
             {view.status !== StockCountStatus.POSTED && !reviewing && (
-              <CountSheet key={`${userId}.${view.id}`} view={view} paper={paper} onPaper={setPaper} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
+              <CountSheet view={view} paper={paper} onPaper={setPaper} onLines={onLines} onClosed={onClosed} onReview={view.canPost ? () => setReviewing(true) : undefined} />
             )}
             {reviewing && (
               <CountReview

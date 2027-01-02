@@ -105,6 +105,73 @@ describe('SignOutButton', () => {
       expect(localStorage.getItem(OTHERS)).not.toBeNull();
     });
 
+    it('counts an item that is unsaved in two tabs once, and the same item of two stock counts twice', async () => {
+      localStorage.setItem('raseed.count.u.c1.y', JSON.stringify({ drafts: { l1: draft }, sent: [] }));
+      localStorage.setItem('raseed.count.u.c2.x', JSON.stringify({ drafts: { l1: draft }, sent: [] }));
+      await signedIn();
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      const asked = await screen.findByRole('dialog', { name: 'Counts not saved yet' });
+      expect(asked).toHaveTextContent('3 counted items have not reached the server');
+      // True for one that is closed or out of reach too.
+      expect(asked).toHaveTextContent('If you can still count there, open their stock count first to send them.');
+    });
+
+    it('takes the paper sheets of its user along', async () => {
+      localStorage.setItem('raseed.paper.u.c1', '{"at":1,"on":"2026-12-20"}');
+      localStorage.setItem('raseed.paper.u2.c1', '{"at":1,"on":"2026-12-20"}');
+      await signedIn();
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Log out anyway' }));
+      await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      expect(localStorage.getItem('raseed.paper.u.c1')).toBeNull();
+      expect(localStorage.getItem('raseed.paper.u2.c1')).not.toBeNull();
+    });
+
+    describe('with the app open in another tab', () => {
+      const other = () => screen.getAllByTestId('state')[1]!;
+      /** Two tabs of one browser: a change of the storage is told to the other. */
+      async function twoTabs(second = session) {
+        stubApi({ '/auth/refresh': reply(200, session), '/auth/logout': () => { throw new TypeError('offline'); } });
+        render(<AuthProvider><State /><SignOutButton /></AuthProvider>);
+        await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('in'));
+        stubApi({ '/auth/refresh': reply(200, second), '/auth/logout': () => { throw new TypeError('offline'); } });
+        render(<AuthProvider><State /></AuthProvider>);
+        await waitFor(() => expect(other()).toHaveTextContent('in'));
+      }
+      const told = () => act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'raseed.loggedOut' })); });
+
+      it('a log out without a signal ends the session there too, but not before the question is answered', async () => {
+        await twoTabs();
+        await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+        await told();
+        expect(other()).toHaveTextContent('in');
+        expect(localStorage.getItem(KEPT)).not.toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Log out anyway' }));
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('out'));
+        await told();
+        expect(other()).toHaveTextContent('out');
+      });
+
+      it('a tab that was asleep learns of it as it is shown again; one of another user stays', async () => {
+        await twoTabs();
+        localStorage.setItem('raseed.loggedOut', 'u2.1');
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect(other()).toHaveTextContent('in');
+        localStorage.setItem('raseed.loggedOut', 'u.2');
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect(other()).toHaveTextContent('out');
+      });
+
+      it('an earlier log out does not end a session that began after it', async () => {
+        localStorage.setItem('raseed.loggedOut', 'u.1');
+        await twoTabs();
+        await told();
+        expect(other()).toHaveTextContent('in');
+      });
+    });
+
     it('asks about them before the entries waiting to sync', async () => {
       await db.outbox.put(command('c1', 'u', 'Saif'));
       await signedIn();

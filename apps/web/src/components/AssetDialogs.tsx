@@ -49,7 +49,7 @@ export function InactiveBadge() {
  * The shell the asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. It stays
  * open while it is saved: a refusal has to be seen, with what was typed.
  */
-export function Modal({ open = true, title, onClose, onSubmit, children, confirm, saving, check }: {
+export function Modal({ open = true, title, onClose, onSubmit, children, confirm, saving, failure, check }: {
   /** False while a question of its own stands in its place; what was typed is kept. */
   open?: boolean;
   title: string;
@@ -58,6 +58,8 @@ export function Modal({ open = true, title, onClose, onSubmit, children, confirm
   children: ReactNode;
   confirm: string;
   saving: boolean;
+  /** Why it was not saved. Said beside the button that was pressed, which may be far below the start of the form. */
+  failure: string | null;
   /** The form's blur and keystroke checks (useFormErrors' formProps). */
   check: Pick<FormHTMLAttributes<HTMLFormElement>, 'onChange' | 'onBlur'>;
 }) {
@@ -70,14 +72,20 @@ export function Modal({ open = true, title, onClose, onSubmit, children, confirm
     if (open) left.current?.focus();
     else left.current = field.current;
   }, [open]);
+  const foot = useRef<HTMLDivElement>(null);
+  // It comes in above the button and may push it out of sight.
+  useEffect(() => { if (failure) foot.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
   return (
     <Dialog open={open} onClose={saving ? () => undefined : onClose} title={title}>
       <form onSubmit={onSubmit} {...check} onFocus={(event) => { if (!(event.target instanceof HTMLButtonElement)) field.current = event.target; }} noValidate className="space-y-4">
         {children}
-        <ReadOnlyReason />
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" disabled={saving} onClick={onClose}>{t('actions.cancel')}</Button>
-          <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
+        <div ref={foot} className="space-y-4">
+          {failure && <Alert>{failure}</Alert>}
+          <ReadOnlyReason />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" className="min-h-11" disabled={saving} onClick={onClose}>{t('actions.cancel')}</Button>
+            <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
+          </div>
         </div>
       </form>
     </Dialog>
@@ -125,9 +133,10 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
     return { parsed, found };
   };
   const { errors, refuse, clear, formProps } = useFormErrors(() => parseForm().found);
-  // One id as long as nothing is changed: pressed again after a lost answer, it is the same assignment (D-246).
+  // One id for each thing the form held when it was sent: the same again after a lost answer is the same assignment (D-246),
+  // also when something else was tried and refused in between. What was changed is another one.
   const typed = [qty, projectId, person, issued, expected, notes].join('\0');
-  const command = useRef({ id: '', typed: '' });
+  const ids = useRef(new Map<string, string>());
   const [unsure, setUnsure] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -141,8 +150,9 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
     clear();
     setSaving(true);
     try {
-      if (command.current.typed !== typed) command.current = { id: newId(), typed };
-      await api.assignAsset(assetId, { ...parsed.data, clientCommandId: command.current.id });
+      const clientCommandId = ids.current.get(typed) ?? newId();
+      ids.current.set(typed, clientCommandId);
+      await api.assignAsset(assetId, { ...parsed.data, clientCommandId });
       toast(tc('toast.saved'));
       onDone();
     } catch (error) {
@@ -166,8 +176,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
 
   const active = projects.filter((p) => p.status === ProjectStatus.ACTIVE);
   return (
-    <Modal title={t('assign.title', { name: assetName })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <Modal title={t('assign.title', { name: assetName })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving} failure={failure} check={formProps}>
       <Field id="assign-qty" label={t('assign.qty')} required error={errors.qty}>
         <Input name="qty" ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
       </Field>
@@ -250,8 +259,7 @@ export function ReturnDialog({ assignmentId, issuedAt, qty, onClose, onDone }: {
   }
 
   return (
-    <Modal title={t('return.title', { count: qty, qty: formatInt(qty, locale) })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <Modal title={t('return.title', { count: qty, qty: formatInt(qty, locale) })} onClose={unsure ? onDone : onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} failure={failure} check={formProps}>
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
       </SelectField>
@@ -356,8 +364,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
 
   return (
     <>
-    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty ? setAsking(true) : leave())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
-      {failure && <Alert>{failure}</Alert>}
+    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty ? setAsking(true) : leave())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} failure={failure} check={formProps}>
       <Field id="asset-name" label={t('form.name')} required error={errors.name}>
         <Input name="name" className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

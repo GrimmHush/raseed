@@ -626,6 +626,23 @@ describe('Assets', () => {
       expect(first).toMatch(/^[0-9a-f-]{36}$/);
       expect(second).toBe(first);
       expect(third).not.toBe(first);
+      // What was sent first, after something else was tried in between, is the first one again.
+      await userEvent.type(within(dialog).getByLabelText(/Person/), '{Backspace}');
+      await assign(4);
+      expect(posted(mock, '/assign')[3]!.clientCommandId).toBe(first);
+    });
+
+    it('why a save failed is said beside its button, and both are brought into view', async () => {
+      const into = vi.fn(function (this: Element) { return this.contains(within(form()).getByRole('alert')) && this.contains(within(form()).getByRole('button', { name: 'Save' })); });
+      Element.prototype.scrollIntoView = into;
+      try {
+        await openLosing(2);
+        expect(into.mock.results.map((r) => r.value as unknown)).toEqual([true]);
+        await save();
+        await waitFor(() => expect(into).toHaveBeenCalledTimes(2));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
     });
   });
 

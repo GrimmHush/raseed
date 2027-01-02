@@ -59,6 +59,8 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
 - **Its fifth round, on those fixes, found nine more small faults;** all are fixed with them, and counts that wait for a signal now survive a dropped page (D-246).
   The one to remember: a browser sends `selectionchange` to the input, and React 18 hears only the document's, so it told of a moved caret at the next key. A test
   that sends the event to the document hides that.
+- **Its sixth round found thirteen more, none of which blocks the merge;** all are fixed too (D-246). The one to remember: a lock that is let go and asked for again is free in
+  between.
 
 ## Left open
 

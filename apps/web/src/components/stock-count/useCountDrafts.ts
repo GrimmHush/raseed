@@ -69,6 +69,8 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
   const waitingJobs = useRef(0);
   /** The line whose box has the focus and was typed in since: what is in it may be half a number. */
   const typing = useRef<{ id: string; typed: boolean } | null>(null);
+  /** The boxes left since the sheet opened: a number that a dropped page left half typed goes on only until then. */
+  const gone = useRef(new Set<string>());
   /** What was sent and not answered: it may have been saved. */
   const unanswered = useRef<Entry[]>(own?.kept.sent ?? []);
 
@@ -116,16 +118,23 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
   }, [keep]);
   useEffect(() => {
     if (!own) return undefined;
-    let held = keptCounts.hold(own.key);
-    own.held?.letGo();
+    let held = own.held ?? keptCounts.hold(own.key);
+    // It is this effect's now. Run again, as StrictMode does, it asks for a new one.
+    own.held = undefined;
+    /** Another tab took the counts over: this page is out of date. */
+    const taken = () => {
+      if (!keeping.current.stored || keptCounts.has(own.key)) return;
+      suppressUnloadWarning();
+      window.location.reload();
+    };
     // The browser may set the page aside and bring it back, as Back does. Meanwhile its counts are anyone's to take over.
     const aside = (event: PageTransitionEvent) => { if (event.persisted) held.letGo(); };
     const back = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       held = keptCounts.hold(own.key);
-      if (!keeping.current.stored || keptCounts.has(own.key)) return;
-      suppressUnloadWarning();
-      window.location.reload();
+      taken();
+      // A tab that is just taking them over holds the key until it has them.
+      void held.got.then(taken);
     };
     window.addEventListener('pagehide', aside);
     window.addEventListener('pageshow', back);
@@ -271,10 +280,12 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
 
   // The sheet could be read, so there is a signal: what a dropped page left is sent, once.
   const sentKept = useRef(false);
+  /** The first of those that the person has to answer for. */
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     if (sentKept.current || !restored.drafts.some(([, draft]) => !draft.half)) return;
     sentKept.current = true;
-    void save();
+    void save().then(() => setRefused([...known.current.keys()].find((id) => id in marksNow.current) ?? null));
   }, [restored, save]);
 
   return {
@@ -290,12 +301,16 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
     save,
     /** The line whose box has the focus now. */
     enter: useCallback((id: string) => { typing.current = { id, typed: false }; }, []),
-    /** Whether its box, given the focus, goes on where it was left: what is in it was interrupted, or the window alone was `away` from it. */
-    goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || marksNow.current[id] === 'half' || (away && typing.current?.id === id), []),
+    /**
+     * Whether its box, given the focus, goes on where it was left: what is in it was interrupted, or the window alone was `away`
+     * from it. Once the box itself was left, going into it begins a new number, as in any other.
+     */
+    goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || (marksNow.current[id] === 'half' && !gone.current.has(id)) || (away && typing.current?.id === id), []),
     keep,
     interrupted,
     /** The line that a dropped page left half typed, in its box again. */
     half: restored.half,
+    refused,
     /** The person says that the number a dropped page left in this line is whole. */
     whole: useCallback((id: string) => {
       writeMarks(without(marksNow.current, [id]));
@@ -309,11 +324,12 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
      * Its box is left: what was typed in it is saved. Passing through sends nothing, or a save that fails would be repeated
      * as fast as the focus moves; what failed has its own times to go again.
      */
-    leave: useCallback(() => {
+    leave: useCallback((id: string) => {
       const at = typing.current;
       typing.current = null;
-      if (at && at.id === interruptedNow.current) interrupt(null);
-      else if (!at?.typed) return;
+      gone.current.add(id);
+      if (interruptedNow.current === id) interrupt(null);
+      if (!at?.typed) return;
       store();
       void save();
     }, [interrupt, save, store]),
