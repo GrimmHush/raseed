@@ -392,10 +392,10 @@
     "seatsHowMore": "To remove more, first deactivate someone in this project. Their records stay, and they just can't log in.",
     "projectsAll_one": "Your {{total}} project is active.",
     "projectsAll_other": "Your {{total}} projects are all active.",
-    "projectsHow": "To remove one, first archive a project that has finished. You can still view its history, but it can't be reopened.",
+    "projectsHow": "To remove one, first archive a project that has finished. You can still view its history and restore it later if your plan has room.",
     "projectsSome_one": "{{used}} of your {{total}} project is active, so you can remove up to {{free}}.",
     "projectsSome_other": "{{used}} of your {{total}} projects are active, so you can remove up to {{free}}.",
-    "projectsHowMore": "To remove more, first archive a project that has finished. You can still view its history, but it can't be reopened.",
+    "projectsHowMore": "To remove more, first archive a project that has finished. You can still view its history and restore it later if your plan has room.",
     "openUsers": "Open Users",
     "openProjects": "Open Projects"
   }

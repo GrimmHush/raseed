@@ -665,12 +665,14 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
             reads.push(where.projectId);
             return rows.filter((r) => r.projectId === where.projectId).map((r) => ({ ...r }));
           }
+          // The live TRANSFER_INs of one line.
+          if (typeof where.transferLineId === 'string') {
+            return rows
+              .filter((r) => r.transferLineId === where.transferLineId && r.type === where.type && !r.voided)
+              .map((r) => ({ id: r.id, projectId: r.projectId, sourceUnitCost: r.sourceUnitCost }));
+          }
           const ids = (where.id as { in: string[] }).in;
           return rows.filter((r) => ids.includes(r.id) && r.transferLineId !== null).map((r) => ({ id: r.id, transferLineId: r.transferLineId }));
-        }),
-        findFirst: jest.fn(async ({ where }: { where: Where }) => {
-          const hit = rows.find((r) => r.transferLineId === where.transferLineId && r.type === where.type && !r.voided);
-          return hit ? { id: hit.id, projectId: hit.projectId, sourceUnitCost: hit.sourceUnitCost } : null;
         }),
         updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, string> }) => {
           const target = rows.find((r) => r.id === where.id);
@@ -716,11 +718,11 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
   it('does no propagation work when no TRANSFER_OUT changed', async () => {
     const { service, db, reads } = world();
     await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
-    db.movement.findFirst.mockClear();
+    db.transferLine.updateMany.mockClear();
     reads.length = 0;
     await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
     expect(reads).toEqual([P_A]);
-    expect(db.movement.findFirst).not.toHaveBeenCalled();
+    expect(db.transferLine.updateMany).not.toHaveBeenCalled();
   });
 
   it('replays each destination from the TRANSFER_IN it re-sourced (D-195)', async () => {
@@ -742,6 +744,52 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
     await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
     expect(resumes).toEqual([`${P_A}:a-receipt`, `${P_B}:b-in-1,b-in-2`]);
     expect(reads).toEqual([P_A, P_B]);
+  });
+
+  /** D-239: a short transfer's rest is a second TRANSFER_IN on the same line. */
+  const twoReceipts = (second: Partial<Row> = {}) =>
+    stub([
+      row(P_A, 'a-receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(100), unitPrice: new Prisma.Decimal(10) }, 1),
+      row(P_A, 'a-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(40), transferLineId: LINE_AB }, 2),
+      row(P_B, 'b-in-1', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(25), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB }, 3),
+      row(P_B, 'b-in-2', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(15), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB, ...second }, 5),
+    ]);
+
+  it('re-sources every live TRANSFER_IN of a line received in parts, in one replay of the destination (D-239)', async () => {
+    const { service, rows, resumes, reads } = twoReceipts();
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
+    for (const id of ['b-in-1', 'b-in-2']) {
+      expect(rows.find((r) => r.id === id)!.sourceUnitCost!.toString()).toBe('10');
+      expect(cost(rows, id)).toBe('10');
+    }
+    expect(rows.find((r) => r.id === 'b-in-2')!.totalValue!.toString()).toBe('150');
+    expect(resumes).toEqual([`${P_A}:a-receipt`, `${P_B}:b-in-1,b-in-2`]);
+    expect(reads).toEqual([P_A, P_B]);
+  });
+
+  it('a second TRANSFER_IN already at the new cost is left alone and the first is still re-sourced (D-239)', async () => {
+    const { service, rows, resumes } = twoReceipts({ sourceUnitCost: new Prisma.Decimal(10) });
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
+    expect(resumes).toEqual([`${P_A}:a-receipt`, `${P_B}:b-in-1`]);
+    expect(cost(rows, 'b-in-1')).toBe('10');
+  });
+
+  /** The bound counts lines, not receipts: 20 alternations with every line received in two parts stay within lines + 1. */
+  it('a late price propagates through alternations whose every line was received in two parts, within the bound (D-239)', async () => {
+    const HOPS = 20;
+    const rows: Row[] = [row(P_A, 'receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(1000), unitPrice: new Prisma.Decimal(10) }, 1)];
+    for (let i = 0; i < HOPS; i += 1) {
+      const [from, to] = i % 2 === 0 ? [P_A, P_B] : [P_B, P_A];
+      const line = `line-${i}`;
+      rows.push(row(from, `out-${i}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1000), transferLineId: line }, 10 + 3 * i));
+      for (const [part, qty] of [[1, 600], [2, 400]] as const) {
+        rows.push(row(to, `in-${i}-${part}`, { type: 'TRANSFER_IN', qty: new Prisma.Decimal(qty), sourceUnitCost: new Prisma.Decimal(0), transferLineId: line }, 10 + 3 * i + part));
+      }
+    }
+    const { service, reads } = stub(rows);
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['receipt'] }));
+    expect(rows.filter((r) => r.type.startsWith('TRANSFER')).every((r) => r.unitCost!.toString() === '10')).toBe(true);
+    for (const p of [P_A, P_B]) expect(reads.filter((r) => r === p).length).toBeLessThanOrEqual(HOPS + 1);
   });
 
   /**
@@ -787,9 +835,9 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
           row(String(where.projectId), `o${flip}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1), transferLineId: LINE_AB }, 2),
         ];
       }
+      if (typeof where.transferLineId === 'string') return [{ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) }];
       return (where.id as { in: string[] }).in.map((id) => ({ id, transferLineId: LINE_AB }));
     }) as never);
-    db.movement.findFirst.mockImplementation((async () => ({ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) })) as never);
     // Two live lines: no ledger may be replayed more than 3 times.
     await expect(run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }))).rejects.toMatchObject({
       code: ERROR_CODES.INTERNAL,

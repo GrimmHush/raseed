@@ -1,9 +1,9 @@
 /* Explicit ARIA roles on purpose: display:grid on table parts drops their semantics in Safari/VoiceOver. */
 /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, TransferStatus, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -48,15 +48,51 @@ function isAbove(typed: string, sent: string): boolean {
 }
 
 /**
- * One transfer: header, lines, and what the reader may do (`canReceive`, `canCancel`: the server's verdicts, never
+ * Enter goes on to the next quantity, its number selected as Tab selects it, and from the last one to the button. Only
+ * the button sends: a received quantity cannot be taken back.
+ */
+function onEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+  const from = event.target as HTMLElement;
+  // A key held down goes one step, not on into the button.
+  if (event.repeat) event.preventDefault();
+  if (event.repeat || !from.matches('input')) return;
+  event.preventDefault();
+  const boxes = [...event.currentTarget.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')];
+  const at = boxes.indexOf(from as HTMLInputElement);
+  const next = at < 0 ? undefined : boxes[at + 1];
+  if (next) {
+    next.focus();
+    next.select();
+  } else event.currentTarget.querySelector<HTMLElement>('button[type="submit"]')?.focus();
+}
+
+/** The form is off while it is sent, and that took the focus from the button (`id`): it goes back there when the send fails. */
+function useFocusBack(saving: boolean, id: string) {
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !saving && document.activeElement === document.body) document.getElementById(id)?.focus({ preventScroll: true });
+    wasSaving.current = saving;
+  }, [saving, id]);
+}
+
+/**
+ * One transfer: header, lines, and what the reader may do (`canReceive`, `canReceiveRest`, `canCancel`: the server's verdicts, never
  * re-derived here). Every value, including the short quantity and its value, is shown as the server sent it.
  *
  * Offline (D-046): in offline mode, or when the read fails with NETWORK, an incoming DISPATCHED transfer opens from
  * the reference cache, its cached `canReceive` trusted. A receipt is then queued as TRANSFER_RECEIVE, and once one is
- * queued for this transfer the form is not offered again. Cancelling needs the server and is not offered offline.
+ * queued for this transfer the form is not offered again. Cancelling, and receiving the rest
+ * of a short transfer (D-239), need the server. A transfer the server sent stays on the page when the signal goes, and so
+ * does what was typed under it: never replaced by the phone's copy, which may be older.
  */
 export function TransferDetail() {
   const { id = '' } = useParams();
+  // The search opens another transfer from here: a page of its own, so what was typed or said on this one does not go with it.
+  return <TransferPage key={id} id={id} />;
+}
+
+function TransferPage({ id }: { id: string }) {
   const { t, i18n } = useTranslation(['transfers', 'common', 'offline']);
   const api = useApi();
   const { forError } = useErrorText();
@@ -70,16 +106,44 @@ export function TransferDetail() {
   const [queuedBackdate, setQueuedBackdate] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // D-239: the transfer had changed: why a send was refused, or that something else is missing now. It outlives the form.
+  const [changed, setChanged] = useState<string | null>(null);
+  /** The parts received here: each starts the form of D-239 afresh. Nothing else may, or a typed quantity is lost. */
+  const [parts, setParts] = useState(0);
   const [cancelling, setCancelling] = useState(false);
 
+  /** What is on the page came from the server. */
+  const fromServer = useRef(false);
+  /** Reads and answers in order: a read begun before a receipt made here, and answered after it, must not put the old figures back. */
+  const order = useRef({ last: 0, shown: 0 });
+  const show = useCallback((next: TransferView, turn = (order.current.last += 1)) => {
+    if (turn < order.current.shown) return;
+    order.current.shown = turn;
+    setView(next);
+    setLoadError(null);
+  }, []);
   const load = useCallback(async () => {
+    const turn = (order.current.last += 1);
     try {
-      setView(await read(() => api.getTransfer(id), (reference) => transferFromCache(reference, id)));
-      setLoadError(null);
+      let answered = false;
+      const next = await read(
+        async () => {
+          const answer = await api.getTransfer(id);
+          answered = true;
+          return answer;
+        },
+        (reference) => (fromServer.current ? null : transferFromCache(reference, id)),
+      );
+      if (answered) fromServer.current = true;
+      show(next, turn);
     } catch (failure) {
-      setLoadError(isNetworkFailure(failure) ? t('offline:transfer.notCached') : forError(failure));
+      if (turn < order.current.last) return;
+      if (!isNetworkFailure(failure)) setLoadError(forError(failure));
+      else if (!fromServer.current) setLoadError(t('offline:transfer.notCached'));
+      // Still on the page. Offline the app says so itself; online, it may be out of date, and can be read again.
+      else setLoadError(offline ? null : forError(failure));
     }
-  }, [api, forError, id, read, t]);
+  }, [api, forError, id, offline, read, show, t]);
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
@@ -131,10 +195,25 @@ export function TransferDetail() {
             {view.canReceive && !queued && (
               <ReceiveForm
                 view={view}
-                onReceived={(next) => { setView(next); setNotice(t('transfers:receive.done')); }}
+                onReceived={(next) => { show(next); setNotice(t('transfers:receive.done')); }}
                 onQueued={(backdate) => { setQueuedBackdate(backdate); setQueued(true); }}
                 onStale={() => void load()}
               />
+            )}
+            {changed && <Alert>{changed}</Alert>}
+            {view.canReceiveRest && (
+              <RestForm
+                key={parts}
+                view={view}
+                offline={offline}
+                onAttempt={() => { setChanged(null); setNotice(null); }}
+                onReceived={(next) => { show(next); setParts((n) => n + 1); setChanged(null); setNotice(t('transfers:rest.done')); }}
+                onMoved={() => { setChanged(t('transfers:rest.changed')); setNotice(null); }}
+                onStale={(why) => { setChanged(why); void load(); }}
+              />
+            )}
+            {view.toArchived && view.status === TransferStatus.PARTIALLY_RECEIVED && (
+              <p className="text-sm text-ink-muted">{t('transfers:rest.archived', { project: `\u2068${view.to.name}\u2069` })}</p>
             )}
             {view.canCancel && !offline && (
               <Button variant="secondary" writes className="min-h-11 !text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
@@ -143,7 +222,7 @@ export function TransferDetail() {
               <CancelDialog
                 transferId={view.id}
                 onClose={() => setCancelling(false)}
-                onCancelled={(next) => { setCancelling(false); setView(next); }}
+                onCancelled={(next) => { setCancelling(false); show(next); }}
                 onStale={() => { setCancelling(false); void load(); }}
               />
             )}
@@ -258,6 +337,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving, 'receive-submit');
   // D-047 and M22 Task 5: an edited received quantity holds the update banner's Reload and asks before leaving. No
   // allowLeave(): a receipt never navigates; it replaces this form with the result (onReceived, onQueued).
   const { guard } = useUnsavedChanges(view.lines.some((l) => qtys[l.id] !== l.sentQty));
@@ -339,39 +419,169 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
 
   return (
     <Card title={t('transfers:receive.title')}>
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
+      <form onSubmit={(event) => void submit(event)} onKeyDown={onEnter} noValidate className="space-y-4">
         <p className="text-sm text-ink-muted">{t('transfers:receive.hint')}</p>
         {failure && <Alert>{failure}</Alert>}
-        {view.lines.map((line) => {
-          const name = displayName(line.item, locale);
-          const below = isBelow(qtys[line.id] ?? '', line.sentQty);
-          return (
-            <div key={line.id} className={`space-y-1 rounded-control p-2 ${below ? 'border border-danger-700 bg-danger-50' : ''}`} data-short={below ? 'true' : undefined}>
-              <Field
-                id={`receive-${line.id}`}
-                label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
-                hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
-                error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
-                invalid={below}
-                required
-              >
-                <Input
-                  ltr
-                  className="min-h-11"
-                  inputMode="decimal"
-                  value={qtys[line.id] ?? ''}
-                  onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
-                />
-              </Field>
-              {below && <p className="text-xs font-semibold text-danger-700">{t('transfers:receive.belowSent')}</p>}
-            </div>
-          );
-        })}
-        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
-          <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
-        </Field>
+        {/* Nothing changes while it is sent: what was typed meanwhile would be neither in what was received nor on the form after it. */}
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          {view.lines.map((line) => {
+            const name = displayName(line.item, locale);
+            const below = isBelow(qtys[line.id] ?? '', line.sentQty);
+            return (
+              <div key={line.id} className={`space-y-1 rounded-control p-2 ${below ? 'border border-danger-700 bg-danger-50' : ''}`} data-short={below ? 'true' : undefined}>
+                <Field
+                  id={`receive-${line.id}`}
+                  label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
+                  hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
+                  error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
+                  invalid={below}
+                  required
+                >
+                  <Input
+                    ltr
+                    className="min-h-11"
+                    inputMode="decimal"
+                    enterKeyHint="next"
+                    value={qtys[line.id] ?? ''}
+                    onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+                  />
+                </Field>
+                {below && <p className="text-xs font-semibold text-danger-700">{t('transfers:receive.belowSent')}</p>}
+              </div>
+            );
+          })}
+          <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
+            <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
+          </Field>
+        </fieldset>
         <ReadOnlyReason />
-        <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+        <Button id="receive-submit" type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+      </form>
+      {guard}
+    </Card>
+  );
+}
+
+/**
+ * D-239: what has arrived since a short receipt. Only the short lines, each filled with what is missing; a line left at 0
+ * is not sent. Received online only: without a signal the form stays, with its button off. When the transfer is read again
+ * and something else is missing, what was typed stays and the rest follows the new figures.
+ */
+function RestForm({ view, offline, onAttempt, onReceived, onMoved, onStale }: {
+  view: TransferView;
+  offline: boolean;
+  /** Before each send, refused ones too: what an earlier send said no longer stands. */
+  onAttempt: () => void;
+  onReceived: (next: TransferView) => void;
+  /** The transfer was read again, and something else is missing than the form showed. */
+  onMoved: () => void;
+  /** The transfer is no longer what the form shows: says why, and has the page read again. */
+  onStale: (why: string) => void;
+}) {
+  const { t, i18n } = useTranslation(['transfers', 'common']);
+  const api = useApi();
+  const userId = useAuth().session?.user.id;
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+  const timeZone = useCompanyTimeZone();
+  const short = view.lines.filter((l) => l.shortQty !== null && dec(l.shortQty).greaterThan(0));
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const qtyOf = (l: TransferLineView) => typed[l.id] ?? l.shortQty!;
+  const [date, setDate] = useState(() => dayInZone(new Date(), timeZone));
+  /** As in ReceiveForm: kept until the form is edited, so sending it again after a lost answer is one receipt. */
+  const commandId = useRef<string | null>(null);
+  const [bad, setBad] = useState<Set<string>>(new Set());
+  const [dateBad, setDateBad] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useFocusBack(saving, 'rest-submit');
+  const { guard } = useUnsavedChanges(short.some((l) => qtyOf(l) !== l.shortQty));
+
+  const missing = view.lines.map((l) => l.shortQty).join();
+  const shown = useRef(missing);
+  useEffect(() => {
+    if (shown.current === missing) return;
+    shown.current = missing;
+    onMoved();
+  }, [missing, onMoved]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (offline) return;
+    onAttempt();
+    setFailure(null);
+    const arrived = short.filter((l) => !/^0*(\.0*)?$/.test(qtyOf(l).trim()));
+    const body = {
+      occurredAt: instantFor(date, new Date(), timeZone),
+      // With the figure shown: a send edited after a lost answer must not be added to the one that did land.
+      lines: arrived.map((l) => ({ lineId: l.id, qty: qtyOf(l).trim(), missingQty: l.shortQty! })),
+    };
+    const issues = receiveRestSchema.safeParse(body).error?.issues ?? [];
+    const invalid = new Set(arrived.filter((l, i) => isAbove(qtyOf(l), l.shortQty!) || issues.some((s) => s.path[0] === 'lines' && s.path[1] === i)).map((l) => l.id));
+    const early = view.receivedAt !== null && date < dayInZone(view.receivedAt, timeZone);
+    const invalidDate = early || issues.some((s) => s.path[0] === 'occurredAt');
+    setBad(invalid);
+    setDateBad(invalidDate);
+    if (arrived.length === 0) setFailure(t('transfers:rest.none'));
+    if (arrived.length === 0 || invalid.size > 0 || invalidDate) return;
+
+    setSaving(true);
+    commandId.current ??= newId();
+    try {
+      onReceived(await api.receiveRest(view.id, { ...body, clientCommandId: commandId.current }, userId ? { expectUserId: userId } : undefined));
+    } catch (error) {
+      const fields = serverFields(error);
+      const code = error instanceof ApiError ? error.code : null;
+      if (fields.some((f) => f.path.startsWith('lines.'))) onStale(t('transfers:rest.changed'));
+      else if (code === ERROR_CODES.TRANSFER_NOT_SHORT || code === ERROR_CODES.TRANSFER_LINES_MISMATCH) onStale(forError(error));
+      else if (fields.some((f) => f.path === 'occurredAt')) setDateBad(true);
+      else setFailure(forError(error));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card title={t('transfers:rest.title')}>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only hears Enter from the fields inside it */}
+      <form onSubmit={(event) => void submit(event)} onKeyDown={onEnter} noValidate className="space-y-4">
+        <p className="text-sm text-ink-muted">{t('transfers:rest.hint')}</p>
+        {failure && <Alert>{failure}</Alert>}
+        {/* As in ReceiveForm: off while it is sent, or an edit made meanwhile would be dropped with the form (D-239). */}
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          {short.map((line) => (
+            <Field
+              key={line.id}
+              id={`rest-${line.id}`}
+              label={t('transfers:rest.qty', { name: `\u2068${displayName(line.item, locale)}\u2069` })}
+              hint={t('transfers:rest.missing', { qty: formatQtyUnit(line.shortQty!, line.item.unit, locale) })}
+              error={bad.has(line.id) ? t('transfers:rest.errors.qty') : undefined}
+            >
+              <Input
+                ltr
+                className="min-h-11"
+                inputMode="decimal"
+                enterKeyHint="next"
+                value={qtyOf(line)}
+                onChange={(event) => { commandId.current = null; setTyped((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+              />
+            </Field>
+          ))}
+          <Field id="rest-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:rest.errors.occurredAt') : undefined} required>
+            <Input
+              ltr
+              type="date"
+              className="min-h-11"
+              value={date}
+              min={view.receivedAt ? dayInZone(view.receivedAt, timeZone) : undefined}
+              max={dayInZone(new Date(), timeZone)}
+              onChange={(event) => { commandId.current = null; setDate(event.target.value); }}
+            />
+          </Field>
+        </fieldset>
+        <ReadOnlyReason />
+        {offline && <p role="status" className="text-sm text-warning-700">{t('transfers:rest.offline')}</p>}
+        <Button id="rest-submit" type="submit" writes loading={saving} disabled={offline} className="min-h-11 w-full">{t('transfers:rest.title')}</Button>
       </form>
       {guard}
     </Card>

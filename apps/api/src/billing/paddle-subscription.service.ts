@@ -15,7 +15,7 @@ import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import { BillingService } from './billing.service';
 import { changeCharge, checkoutItems, holds, purchaseTotal, type PaddlePurchase } from './paddle-purchase';
-import { applyStep, liveSubscription, purchaseFrom, readHoldings, sameHolding, storedNext, type Holding, type StoredNext, type TimedChange } from './paddle-next';
+import { applyAccepted, applyStep, liveSubscription, purchaseFrom, readHoldings, sameHolding, storedNext, type Holding, type StoredNext, type TimedChange } from './paddle-next';
 import { payPageUrl } from './paddle-urls';
 import { cardSubscriptionEnded, chargingSubscriptions } from './paddle-view';
 import type { PaySession } from './payments.service';
@@ -339,7 +339,7 @@ export class PaddleSubscriptionService {
       this.logger.error(`paddle: seats changed for a project that is no longer active: subscription=${subscriptionId} project=${change.projectId} qty=${change.qty}`);
       return true;
     }
-    const after = applyStep(before.now, before.next, change);
+    const after = applyAccepted(before.now, before.next, change);
     const by = { provider: PADDLE, subscriptionId, changeId };
     await this.applyNow(db, sub, change, before.now, after.now, by);
     const [was, will] = [storedNext(before.now, before.next), storedNext(after.now, after.next)];

@@ -128,6 +128,60 @@ function ArchiveProject({ project, onArchived }: { project: Project; onArchived:
   );
 }
 
+/**
+ * D-238: MANAGEMENT's way back for an archived project, confirmed inline like Archive. It adds usage, so it `writes`, and a
+ * refusal (the plan's limit, the seats) is shown in the row. After the trial the extra seats do not return: the confirm
+ * says so when the project had any; the server decides.
+ */
+function RestoreProject({ project, onRestored }: { project: Project; onRestored: (next: Project) => void }) {
+  const { t } = useTranslation('settings');
+  const api = useApi();
+  const { forError } = useErrorText();
+  const { subscription } = useSubscription();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = { name: project.name, interpolation: { escapeValue: false } };
+  const losesSeats = project.extraSeats > 0 && subscription != null && subscription.status !== 'TRIALING';
+
+  async function restore() {
+    setError(null);
+    setBusy(true);
+    try {
+      onRestored(await api.restoreProject(project.id));
+    } catch (failure) {
+      // The code's own text offers an extra seat, which an archived project cannot be given.
+      const seats = failure instanceof ApiError && failure.code === ERROR_CODES.SEAT_LIMIT;
+      setError(seats ? t('projects.restoreSeatLimit') : forError(failure));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="w-full space-y-2">
+      {error && <Alert>{error}</Alert>}
+      {confirming ? (
+        <div role="group" aria-label={t('projects.restoreConfirmLabel', name)} className="space-y-2">
+          <p className="text-sm text-ink">
+            {t('projects.restoreConfirm', name)}
+            {losesSeats && <> {t('projects.restoreNoSeats')}</>}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button writes loading={busy} onClick={() => void restore()}>{t('projects.restoreConfirmButton')}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>
+              {t('projects.archiveCancel')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="ghost" writes className="-ms-5" aria-label={t('projects.restoreLabel', name)} onClick={() => setConfirming(true)}>
+          {t('projects.restore')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function Projects() {
   const { t, i18n } = useTranslation(['settings', 'common']);
   const { session } = useAuth();
@@ -172,13 +226,13 @@ export function Projects() {
   const canEditSettings = session.user.role === Role.MANAGEMENT || session.user.role === Role.STORES_MANAGER;
   const replaceProject = (next: Project) =>
     setData((current) => (current ? { ...current, projects: current.projects.map((p) => (p.id === next.id ? next : p)) } : current));
-  // An archived project no longer counts against the plan's limit, so the usage line follows it.
-  const archived = (next: Project) =>
+  // An archived project no longer counts against the plan's limit and a restored one does again: the usage line follows.
+  const counted = (next: Project, change: 1 | -1) =>
     setData((current) =>
       current
         ? {
             projects: current.projects.map((p) => (p.id === next.id ? next : p)),
-            usage: current.usage && { ...current.usage, used: Math.max(0, current.usage.used - 1) },
+            usage: current.usage && { ...current.usage, used: Math.max(0, current.usage.used + change) },
           }
         : current,
     );
@@ -254,11 +308,12 @@ export function Projects() {
                     {project.status === ProjectStatus.ARCHIVED && (
                       <Badge tone="neutral">{t('settings:projects.archived')}</Badge>
                     )}
-                    {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers none. */}
+                    {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers only its restore. */}
                     {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
                       <ProjectSettings project={project} onSaved={replaceProject} onReload={() => void load()} />
                     )}
-                    {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={archived} />}
+                    {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={(next) => counted(next, -1)} />}
+                    {canAdd && project.status === ProjectStatus.ARCHIVED && <RestoreProject project={project} onRestored={(next) => counted(next, 1)} />}
                   </li>
                 ))}
               </ul>

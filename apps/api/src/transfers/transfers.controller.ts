@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import {
   cancelTransferSchema,
   dispatchTransferSchema,
+  receiveRestSchema,
   receiveTransferSchema,
   Role,
   SyncCommandType,
@@ -10,6 +11,7 @@ import {
   transferListQuerySchema,
   type CancelTransferInput,
   type DispatchTransferInput,
+  type ReceiveRestInput,
   type ReceiveTransferInput,
   type TransferDestinationsQuery,
   type TransferListQuery,
@@ -97,6 +99,26 @@ export class TransfersController {
       () => this.transfers.receive(id, input),
       (resultId) => this.transfers.detail(resultId),
       // Ruling T1b-b: a recorded id names this transfer, or it is a conflict.
+      id,
+    );
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
+  }
+
+  /** D-239: what arrived later of a short transfer. Idempotent as the receipt is; online only, like a dispatch. */
+  @Post(':id/receive-rest')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  async receiveRest(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(receiveRestSchema)) body: ReceiveRestInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { clientCommandId, ...input } = body;
+    const { replayed, result } = await this.ledger.online(
+      clientCommandId,
+      'TRANSFER_RECEIVE_REST',
+      () => this.transfers.receiveRest(id, input),
+      (resultId) => this.transfers.detail(resultId),
       id,
     );
     if (replayed) res.status(HttpStatus.OK);

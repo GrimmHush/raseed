@@ -54,6 +54,18 @@ Routes are written without the `/api` prefix the web origin adds.
 - A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
   So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
+### Restore a project, receive the rest of a transfer (D-238, D-239)
+
+`CLIENT_LEVEL` stays 2.
+
+- New route `POST /projects/:id/restore` (MANAGEMENT): 201 with the project. 409 `PROJECT_NOT_ARCHIVED` (new), `PLAN_PROJECT_LIMIT`, `SEAT_LIMIT` or
+  `NEXT_PAYMENT_LIMIT`.
+- New route `POST /transfers/:id/receive-rest` (STOREKEEPER, STORES_MANAGER): `{ occurredAt, lines: [{ lineId, qty, missingQty? }], clientCommandId? }`. 201 with the
+  transfer, 200 on a replay. 409 `TRANSFER_NOT_SHORT` (new, `{ status }`) or `TRANSFER_LINES_MISMATCH`; 422 on `lines.N.qty` above what is missing, or
+  when `missingQty` is no longer what is missing, or on `occurredAt` before the first receipt.
+- A transfer's view gains `canReceiveRest` and `toArchived`, also in `GET /sync/reference`.
+- New audit actions `PROJECT_RESTORED` and `TRANSFER_REST_RECEIVED`.
+
 ### Item details and filters (D-237)
 
 `CLIENT_LEVEL` stays 2.

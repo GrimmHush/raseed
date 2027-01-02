@@ -45,6 +45,7 @@ const RETRY_REVIEWED = [
   'POST /projects',
   'PATCH /projects/:id',
   'POST /projects/:id/archive',
+  'POST /projects/:id/restore',
   'POST /users',
   'POST /users/:id/deactivate',
   'POST /users/:id/reactivate',
@@ -499,6 +500,15 @@ describe('deadlock retry on lockCompany paths (M17-n)', () => {
       expect(res.status).toBe(201);
       expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('ARCHIVED');
       expect(await audits('PROJECT_ARCHIVED', p.id)).toBe(1);
+    });
+
+    it('POST /projects/:id/restore (the company lock, then the project row): 201, active again, one PROJECT_RESTORED', async () => {
+      const p = await project();
+      await ctx.owner.project.update({ where: { id: p.id }, data: { status: 'ARCHIVED' } });
+      const res = await deadlocked(() => bearer(http().post(`/projects/${p.id}/restore`)).send({}));
+      expect(res.status).toBe(201);
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('ACTIVE');
+      expect(await audits('PROJECT_RESTORED', p.id)).toBe(1);
     });
 
     it('POST /users (assertCanAddSeat): 201, one user, one USER_CREATED, and the answered password is the committed one', async () => {
