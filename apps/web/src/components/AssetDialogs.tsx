@@ -41,7 +41,10 @@ export function InactiveBadge() {
   return <Badge tone="neutral">{t('inactive')}</Badge>;
 }
 
-/** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */
+/**
+ * The shell the asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. It stays
+ * open while it is saved: a refusal has to be seen, with what was typed.
+ */
 export function Modal({ open = true, title, onClose, onSubmit, children, confirm, saving, check }: {
   /** False while a question of its own stands in its place; what was typed is kept. */
   open?: boolean;
@@ -56,12 +59,12 @@ export function Modal({ open = true, title, onClose, onSubmit, children, confirm
 }) {
   const { t } = useTranslation('common');
   return (
-    <Dialog open={open} onClose={onClose} title={title}>
+    <Dialog open={open} onClose={saving ? () => undefined : onClose} title={title}>
       <form onSubmit={onSubmit} {...check} noValidate className="space-y-4">
         {children}
         <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('actions.cancel')}</Button>
+          <Button variant="ghost" className="min-h-11" disabled={saving} onClick={onClose}>{t('actions.cancel')}</Button>
           <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
         </div>
       </form>
@@ -322,7 +325,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
 
   return (
     <>
-    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty && !saving ? setAsking(true) : onClose())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
+    <Modal open={!asking} title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={() => (dirty ? setAsking(true) : onClose())} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
       <Field id="asset-name" label={t('form.name')} required error={errors.name}>
         <Input name="name" className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />

@@ -209,7 +209,9 @@ function SeveralForm({ projects, settings, retry }: { projects: Project[]; setti
   const { forCode, forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
   const sessionCurrency = useCompanyCurrency();
-  const { backdateLimitDays, hiddenIssueFields } = settings;
+  const { backdateLimitDays } = settings;
+  // A field the server refused is shown to be put right, though the company hides it since.
+  const hiddenIssueFields = settings.hiddenIssueFields.filter((field) => !(retry && refusedTagIn(retry.code, retry.details)[field]));
   // Record movement opens this screen on the type and the project it had.
   const from = useLocation().state as { type?: string; projectId?: string } | null;
   const payload = retry?.payload;

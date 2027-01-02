@@ -4,7 +4,7 @@ import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNav
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi, type Reply } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY } from '../test/timeZone';
 import { AssetDetail } from './AssetDetail';
 import { Assets } from './Assets';
@@ -481,6 +481,21 @@ describe('Assets', () => {
       await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
       await user.click(await screen.findByRole('button', { name: 'Close without saving' }));
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('while it is saved it stays open: a refusal is seen with what was typed', async () => {
+      const user = userEvent.setup();
+      const answer = deferred<Reply>();
+      openList('STORES_MANAGER', { '/assets': (init) => (init.method === 'POST' ? answer.promise : reply(200, page([]))) });
+      await user.click((await screen.findAllByRole('button', { name: 'New asset' }))[0]!);
+      for (const [label, text] of [['Name', 'Mixer'], ['Unit price', '5'], ['Total units', '1']] as const) await user.type(within(form()).getByLabelText(label), text);
+      await user.click(within(form()).getByRole('button', { name: 'Save' }));
+      expect(within(form()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      escape();
+      expect(screen.getAllByRole('dialog')).toEqual([form()]);
+      await act(async () => answer.resolve(reply(500, { code: 'INTERNAL' })));
+      expect(await within(form()).findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      expect(within(form()).getByLabelText('Name')).toHaveValue('Mixer');
     });
 
     it('Back asks too', async () => {

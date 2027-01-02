@@ -11,6 +11,30 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-246 — Six small faults after M38: nothing half typed is saved, and nothing typed is lost without a word (2027-01-02)
+
+**Date:** 2027-01-02
+**Status:** Decided (the owner asked for the fixes; the rulings are the agent's). Amends D-243 on the first two points.
+
+**Context.** The tests of M38 passed and left six small faults, two of them older than M38.
+
+**Decision.**
+
+1. **A count box left for another app is not saved until the box itself is left.** It may hold half a number. The line says "Not saved yet", and the number
+   is kept on the device (`raseed.count.<user>`, wiped on sign-out), so that it is in its box again if the phone dropped the page meanwhile, with its own
+   time. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back and leaves the box.
+2. **A caret moved with a phone's handles changes the number in the box.** A caret that moves within 0.7 seconds of a press is the browser's own, and the
+   first digit still begins a new number.
+3. **Log out waits for a save that is on its way,** as a link does. It asks when that save fails or takes over three seconds, and goes on by itself once
+   all is saved. Only a form that saves by itself is waited for. A count that was posted or cancelled under it is not a save: that is asked about.
+4. **Record movement and a new transfer are off while they are sent,** as the form for several items is. The focus goes back to where it was.
+5. **Edit and retry of an issue refused for its place** opens with that field marked in red and named at the top, for one item and for several. The field
+   is shown even if the company hides it since, or it could not be put right.
+6. **The asset form asks before it closes with something typed,** on Cancel, Escape, a phone's Back and the browser's Back, for a new asset and for a
+   change. The asset dialogs stay open while they save, so that a refusal is seen.
+
+**Consequences.** Other small dialogs (assign, return, void) still close without a question: little is typed in them.
+
 ## D-245 — One entry the server refuses never holds back the others on a phone (2027-01-01)
 
 **Date:** 2027-01-01
@@ -90,10 +114,10 @@ during a count, so one cut-off for the whole sheet would be wrong for most lines
   stored. A line is marked when anything was entered for its item after it was counted.
 - **Counting again at the same number is a new count.** Typing it again saves it, and the review has a button for it on a marked line. Passing through
   a box with Enter is not a recount: it would date an old count anew. Going into a box selects its number, and the first digit
-  typed there begins a new one even where a browser drops the selection; a second press places the caret. Each line shows when
+  typed there begins a new one even where a browser drops the selection; a second press, or a phone's handles (D-246), places the caret. Each line shows when
   it was counted.
 - **What fails to save stays marked** on its line until it is saved. It is sent with the next save, when the connection returns, and every 15 seconds.
-  A box still being typed in is never saved by another line's save: half a number is not a count. A save without an answer marks its lines after three
+  A box still being typed in is never saved by another line's save, nor when another app takes over (D-246): half a number is not a count. A save without an answer marks its lines after three
   seconds and is given up after a minute.
 - **Nobody's count is replaced unasked.** A count typed over a line that someone else saved meanwhile waits for "Save mine" or "Keep theirs", whatever is
   typed in the box until then. The sheet's own earlier save, landed though its answer was lost, is not someone else's.

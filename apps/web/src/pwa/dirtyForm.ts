@@ -53,10 +53,13 @@ export function useDirtyForm(dirty: boolean): void {
 }
 
 /** A form that asks before it is left. `settling`: a save of its own is on its way; undefined when it does not save by itself. */
-interface AskingForm { settling: boolean | undefined }
+interface AskingForm { settling: boolean | undefined; /** Something is still unsaved in it: asked as it goes. */ holds?: () => boolean }
 
 /** The forms that ask before they are left (`useUnsavedChanges`), while they have something to lose: Log out asks for them. */
 const askingForms = new Set<AskingForm>();
+/** Forms that saved by themselves and went with something unsaved: what they saved to was closed under them. */
+let lost = 0;
+export const lostForms = (): number => lost;
 const askingListeners = new Set<() => void>();
 const askingChanged = () => askingListeners.forEach((listener) => listener());
 
@@ -90,13 +93,14 @@ export function saveSettled(): Promise<void> {
   });
 }
 
-export function useAsksBeforeLeaving(active: boolean, settling?: boolean): void {
+export function useAsksBeforeLeaving(active: boolean, settling?: boolean, holds?: () => boolean): void {
   const form = useRef<AskingForm>({ settling });
   // Before the effect that counts the form in, so that it is never counted with an old state.
   useEffect(() => {
     form.current.settling = settling;
+    form.current.holds = holds;
     askingChanged();
-  }, [settling]);
+  }, [settling, holds]);
   useEffect(() => {
     if (!active) return undefined;
     const mine = form.current;
@@ -104,6 +108,7 @@ export function useAsksBeforeLeaving(active: boolean, settling?: boolean): void 
     askingChanged();
     return () => {
       askingForms.delete(mine);
+      if (mine.holds?.()) lost += 1;
       askingChanged();
     };
   }, [active]);

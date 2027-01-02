@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -346,6 +346,78 @@ describe('StockCountDetail', () => {
       fireEvent.focus(cement);
       await userEvent.tab();
       await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '12' }]]));
+    });
+
+    describe('a number left in its box when the phone drops the page', () => {
+      const KEPT = 'raseed.count.u';
+      /** Types, goes to another app, and opens the page again as a new one: dropping a page runs none of its clean-up. */
+      async function dropped(type: () => Promise<void>, drop = true) {
+        const first = open({ [LINES]: saves });
+        await type();
+        fireEvent.blur(document.activeElement!);
+        const kept = localStorage.getItem(KEPT);
+        expect(sent(first)).toEqual([]);
+        cleanup();
+        expect(localStorage.getItem(KEPT)).toBeNull();
+        if (drop) localStorage.setItem(KEPT, kept!);
+      }
+
+      it('is in it again, said to be not saved, and goes on from there', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '1'));
+        const mock = open({ [LINES]: saves });
+        const cement = await box(/CEM-01/);
+        expect(cement).toHaveValue('1');
+        expect(cement).toHaveFocus();
+        expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+        await userEvent.click(cement);
+        await userEvent.keyboard('2{Enter}');
+        await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 0, countedQty: '12' }]]));
+        expect(localStorage.getItem(KEPT)).toBeNull();
+      });
+
+      it('finished, is saved as the box is left, at the moment it was typed', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '12'));
+        later(600_000);
+        const mock = open({ [LINES]: saves });
+        await box(/CEM-01/);
+        await userEvent.tab();
+        await waitFor(() => expect(sentWhole(mock)).toHaveLength(1));
+        expect(sentWhole(mock)[0]![0]).toMatchObject({ lineId: 'l1', countedQty: '12' });
+        expect(sentWhole(mock)[0]![0]!.countedAgoMs).toBeGreaterThanOrEqual(600_000);
+      });
+
+      it('typed from paper, comes back with the paper and its time', async () => {
+        const view = countView();
+        await dropped(async () => {
+          await userEvent.click(await screen.findByRole('checkbox', { name: /paper/ }));
+          fireEvent.change(screen.getByLabelText(/^When/), { target: { value: (screen.getByLabelText(/^When/) as HTMLInputElement).min } });
+          await userEvent.type(await box(/CEM-01/), '1');
+        });
+        open({ [AT]: reply(200, view), [LINES]: saves });
+        expect(await box(/CEM-01/)).toHaveValue('1');
+        expect(screen.getByRole('checkbox', { name: /paper/ })).toBeChecked();
+        const when = screen.getByLabelText<HTMLInputElement>(/^When/);
+        expect(when.value).toBe(when.min);
+      });
+
+      it('is gone when the sheet was left on purpose', async () => {
+        await dropped(async () => userEvent.type(await box(/CEM-01/), '1'), false);
+        open({ [LINES]: saves });
+        expect(await box(/CEM-01/)).toHaveValue('');
+        expect(screen.queryByText('Not saved yet')).toBeNull();
+      });
+    });
+
+    it('a box the focus was taken from while another app was in front is entered anew', async () => {
+      open({ [LINES]: saves });
+      const cement = await box(/CEM-01/);
+      await userEvent.type(cement, '5');
+      fireEvent.blur(cement);
+      // A browser moves the focus in a page that does not have it without telling the box it leaves.
+      fireEvent.focus(await box(/SND-01/));
+      fireEvent.focus(cement);
+      await userEvent.keyboard('5');
+      expect(cement).toHaveValue('5');
     });
 
     it('a press that comes back from another app to an untouched box does not count as the second one', async () => {

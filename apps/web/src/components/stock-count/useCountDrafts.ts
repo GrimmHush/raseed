@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client';
 import { useApi } from '../../api/queries';
 import { useAuth } from '../../auth/AuthProvider';
 import { isStaleWrite } from '../StaleWriteAlert';
+import { keptCount } from './keptCount';
 import { timed, toServer } from './serverClock';
 
 /** Why a typed count is still unsaved: it is not a number, or someone else saved the line meanwhile. */
@@ -31,9 +32,13 @@ const same = (a: string | null, b: string | null) => (a === null || b === null ?
  * along. A line someone else saved meanwhile (STALE_WRITE) is shown as they left it and waits for the person's choice,
  * whatever is typed in it until then: nothing of theirs is overwritten unasked. This sheet's own save is no one else's,
  * though its answer was lost.
+ *
+ * What is in a box when another app takes over may be half a number (D-246). It is not saved then, but kept on this device: a
+ * phone may drop the page meanwhile, and the sheet then opens with it in its box again.
  */
-export function useCountDrafts({ countId, lines, onLines, onClosed }: {
+export function useCountDrafts({ countId, canCount, lines, onLines, onClosed }: {
   countId: string;
+  canCount: boolean;
   lines: readonly StockCountLine[];
   /** Lines as the server now has them. */
   onLines: (lines: StockCountLine[]) => void;
@@ -42,7 +47,15 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
 }) {
   const api = useApi();
   const userId = useAuth().session?.user.id;
-  const [drafts, setDraftState] = useState<Record<string, Draft>>({});
+  const [restored] = useState(() => {
+    const kept = userId && canCount ? keptCount.read(userId, countId) : null;
+    return kept && lines.some((line) => line.id === kept.lineId) ? kept : null;
+  });
+  const [drafts, setDraftState] = useState<Record<string, Draft>>(() => {
+    if (!restored) return {};
+    const { lineId, text, at, onPaper, version } = restored;
+    return { [lineId]: { text, at, onPaper, version } };
+  });
   const [marks, setMarks] = useState<Record<string, DraftMark>>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -54,7 +67,7 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waitingJobs = useRef(0);
   /** The line whose box has the focus and was typed in since: what is in it may be half a number. */
-  const typing = useRef<{ id: string; typed: boolean } | null>(null);
+  const typing = useRef<{ id: string; typed: boolean } | null>(restored && { id: restored.lineId, typed: true });
   /** What was sent and not answered: it may have been saved. */
   const unanswered = useRef<Entry[]>([]);
 
@@ -63,7 +76,26 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
   };
   useEffect(() => remember(lines), [lines]);
 
-  const writeDrafts = useCallback((next: Record<string, Draft>) => { typedNow.current = next; setDraftState(next); }, []);
+  const forget = useCallback(() => { if (userId) keptCount.forget(userId); }, [userId]);
+  /** Another app is in front, or the screen went dark. */
+  const keep = useCallback(() => {
+    const at = typing.current;
+    const draft = at?.typed ? typedNow.current[at.id] : undefined;
+    if (userId && at && draft) keptCount.write(userId, { countId, lineId: at.id, ...draft });
+  }, [countId, userId]);
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === 'hidden') keep(); };
+    document.addEventListener('visibilitychange', hidden);
+    return () => document.removeEventListener('visibilitychange', hidden);
+  }, [keep]);
+  // A sheet that is left took its question with it: nothing of it comes back. A page that is dropped does not get here.
+  useEffect(() => forget, [forget]);
+
+  const writeDrafts = useCallback((next: Record<string, Draft>) => {
+    typedNow.current = next;
+    setDraftState(next);
+    if (Object.keys(next).length === 0) forget();
+  }, [forget]);
   const writeMarks = useCallback((next: Record<string, DraftMark>) => { marksNow.current = next; setMarks(next); }, []);
 
   const setDraft = useCallback((id: string, text: string, when: CountedWhen) => {
@@ -199,6 +231,11 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     save,
     /** The line whose box has the focus now. */
     enter: useCallback((id: string) => { typing.current = { id, typed: false }; }, []),
+    /** Whether that is still the line whose box was entered last, as it is after a return from another app. */
+    entered: useCallback((id: string) => typing.current?.id === id, []),
+    keep,
+    /** What this device kept of a page that was dropped, and is in its box again. */
+    restored,
     /**
      * Its box is left: what was typed in it is saved. Passing through sends nothing, or a save that fails would be repeated
      * as fast as the focus moves; what failed has its own times to go again.
@@ -206,8 +243,10 @@ export function useCountDrafts({ countId, lines, onLines, onClosed }: {
     leave: useCallback(() => {
       const typed = typing.current?.typed;
       typing.current = null;
-      if (typed) void save();
-    }, [save]),
+      if (!typed) return;
+      forget();
+      void save();
+    }, [forget, save]),
     /** The lines whose count waits for the person, read after an awaited `save`. */
     marked: useCallback(() => Object.keys(marksNow.current), []),
     /** Whether anything typed is still unsaved, read after an awaited `save`. */

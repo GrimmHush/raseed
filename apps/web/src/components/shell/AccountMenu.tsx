@@ -36,6 +36,8 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
   useEffect(() => {
     if (!open) return;
     const onOutside = (event: Event) => {
+      // Log out at work may still have to ask something (D-246).
+      if (root.current?.querySelector('[aria-busy="true"]')) return;
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener('pointerdown', onOutside);

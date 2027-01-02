@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
@@ -130,16 +130,20 @@ describe('SignOutButton', () => {
 
     describe('that saves by itself', () => {
       /** Leaving its box starts a save; the test says how that save ends. */
-      let end: (state: 'saved' | 'failed' | 'saving') => void = () => undefined;
+      let end: (state: 'saved' | 'failed' | 'saving' | 'closed') => void = () => undefined;
       function SelfSaving() {
-        const [state, setState] = useState<'typed' | 'saving' | 'saved' | 'failed'>('typed');
-        end = (next) => act(() => setState(next));
-        const { guard } = useUnsavedChanges(state !== 'saved', state === 'saving');
+        const [state, setState] = useState<'typed' | 'saving' | 'saved' | 'failed' | 'closed'>('typed');
+        const holds = useRef(true);
+        end = (next) => act(() => { holds.current = next !== 'saved'; setState(next); });
+        const held = useCallback(() => holds.current, []);
+        // Closed under it (the count was posted): nothing can be saved there any more, and something was typed.
+        const { guard } = useUnsavedChanges(state !== 'saved' && state !== 'closed', state === 'saving', held);
         return <><input aria-label="Count" onBlur={() => setState('saving')} />{guard}</>;
       }
-      const pressed = async () => {
-        const api = await signedInOn(<SelfSaving />);
+      const pressed = async (menu = false) => {
+        const api = await signedInOn(<SelfSaving />, menu);
         await userEvent.click(screen.getByLabelText('Count'));
+        if (menu) await userEvent.click(screen.getByTestId('account-menu'));
         // Safari leaves the focus in the box when a button is pressed.
         fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
@@ -166,6 +170,38 @@ describe('SignOutButton', () => {
         end('saved');
         await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
         expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+      });
+
+      it('asks when what it saved to was closed meanwhile, and does not take that for a save', async () => {
+        const api = await pressed();
+        end('closed');
+        await screen.findByRole('dialog', { name: LEAVE });
+        cleanup();
+        await pressed();
+        end('failed');
+        await screen.findByRole('dialog', { name: LEAVE });
+        end('closed');
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(screen.getByRole('dialog', { name: LEAVE })).toBeInTheDocument();
+        expect(screen.getByTestId('state')).toHaveTextContent('in');
+        expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+      });
+
+      it('does not ask about entries that went with the same signal', async () => {
+        await db.outbox.put(command('c1', 'u', 'Saif'));
+        await pressed();
+        end('failed');
+        await screen.findByRole('dialog', { name: LEAVE });
+        await db.outbox.clear();
+        end('saved');
+        await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+      });
+
+      it('the account menu stays open while it waits, so that it can ask', async () => {
+        await pressed(true);
+        fireEvent.pointerDown(document.body);
+        end('failed');
+        expect(await screen.findByRole('dialog', { name: LEAVE })).toBeInTheDocument();
       });
 
       it('with entries waiting to sync, asks about those once it is saved', async () => {

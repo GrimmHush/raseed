@@ -315,7 +315,9 @@ function differsFrom<T extends Record<string, unknown>>(base: T, now: T, ignored
   });
 }
 
-function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
+function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields: hiddenByCompany, mode, movement, initialItem, retry }: EntryFormProps) {
+  // A field the server refused is shown to be put right, though the company hides it since.
+  const hiddenIssueFields = hiddenByCompany.filter((field) => !retry?.refusedTags?.[field]);
   const { t, i18n } = useTranslation(['movements', 'common', 'offline', 'errors']);
   const { session } = useAuth();
   const api = useApi();

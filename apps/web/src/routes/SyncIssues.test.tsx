@@ -174,6 +174,23 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect((await listMine('u'))[0]!.payload).toMatchObject({ block: 'Block A' });
   });
 
+  it('a refused place the company hides since is shown, to be put right; in Arabic too (D-246)', async () => {
+    const data = referenceData();
+    await seedReference({ ...data, company: { ...data.company, hiddenIssueFields: ['block', 'floor'] } });
+    await seedIssue({ code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }, { qty: '3', block: 'Block Z' });
+    await setLocale('ar');
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'تعديل وإعادة المحاولة' }));
+    const block = await screen.findByLabelText('المبنى');
+    expect(screen.queryByLabelText('الدور')).toBeNull();
+    const reason = 'هذه القيمة ليست في قائمة المشروع. اختر قيمة من القائمة.';
+    expect(block).toHaveAccessibleDescription(reason);
+    const link = screen.getByRole('link', { name: new RegExp(reason) });
+    await u.click(link);
+    expect(block).toHaveFocus();
+  });
+
   it('Edit and retry of a PRICE_NOT_ALLOWED receipt hides the price and re-queues none, though the cached project still allows prices (O3, D-106)', async () => {
     // A stale snapshot: the project allowed storekeeper prices when it was cached; the server has since refused the price.
     await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] }));

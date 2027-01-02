@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { countOutbox } from '../offline/session';
-import { leaving, onLeavingChange, saveSettled, savesItself } from '../pwa/dirtyForm';
+import { leaving, lostForms, onLeavingChange, saveSettled, savesItself } from '../pwa/dirtyForm';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -20,8 +20,8 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
-  /** The question about unsaved input is open; `queued` is what to ask about after it, `settles` whether a save can answer it. */
-  const [unsaved, setUnsaved] = useState<{ queued: number; settles: boolean } | null>(null);
+  /** The question about unsaved input is open; `queued` is what to ask about after it, `settles` whether a save can answer it, `lost` the forms lost before the press. */
+  const [unsaved, setUnsaved] = useState<{ queued: number; settles: boolean; lost: number } | null>(null);
   // M22 Task 6: busy while the queue is counted and while the sign-out call runs (the button stays "Log out" to a screen reader).
   const [busy, setBusy] = useState(false);
 
@@ -32,6 +32,7 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
 
   async function onClick() {
     setBusy(true);
+    const lost = lostForms();
     // Leaving the box is what saves it, and Safari leaves the focus there when a button is pressed.
     if (savesItself() && document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     try {
@@ -41,7 +42,7 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
         await saveSettled();
         n = await count();
       }
-      if (leaving() !== 'free') setUnsaved({ queued: n, settles: savesItself() });
+      if (leaving() !== 'free' || lostForms() > lost) setUnsaved({ queued: n, settles: savesItself(), lost });
       else if (n > 0) setQueued(n);
       else await signOut();
     } finally {
@@ -70,17 +71,20 @@ export function SignOutButton({ label, onSignedOut, className, row }: { label?: 
   // All was saved while the question stood: it is answered, once.
   const answer = useRef(loseUnsaved);
   answer.current = loseUnsaved;
+  const userId = session?.user.id;
   useEffect(() => {
-    if (!unsaved?.settles) return undefined;
-    let answered = false;
+    if (!unsaved?.settles || !userId) return undefined;
+    let open = true;
     const check = () => {
-      if (answered || leaving() !== 'free') return;
-      answered = true;
-      answer.current(unsaved.queued);
+      if (!open || leaving() !== 'free' || lostForms() > unsaved.lost) return;
+      stop();
+      // Counted again: what waited may have gone with the same signal.
+      void countOutbox(userId).then((n) => { if (open) answer.current(n); });
     };
+    const stop = onLeavingChange(check);
     check();
-    return onLeavingChange(check);
-  }, [unsaved]);
+    return () => { open = false; stop(); };
+  }, [unsaved, userId]);
 
   return (
     <>
