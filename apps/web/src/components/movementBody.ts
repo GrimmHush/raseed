@@ -164,6 +164,16 @@ export function movementFieldErrors(fields: { path: string; code: string }[], ch
 }
 
 /**
+ * A server that refuses the date of a return from a given issue names the date alone. A `day` before the one it was entered on
+ * is not in the future: it is before that issue.
+ */
+export function returnDateErrors(errors: EntryErrors, type: string, sourceId: unknown, day: string, entered: string): EntryErrors {
+  if (!errors.future || type !== MovementType.RETURN_FROM_SITE || !sourceId || day >= entered) return errors;
+  const { future: _future, ...others } = errors;
+  return { ...others, beforeIssue: true };
+}
+
+/**
  * Checks the entry against the shared schemas the API uses (so the two cannot drift) and builds the
  * request body. The server repeats every check: this only saves a round trip and points at the field.
  * A future day needs no check of its own: the schema refuses the instant it becomes, and that issue maps to `future`.

@@ -44,6 +44,7 @@ import {
   earliestAllowedDay,
   isValidReason,
   movementFieldErrors,
+  returnDateErrors,
   nearBackdateLimit,
   type EntryErrors,
   type EntryField,
@@ -347,7 +348,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
   const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
   const [sourceId, setSourceId] = useState(prefill?.sourceMovementId ?? '');
-  /** The issue chosen last, with its date: a prefilled one is known by its id only. */
+  /** The chosen issue with its date, once its list is read. */
   const [source, setSource] = useState<ReturnableIssue | null>(null);
   const [direction, setDirection] = useState<'' | 'IN' | 'OUT'>(prefill?.direction ?? '');
   const [adjustReason, setAdjustReason] = useState(prefill?.reason ?? '');
@@ -546,12 +547,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         }
         return false;
       }
-      const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
-      // The server names the date alone. A day gone by is not in the future: it is before the issue this comes back from.
-      if (mapped.future && type === MovementType.RETURN_FROM_SITE && sourceId && date < today) {
-        delete mapped.future;
-        mapped.beforeIssue = true;
-      }
+      const mapped = returnDateErrors(movementFieldErrors(serverFields(failure), mode !== 'create'), type, sourceId, date, today);
       if (Object.keys(mapped).length > 0) {
         setErrors(mapped);
         refusedByServer.current = true;
@@ -1082,7 +1078,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             )}
 
             {type === MovementType.RETURN_FROM_SITE && item && projectId && (
-              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id, issue) => { setSourceId(id); setSource(issue); edited(); }} />
+              <ReturnSourcePicker projectId={projectId} itemId={item.id} unit={item.unit} value={sourceId} onChange={(id) => { setSourceId(id); edited(); }} onFound={setSource} />
             )}
 
             <Field

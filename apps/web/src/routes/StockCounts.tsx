@@ -50,7 +50,7 @@ export function StockCounts() {
   useEffect(() => { void load(); }, [load]);
 
   /** Counts of a stock count that wait on this device: opening it sends them (D-246). */
-  const waiting = (id: string) => (user ? Object.keys(keptCounts.of(user.id, id)).length : 0);
+  const waiting = (id: string) => (user ? Object.keys(keptCounts.of(user.id, id).drafts).length : 0);
   const loading = rows === null && error === null;
   return (
     <AppShell>

@@ -73,6 +73,9 @@ function together(all: readonly string[]): KeptCounts {
   }), NOTHING);
 }
 
+/** One and the same count, also after it was kept and read again. */
+export const sameCount = (a: Draft, b: Draft): boolean => a.text === b.text && a.at === b.at;
+
 interface Held { /** Whether it was free; waits for it unless a limit was given. */ got: Promise<boolean>; letGo: () => void }
 
 /** An open sheet holds its key, and the browser lets go of it when the page is dropped: counts nobody holds are to be taken over. */
@@ -142,7 +145,12 @@ export const keptCounts = {
   /** Whether a key still has counts: a page that took them over removed it. */
   has: (key: string): boolean => quietly(() => localStorage.getItem(key) !== null, false),
   /** All that is kept of a stock count, whoever holds it. */
-  of: (userId: string, countId: string): KeptCounts['drafts'] => together(keys(under(userId, countId))).drafts,
+  of: (userId: string, countId: string): KeptCounts => together(keys(under(userId, countId))),
+  /** Lets go of these lines alone. */
+  forget: (userId: string, countId: string, lineIds: readonly string[]): void => keys(under(userId, countId)).forEach((key) => {
+    const { drafts, sent } = read(key);
+    write(key, { drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => !lineIds.includes(id))), sent });
+  }),
   /** How many counts a user has here that the server does not have. */
   total: (userId: string): number => keys(under(userId)).reduce((sum, key) => sum + Object.keys(read(key).drafts).length, 0),
   drop: (userId: string, countId?: string): void => keys(under(userId, countId)).forEach(remove),

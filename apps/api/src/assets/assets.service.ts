@@ -238,7 +238,7 @@ export class AssetsService {
    * first. The asset is answered as it is now, and nothing is written.
    */
   async create(input: CreateAssetInput): Promise<OnlineOutcome<ReturnType<AssetsService['view']>>> {
-    const id = input.clientCommandId?.toLowerCase();
+    const id = input.clientCommandId;
     if (id !== undefined) {
       const key = `${currentTenant().companyId}:${id}`;
       await this.prisma.db.$executeRaw`SELECT pg_advisory_xact_lock(${SYNC_LOCK_CLASS}::int, hashtext(${key}))`;
@@ -313,7 +313,7 @@ export class AssetsService {
     await this.lockAsset(assetId);
     const asset = await this.prisma.db.asset.findFirst({ where: { id: assetId }, select: ASSET_SELECT });
     if (!asset) throw DomainException.notFound('asset');
-    const id = input.clientCommandId?.toLowerCase();
+    const id = input.clientCommandId;
     if (id !== undefined) {
       const made = await this.prisma.db.assetAssignment.findFirst({ where: { id, assetId }, select: ASSIGNMENT_SELECT });
       if (made) return { replayed: true, result: assignmentView(made) };

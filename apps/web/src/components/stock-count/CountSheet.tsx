@@ -359,7 +359,14 @@ function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsave
     const { data } = event.nativeEvent as InputEvent;
     if (entered.current !== null && data) box.value = data;
     entered.current = null;
-    onType(westernDigits(box.value));
+    // Written into the box here: were it left to React, the caret would go to the end of the number at each Arabic digit.
+    const text = westernDigits(box.value);
+    if (text !== box.value) {
+      const { selectionStart, selectionEnd } = box;
+      box.value = text;
+      box.setSelectionRange(selectionStart, selectionEnd);
+    }
+    onType(text);
   }
   /** Part of the number was selected by hand: that part is what will be replaced. */
   const partSelected = (box: HTMLInputElement) => box.selectionStart !== box.selectionEnd && !allSelected(box);

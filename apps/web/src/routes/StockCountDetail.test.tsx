@@ -145,6 +145,16 @@ describe('StockCountDetail', () => {
       }
     });
 
+    it('Arabic digits typed in the middle of a number stay together, as western ones do', async () => {
+      const mock = open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '12'), SAND] })), [LINES]: saves });
+      const cement = await box<HTMLInputElement>(/CEM-01/);
+      await userEvent.click(cement);
+      await userEvent.keyboard('{ArrowLeft}');
+      cement.setSelectionRange(1, 1);
+      await userEvent.keyboard('٥٧{Enter}');
+      await waitFor(() => expect(sent(mock)).toEqual([[{ lineId: 'l1', version: 1, countedQty: '1572' }]]));
+    });
+
     it('a caret moved by hand counts though the browser says nothing of it, and no key was pressed', async () => {
       open({ [AT]: reply(200, countView({ lines: [countedLine(CEMENT, '12'), SAND] })), [LINES]: saves });
       const cement = await box<HTMLInputElement>(/CEM-01/);
@@ -556,6 +566,34 @@ describe('StockCountDetail', () => {
         await userEvent.click(button('Remove them from this device'));
         expect(screen.queryByText(/did not reach the server/)).toBeNull();
         expect(keys()).toEqual([]);
+      });
+
+      it.each([['the same', '12', 0], ['another', '125', 1]])('closed meanwhile, a count that had arrived is not said to be lost, but %s number typed after it is', async (_which, last, named) => {
+        await dropped(async () => {
+          await userEvent.type(await box(/CEM-01/), '12{Enter}');
+          if (last !== '12') await userEvent.type(await box(/CEM-01/), `${last}{Enter}`, { initialSelectionStart: 0, initialSelectionEnd: 2 });
+        }, () => new Promise<Reply>(() => undefined));
+        open({ [AT]: reply(200, countView({ lines: [own('12'), SAND], status: 'POSTED', canCount: false, canPost: false, canCancel: false })) });
+        await screen.findByText('Posted');
+        expect(screen.queryAllByText(/did not reach the server/)).toHaveLength(named);
+        expect(keys()).toHaveLength(named);
+      });
+
+      it('two numbers left half typed each go on where they were left, the last one with the focus', async () => {
+        const half = (text: string, at: number) => ({ text, at, onPaper: false, version: 0, half: true });
+        localStorage.setItem(`raseed.count.u.${COUNT}.x`, JSON.stringify({ drafts: { l1: half('1', 1_000), l2: half('4', 2_000) }, sent: [] }));
+        const mock = open({ [LINES]: saves });
+        const sand = await box(/SND-01/);
+        expect(sand).toHaveFocus();
+        await userEvent.keyboard('0');
+        // Another app takes over and gives back.
+        fireEvent.blur(sand);
+        fireEvent.focus(sand);
+        await userEvent.tab();
+        const cement = await box(/CEM-01/);
+        act(() => cement.focus());
+        await userEvent.keyboard('2{Enter}');
+        await waitFor(() => expect(sent(mock).flat()).toEqual([{ lineId: 'l2', version: 0, countedQty: '40' }, { lineId: 'l1', version: 0, countedQty: '12' }]));
       });
 
       it('another user of the phone sees nothing of them, and they wait for their own', async () => {

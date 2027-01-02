@@ -64,7 +64,12 @@ export function Modal({ open = true, title, onClose, onSubmit, children, confirm
   const { t } = useTranslation('common');
   // After its question the form goes on in the field the person was in; the dialog itself opens at its first one.
   const field = useRef<HTMLElement | null>(null);
-  useEffect(() => { if (open) field.current?.focus(); }, [open]);
+  const left = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    // Opening has just put the focus, and `field` with it, on the first one: the field is the one noted as the form closed.
+    if (open) left.current?.focus();
+    else left.current = field.current;
+  }, [open]);
   return (
     <Dialog open={open} onClose={saving ? () => undefined : onClose} title={title}>
       <form onSubmit={onSubmit} {...check} onFocus={(event) => { if (!(event.target instanceof HTMLButtonElement)) field.current = event.target; }} noValidate className="space-y-4">

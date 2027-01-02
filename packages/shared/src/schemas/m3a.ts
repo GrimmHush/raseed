@@ -12,7 +12,7 @@ import { QTY_DP, UNIT_COST_DP } from '../money';
 import { isValidTimeZone } from '../time';
 import { decimalString, positiveDecimalString } from './decimal';
 import { editVersion } from './edit-version';
-import { calendarDay, clientCommandId, occurredAt } from './movement';
+import { calendarDay, occurredAt, recordId } from './movement';
 
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -83,8 +83,11 @@ const assetFields = {
   notes: z.string().trim().max(1000).optional(),
   serialNumbers: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
 };
-/** D-246: with a `clientCommandId` the asset is made once; sent again, the answer is that asset as it is now (200). */
-export const createAssetSchema = z.object({ ...assetFields, clientCommandId: clientCommandId.optional() });
+/**
+ * D-246: with a `clientCommandId` the asset is made once; sent again, the answer is that asset as it is now (200). It becomes the
+ * asset's own id, so it has to be one that every route takes (`recordId`, not the looser `clientCommandId` of an entry).
+ */
+export const createAssetSchema = z.object({ ...assetFields, clientCommandId: recordId.optional() });
 export type CreateAssetInput = z.infer<typeof createAssetSchema>;
 
 /** `active: false` deactivates: the asset still lists, reads and takes returns, but refuses new assignments. */
@@ -94,7 +97,7 @@ export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
 export const assignAssetSchema = z
   .object({
     /** As on a new asset (D-246): the units are assigned once. */
-    clientCommandId: clientCommandId.optional(),
+    clientCommandId: recordId.optional(),
     qty: z.number().int().min(1).max(ASSET_TOTAL_QTY_MAX),
     projectId: z.string().uuid().optional(),
     personName: z.string().trim().min(1).max(120).optional(),

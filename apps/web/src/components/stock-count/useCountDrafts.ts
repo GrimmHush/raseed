@@ -3,7 +3,7 @@ import { countedQtySchema, dec, ERROR_CODES, STOCK_COUNT_SAVE_MAX, type StockCou
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/queries';
 import { useAuth } from '../../auth/AuthProvider';
-import { keptCounts, type CountedWhen, type Draft, type Entry, type OwnCounts } from '../../offline/keptCounts';
+import { keptCounts, sameCount, type CountedWhen, type Draft, type Entry, type OwnCounts } from '../../offline/keptCounts';
 import { suppressUnloadWarning } from '../../pwa/dirtyForm';
 import { isStaleWrite } from '../StaleWriteAlert';
 import { timed, toServer } from './serverClock';
@@ -19,9 +19,10 @@ const SLOW_MS = 3_000;
 
 const without = <T,>(all: Record<string, T>, ids: readonly string[]): Record<string, T> =>
   Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(id)));
+/** Whether the line is as this count of the user left it: a save that landed though its answer was lost. */
+export const isAsSent = (sent: Entry, line: StockCountLine, userId: string | undefined): boolean =>
+  sent.lineId === line.id && sent.version + 1 === line.version && same(sent.countedQty, line.countedQty) && (line.countedQty === null || line.countedBy?.id === userId);
 const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : dec(a).equals(dec(b)));
-/** One and the same count, also after it was kept and read again. */
-const sameCount = (a: Draft, b: Draft) => a.text === b.text && a.at === b.at;
 
 /**
  * What is typed on a count sheet and not saved yet. Saves run one after another, each with the line's version as the one
@@ -50,7 +51,8 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
   const userId = useAuth().session?.user.id;
   const [restored] = useState(() => {
     const drafts = Object.entries(own?.kept.drafts ?? {}).filter(([id]) => lines.some((line) => line.id === id));
-    return { drafts, half: drafts.find(([, draft]) => draft.half)?.[0] };
+    // Of two, the one typed last: its box gets the focus.
+    return { drafts, half: drafts.filter(([, draft]) => draft.half).sort(([, a], [, b]) => b.at - a.at)[0]?.[0] };
   });
   const [drafts, setDraftState] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(restored.drafts.map(([id, { text, at, onPaper, version }]) => [id, { text, at, onPaper, version }])));
@@ -196,10 +198,7 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
       onLines([...theirs.values()]);
       const clash = batch.filter((e) => theirs.has(e.lineId));
       // Not theirs at all: an earlier save of this sheet that landed though its answer was lost.
-      const landed = (e: Entry) => unanswered.current.find((u) => {
-        const { version, countedQty, countedBy } = theirs.get(e.lineId)!;
-        return u.lineId === e.lineId && u.version + 1 === version && same(u.countedQty, countedQty) && (countedQty === null || countedBy?.id === userId);
-      });
+      const landed = (e: Entry) => unanswered.current.find((u) => isAsSent(u, theirs.get(e.lineId)!, userId));
       const itself = (e: Entry) => { const there = landed(e); return there !== undefined && sameCount(there.typed, e.typed); };
       const agreed = clash.filter((e) => itself(e) || (!landed(e) && same(theirs.get(e.lineId)!.countedQty, e.countedQty)));
       // The same number is there already. Counted no earlier than this one, there is nothing to save. Counted before it,
@@ -292,7 +291,7 @@ export function useCountDrafts({ countId, own, canCount, lines, onLines, onClose
     /** The line whose box has the focus now. */
     enter: useCallback((id: string) => { typing.current = { id, typed: false }; }, []),
     /** Whether its box, given the focus, goes on where it was left: what is in it was interrupted, or the window alone was `away` from it. */
-    goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || (away && typing.current?.id === id), []),
+    goesOn: useCallback((id: string, away: boolean) => interruptedNow.current === id || marksNow.current[id] === 'half' || (away && typing.current?.id === id), []),
     keep,
     interrupted,
     /** The line that a dropped page left half typed, in its box again. */

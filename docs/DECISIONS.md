@@ -30,7 +30,7 @@ signal were lost when a phone dropped the page.
 3. **A count box left for another app is not saved until the box itself is left,** because it may hold half a number. If the page was dropped meanwhile, the
    number is in its box again and the line says so. It is saved only once the person types on, presses Enter in the box or **Save as it is**. Leaving the box,
    another line's save and Review do not save it. Cost if wrong: the last number before a phone is put down reaches the server only when the person comes back.
-4. **Counts of a stock count that was closed are named, never sent.** They stay listed on its page until the person removes them. Cancelling the count
+4. **Counts of a stock count that was closed are named, never sent.** They stay listed on its page until the person removes them; one that did arrive, though its answer was lost, is not listed. Cancelling the count
    yourself removes them.
 5. **Log out asks about counts that are only on the device,** even if their sheet is not open, and then removes that user's. A session that ends by itself
    keeps them for its user, as it keeps the outbox. Nobody else sees them. The list of stock counts says how many wait.
@@ -48,7 +48,8 @@ signal were lost when a phone dropped the page.
 11. **A new asset and an assignment are made once,** however often they are sent: an optional `clientCommandId` becomes the row's own id. The sync ledger would need
     a new command type and with it a migration; the row itself already says that it is there. If the form was changed after an answer was lost, the asset is then
     updated to what the form holds. An assignment cannot be edited, so a changed one is a new one, as with a transfer (D-126).
-12. **A return dated before its issue says so,** on the form and before it is sent when the issue's date is known.
+12. **A return dated before its issue says so,** on the form, before it is sent when the issue's date is known, and on the Sync page.
+13. **An Arabic digit typed inside a number keeps the caret where it is** in a count box, so that the next one goes beside it.
 
 **Consequences.** Other small dialogs (assign, return, void) still close without a question: little is typed in them. Counts left on a phone go out only when its
 user opens that stock count again.

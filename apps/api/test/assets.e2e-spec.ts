@@ -211,7 +211,10 @@ describe('assets', () => {
     });
 
     it('a malformed id is 422, and a storekeeper is refused as before', async () => {
-      await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: 'x' }, sm.token).expect(422);
+      // The second is hexadecimal in the right places but no uuid: as an asset's id, no route would take it.
+      for (const bad of ['x', '7b1e8c1a-5d0b-0c8e-1b7a-2f1d3c4b5a69']) {
+        await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: bad }, sm.token).expect(422);
+      }
       await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1, clientCommandId: id }, sk.token).expect(403);
     });
   });

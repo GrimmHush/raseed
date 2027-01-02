@@ -67,8 +67,7 @@ Each is in `docs/DECISIONS.md` with its reasons. What it costs if it is wrong:
 - While ten entries wait for one locked item they hold every database connection, and other requests answer `SERVER_BUSY` for some seconds. It needs a large
   count or import on a busy item. To think about: a limit on how many requests of one company may wait at once.
 - To try on a real iPhone: the first tap in a count box selects its number, its handles move the caret, counts typed in flight mode are there again after the app was
-  closed, and the keyboard stays up when a picked item leads to
-  its quantity.
+  closed, and the keyboard stays up when a picked item leads to its quantity.
 - The list of issues a return is charged to writes the block and the element side by side without keeping their directions apart.
 - The news card still names M37: change `LATEST_NEWS` and `news.message` with the release.
 - After the release: move the upgrade fixture to it, and bring the manuals up to date.

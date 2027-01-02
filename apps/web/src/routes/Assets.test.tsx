@@ -501,6 +501,11 @@ describe('Assets', () => {
     it('after staying, the focus is in the field the person was in, whichever way they asked to leave', async () => {
       const user = await openForm();
       const notes = () => within(form()).getByLabelText('Notes (optional)');
+      // As a browser does: an opened dialog gives the focus to its first control.
+      vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+        this.querySelector<HTMLElement>('input, button')?.focus();
+      });
       await user.type(notes(), 'blue');
       for (const ask of [escape, () => within(form()).getByRole('button', { name: 'Cancel' }).click()]) {
         act(ask);
