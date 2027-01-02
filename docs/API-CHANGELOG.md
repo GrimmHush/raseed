@@ -37,6 +37,13 @@ Routes are written without the `/api` prefix the web origin adds.
 - `POST /sync/commands`: a result refused with `CUSTOM_FIELD_INVALID` carries its `{ key, reason }` list in `details.fields`, as the online
   endpoints do. It was in `fields`, which holds only `{ path, code }`.
 
+### Item details and filters (D-237)
+
+`CLIENT_LEVEL` stays 2.
+
+- `GET /catalog/items?belowMin=true`: only items at or below their minimum in an active project the caller reaches.
+- `PATCH /catalog/items/:id`: `dimensions`, `pcsPerBox`, `m2PerBox`, `imageUrl` and `notes` take `null`, which clears them; a blank `dimensions` or `notes` does too.
+
 ### Six slips caught (D-236)
 
 `CLIENT_LEVEL` stays 2.

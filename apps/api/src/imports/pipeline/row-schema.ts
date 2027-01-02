@@ -3,6 +3,7 @@ import {
   CustomFieldType,
   dec,
   ImportIssueCode,
+  ownField,
   parseImportBool,
   parseImportDate,
   parseImportDecimal,
@@ -191,7 +192,7 @@ export function zodIssues(
     const key = String(column);
     if (seen.has(key)) continue;
     seen.add(key);
-    const raw = column !== null ? opts.values?.[column] : undefined;
+    const raw = column !== null ? ownField(opts.values, column) : undefined;
     out.push(
       issue(row, column, ImportIssueCode.INVALID_VALUE, {
         value: raw === undefined ? undefined : String(raw),
@@ -256,7 +257,7 @@ export function readCustomFields(
     if (reported.has(e.key)) continue;
     issues.push(
       issue(parsed.row, e.key, ImportIssueCode.CUSTOM_FIELD_INVALID, {
-        value: parsed.custom[e.key] === undefined ? undefined : cellText(parsed.custom[e.key] ?? null),
+        value: cellText(ownField(parsed.custom, e.key) ?? null),
         detail: { reason: e.reason },
       }),
     );

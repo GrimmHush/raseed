@@ -832,6 +832,53 @@ describe('ItemForm', () => {
   });
 });
 
+describe('ItemForm details (D-237)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('editing notes of several lines keeps the line breaks', async () => {
+    const mock = await openEdit({ notes: 'First line\nSecond line\nThird line' });
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText('Notes'), '!');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Items list');
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ notes: 'First line\nSecond line\nThird line!' });
+  });
+
+  it('an edit sends only the details that changed, and null for one that was cleared', async () => {
+    const mock = await openEdit({ dimensions: '60 x 60', pcsPerBox: 4, notes: 'Matt' });
+    const u = userEvent.setup();
+    expect(screen.getByLabelText('Dimensions')).toHaveValue('60 x 60');
+    await u.clear(screen.getByLabelText('Notes'));
+    await u.clear(screen.getByLabelText('Pieces per box'));
+    await u.type(screen.getByLabelText('Pieces per box'), '٦');
+    await u.type(screen.getByLabelText('m² per box'), '1.44');
+    await u.type(screen.getByLabelText('Picture link'), 'https://example.com/a.png');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Items list');
+    const body = bodyOf(patches(mock)[0]) as Record<string, unknown>;
+    expect(body).toMatchObject({ notes: null, pcsPerBox: 6, m2PerBox: '1.44', imageUrl: 'https://example.com/a.png' });
+    expect(body).not.toHaveProperty('dimensions');
+  });
+
+  it.each([
+    ['Picture link', 'javascript:alert(1)', 'Enter a web address that starts with https:// or http://.'],
+    ['Pieces per box', '2.5', 'Enter a whole number from 1 to 100,000.'],
+    ['m² per box', '0', 'Enter more than 0, with at most 3 decimal places.'],
+  ])('%s refuses %s beside the field and sends nothing', async (label, value, message) => {
+    const mock = await openEdit({});
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText(label), value);
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(patches(mock)).toHaveLength(0);
+  });
+});
+
 describe('ItemForm custom fields (D-035)', () => {
   const FIELDS = reply(200, [
     { id: 'f1', entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
@@ -1011,6 +1058,20 @@ describe('ItemForm unsaved changes (M22 Task 5)', () => {
     expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
     expect(screen.queryByText('Items list')).not.toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('Items list')).toBeInTheDocument();
+  });
+
+  it('does not ask after a field whose key is "constructor" was typed in and cleared', async () => {
+    openInDataRouter({
+      '/custom-fields?entity=ITEM': reply(200, [
+        { id: 'f1', entity: 'ITEM', key: 'constructor', labelEn: 'Constructor', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+      ]),
+    });
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText('Constructor');
+    await u.type(field, 'A');
+    await u.clear(field);
+    await u.click(screen.getByRole('link', { name: 'Cancel' }));
     expect(await screen.findByText('Items list')).toBeInTheDocument();
   });
 

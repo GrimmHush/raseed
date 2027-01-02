@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { MovementDirection, MovementType, Role, dec, type ItemCardQuery } from '@raseed/shared';
 import type { ItemsService } from '../catalog/items.service';
+import type { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
@@ -240,6 +241,7 @@ function fixture(ledgers: Map<string, Row[]>, every: number, trusted: Map<string
     { resolveReadScope: jest.fn(async () => ({ projectId: scope, projectName: null })) } as unknown as ProjectAccessService,
     { get: jest.fn(async () => ({})) } as unknown as ItemsService,
     { readSegments } as unknown as ValuationService,
+    {} as unknown as CustomFieldsService,
   );
   const context: TenantContext = { companyId: COMPANY, userId: USER, role: Role.STORES_MANAGER, homeProjectId: null, db: db as never };
   return { ledgers, service, readSegments, run: (fn) => tenantStorage.run(context, fn) };

@@ -25,6 +25,25 @@ import { currentTenant } from '../tenancy/tenant-context';
 export const EFFECTIVE_MIN_QTY_SQL = Prisma.sql`COALESCE(pis."minQty", i."minQty")`;
 
 /**
+ * The balances (`b`, with item `i`) at or below their effective minimum: active items in ACTIVE projects whose minimum is
+ * above 0 (ruling H-R2: a minimum of 0 means no minimum; NULL > 0 is not true, so no minimum raises nothing either).
+ * The one definition, for the alert and for the item list's filter (D-237). FROM and WHERE only; the caller selects.
+ */
+export function belowMinSql(companyId: string, projectId: string | undefined): Prisma.Sql {
+  const forProject = projectId === undefined ? Prisma.empty : Prisma.sql`AND b."projectId" = ${projectId}::uuid`;
+  return Prisma.sql`
+      FROM "item_balances" b
+      JOIN "items" i ON i."companyId" = b."companyId" AND i."id" = b."itemId"
+      JOIN "projects" p ON p."companyId" = b."companyId" AND p."id" = b."projectId" AND p."status" = 'ACTIVE'
+      LEFT JOIN "project_item_settings" pis
+        ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
+      WHERE b."companyId" = ${companyId}::uuid ${forProject}
+        AND i."active" = true
+        AND ${EFFECTIVE_MIN_QTY_SQL} > 0
+        AND b."qty" <= ${EFFECTIVE_MIN_QTY_SQL}`;
+}
+
+/**
  * M17-m (audit 11b): the version an insert or update writes comes from one global sequence, so an override that is
  * cleared (row deleted, version 0) and set again never takes back a version an outdated copy still holds (A-B-A).
  * An update writes the larger of the next value and `version + 1`, so a row's version never goes backwards even if

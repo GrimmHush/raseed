@@ -198,6 +198,10 @@ export type ItemPage = ItemPageResponse;
 export interface ItemListParams {
   /** Matched against code, English name and Arabic name at once; the server escapes % and _. */
   q?: string;
+  categoryId?: string;
+  active?: boolean;
+  /** D-237: only items the low-stock alerts name, in the projects the reader reaches. */
+  belowMin?: boolean;
   cursor?: string;
 }
 

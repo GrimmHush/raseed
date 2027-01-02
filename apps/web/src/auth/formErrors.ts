@@ -59,7 +59,7 @@ function issueKey(field: string, issue: Issue): [string, Record<string, string>?
 export interface ServerField { path: string; code: string }
 
 /** Where an item-form error can be shown. `names` is the pair of names taken together. */
-export const SHOWN_FIELDS = ['code', 'nameEn', 'nameAr', 'names', 'categoryId', 'unit', 'minQty'] as const;
+export const SHOWN_FIELDS = ['code', 'nameEn', 'nameAr', 'names', 'categoryId', 'unit', 'minQty', 'dimensions', 'pcsPerBox', 'm2PerBox', 'imageUrl', 'notes'] as const;
 export type ShownField = (typeof SHOWN_FIELDS)[number];
 export type FieldErrors = Partial<Record<ShownField, string>>;
 

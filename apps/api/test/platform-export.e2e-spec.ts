@@ -88,6 +88,7 @@ describe('platform full export (D-053)', () => {
     await o.user.create({ data: { companyId, role: 'STOREKEEPER', name: 'Keeper', email: 'keeper@export.test', passwordHash: 'secret-hash-value', homeProjectId: project.id, sessionVersion: 7, activeDeviceId: 'dev-1' } });
     const category = await o.category.create({ data: { companyId, nameEn: 'Cement' } });
     await o.fieldDefinition.create({ data: { companyId, entity: 'ITEM', key: 'brand', labelEn: 'Brand', type: 'TEXT' } });
+    await o.fieldDefinition.create({ data: { companyId, entity: 'ITEM', key: 'constructor', labelEn: 'Constructor', type: 'TEXT' } });
     const item = await o.item.create({ data: { companyId, code: 'CEM-1', nameEn: 'Cement', categoryId: category.id, unit: 'bag', customFields: { brand: 'Bamburi' } } });
     await o.item.create({ data: { companyId, code: 'SND-1', nameEn: 'Sand', categoryId: category.id, unit: 't' } });
     const movement = await o.movement.create({
@@ -191,6 +192,10 @@ describe('platform full export (D-053)', () => {
     expect(brandCol).toBeGreaterThan(0);
     const cem = items.getRows(2, items.actualRowCount - 1)!.find((r) => r.values && (r.values as unknown[]).includes('CEM-1'))!;
     expect(cem.getCell(brandCol).value).toBe('Bamburi');
+    // A key every object inherits is blank like any other the item holds no value for.
+    const constructorCol = itemHeaders.indexOf('Custom: Constructor');
+    expect(constructorCol).toBeGreaterThan(0);
+    expect(cem.getCell(constructorCol).value).toBeNull();
 
     // Movements: the quantity is a number cell.
     const movements = wb.getWorksheet('Movements')!;

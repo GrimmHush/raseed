@@ -4,9 +4,10 @@ import { memo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, MovementType, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
 import type { MovementPrefill } from './movementBody';
+import { customFieldPairs } from './CustomFieldInputs';
 import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
@@ -72,6 +73,8 @@ export interface CardTableProps {
    * prefill from the row, so it is passed here from the card's own route.
    */
   itemId: string;
+  /** The company's active movement fields (D-035), for the values a row carries. One array for the card's life: rows are remembered. */
+  customFields?: readonly FieldDefinitionDto[];
   /** Called once a void went through, so the caller re-reads the card. */
   onVoided?: () => void;
 }
@@ -120,6 +123,7 @@ interface LedgerRowProps extends Pick<CardTableProps, 'locale' | 'timeZone' | 'i
   anchored: boolean;
   tagged: boolean;
   actions: boolean;
+  customFields: readonly FieldDefinitionDto[] | undefined;
   /** Whether this row offers price entry. */
   offer: boolean;
   columns: number;
@@ -135,9 +139,10 @@ interface LedgerRowProps extends Pick<CardTableProps, 'locale' | 'timeZone' | 'i
  * one made on each render would undo it.
  */
 const LedgerRow = memo(function LedgerRow({
-  row, t, locale, timeZone, itemId, project, anchored, tagged, actions, offer, columns, setPricing, setVoiding, onPriceSettled,
+  row, t, locale, timeZone, itemId, project, anchored, tagged, actions, offer, columns, customFields, setPricing, setVoiding, onPriceSettled,
 }: LedgerRowProps) {
   const qty = formatQty(row.qty, locale);
+  const custom = customFieldPairs(customFields ?? [], row.customFields, locale);
   return (
     <>
       <tr
@@ -181,6 +186,13 @@ const LedgerRow = memo(function LedgerRow({
                 {row.supplier && <>{t('entry.supplier')}: <bdi>{row.supplier}</bdi></>}
                 {row.supplier && row.docNo && ' · '}
                 {row.docNo && <>{t('entry.docNo')}: <bdi>{row.docNo}</bdi></>}
+              </span>
+            )}
+            {custom.length > 0 && (
+              <span className="inline-block text-xs text-ink-muted no-underline">
+                {custom.map(({ key, label, value }, i) => (
+                  <span key={key}>{i > 0 && ' · '}<bdi>{label}</bdi>: <bdi>{value}</bdi></span>
+                ))}
               </span>
             )}
             {row.transferId && (
@@ -257,7 +269,7 @@ const LedgerRow = memo(function LedgerRow({
   );
 });
 
-export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
+export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, onPriceSettled, itemId, customFields, onVoided }: CardTableProps) {
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
@@ -315,6 +327,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 actions={actions}
                 offer={offer}
                 columns={columns}
+                customFields={customFields}
                 setPricing={setPricing}
                 setVoiding={setVoiding}
                 // The caller's function is new on every render: only the open row needs it.
