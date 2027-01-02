@@ -184,6 +184,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /movements/return-from-site': tenant([SM, SK]),
   'POST /movements/return-to-supplier': tenant([SM, SK]),
   'GET /movements/returnable-issues': tenant([SM, SK]),
+  'GET /movements/:id/note.pdf': tenant('ANY'), // M38 (D-244): the item card's scope, decided in the service
   'GET /movements/suppliers': tenant([SM, SK]),
   'GET /movements': tenant('ANY'), // M38 (D-241): the scope is the service's, as the item card's is
 
@@ -258,6 +259,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /transfers': tenant('ANY'),
   'POST /transfers': tenant([SM, SK]),
   'GET /transfers/:id': tenant('ANY'),
+  'GET /transfers/:id/note.pdf': tenant('ANY'), // M38 (D-244): whoever may open the transfer
   'POST /transfers/:id/cancel': tenant([M, SM, SK]),
   'POST /transfers/:id/receive': tenant([SM, SK]),
   'POST /transfers/:id/receive-rest': tenant([SM, SK]),

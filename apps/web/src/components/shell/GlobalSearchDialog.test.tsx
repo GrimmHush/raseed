@@ -22,11 +22,11 @@ const found = (over: Partial<GlobalSearchResponse> = {}): GlobalSearchResponse =
     { id: ITEM_2, code: 'CEM-02', nameEn: 'White cement', nameAr: null, active: false },
   ],
   transfers: [
-    { id: TRANSFER_1, docNo: 'TRF-2026-0001', status: 'DISPATCHED', fromProjectName: 'Westlands', toProjectName: 'Karen', day: '2026-03-10' },
+    { id: TRANSFER_1, docNo: 'TRF-2026-0001', reference: null, status: 'DISPATCHED', fromProjectName: 'Westlands', toProjectName: 'Karen', day: '2026-03-10' },
   ],
   movements: [
     {
-      id: ID(30), docNo: 'RCV-2026-0009', type: 'RECEIPT', itemId: ITEM_1, itemCode: 'CEM-01', itemNameEn: 'Cement', itemNameAr: 'اسمنت',
+      id: ID(30), docNo: 'RCV-2026-0009', reference: null, voided: false, type: 'RECEIPT', itemId: ITEM_1, itemCode: 'CEM-01', itemNameEn: 'Cement', itemNameAr: 'اسمنت',
       projectId: PROJECT_1, projectName: 'Westlands', day: '2026-03-11',
     },
   ],
@@ -125,6 +125,22 @@ describe('GlobalSearchDialog', () => {
     expect(authedFetch).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     expect(searches()).toEqual(['/search?q=cem']);
+  });
+
+  it('a row found by the reference of its note shows it, and that it was voided (D-244)', async () => {
+    const { transfers: [transfer], movements: [movement] } = found();
+    authedFetch.mockImplementation(async () => found({
+      items: [],
+      transfers: [{ ...transfer!, docNo: null, reference: '1A2B3C4D' }],
+      movements: [{ ...movement!, reference: '1A2B3C4D', voided: true }, { ...movement!, id: ID(31), docNo: '1A2B3C4D-7' }],
+    }));
+    renderDialog();
+    await typeAndWait(user(), '1a2b3c4d');
+    const [sent, voided, other] = screen.getAllByRole('option');
+    expect(sent).toHaveTextContent('Reference: 1A2B3C4D');
+    expect(voided).toHaveTextContent(/RCV-2026-0009.*Reference: 1A2B3C4D.*Voided/);
+    expect(other).toHaveTextContent('1A2B3C4D-7');
+    expect(other).not.toHaveTextContent(/Reference|Voided/);
   });
 
   it('shows three named groups and leaves out an empty one', async () => {
@@ -341,7 +357,7 @@ describe('GlobalSearchDialog', () => {
       items: [{ id: ITEM_1, code: 'NAMELESS-01', nameEn: null, nameAr: 'رمل', active: true }],
       transfers: [],
       movements: [{
-        id: ID(31), docNo: 'ISS-1', type: 'ISSUE', itemId: ITEM_1, itemCode: 'NAMELESS-01', itemNameEn: null, itemNameAr: 'رمل',
+        id: ID(31), docNo: 'ISS-1', reference: null, voided: false, type: 'ISSUE', itemId: ITEM_1, itemCode: 'NAMELESS-01', itemNameEn: null, itemNameAr: 'رمل',
         projectId: PROJECT_1, projectName: 'Westlands', day: '2026-03-11',
       }],
     }));
@@ -354,7 +370,7 @@ describe('GlobalSearchDialog', () => {
     authedFetch.mockImplementation(async () => found({
       transfers: [],
       movements: [{
-        id: ID(32), docNo: 'NEW-1', type: 'FUTURE_KIND', itemId: ITEM_1, itemCode: 'CEM-01', itemNameEn: 'Cement', itemNameAr: null,
+        id: ID(32), docNo: 'NEW-1', reference: null, voided: false, type: 'FUTURE_KIND', itemId: ITEM_1, itemCode: 'CEM-01', itemNameEn: 'Cement', itemNameAr: null,
         projectId: PROJECT_1, projectName: 'Westlands', day: '2026-03-11',
       }],
     }));

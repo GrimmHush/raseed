@@ -265,9 +265,16 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
 
 /** What one row says. Everything wraps (no fixed widths): the dialog is under 20rem wide on a 320px phone. */
 function OptionBody({ option, locale }: { option: Option; locale: LocaleValue }) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'movements']);
   const line = 'flex flex-wrap items-center gap-x-2 gap-y-1';
   const mono = 'break-all font-mono text-sm font-semibold text-ink';
+  /** What was entered as the document number, and the reference of the printed note (D-244) where that is what was typed. */
+  const names = (row: { docNo: string | null; reference: string | null }): ReactNode => (
+    <>
+      {row.docNo && <bdi className={mono}>{row.docNo}</bdi>}
+      {row.reference && <span className="text-sm text-ink">{t('movements:note.reference')}: <bdi className={mono}>{row.reference}</bdi></span>}
+    </>
+  );
   const day = (value: string): ReactNode => <bdi className="text-xs text-ink-muted">{value}</bdi>;
 
   if (option.group === 'items') {
@@ -285,7 +292,7 @@ function OptionBody({ option, locale }: { option: Option; locale: LocaleValue })
     return (
       <div className="space-y-1">
         <div className={line}>
-          <bdi className={mono}>{row.docNo}</bdi>
+          {names(row)}
           <TransferStatusBadge status={row.status} />
           {day(row.day)}
         </div>
@@ -301,10 +308,11 @@ function OptionBody({ option, locale }: { option: Option; locale: LocaleValue })
   return (
     <div className="space-y-1">
       <div className={line}>
-        <bdi className={mono}>{row.docNo}</bdi>
+        {names(row)}
         {known
-          ? <MovementTypeBadge type={row.type as MovementTypeValue} />
+          ? <MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} />
           : <Badge tone="neutral"><bdi>{row.type}</bdi></Badge>}
+        {row.voided && <Badge tone="neutral">{t('movements:card.voided')}</Badge>}
         {day(row.day)}
       </div>
       <div className={line}>

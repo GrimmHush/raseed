@@ -126,6 +126,14 @@ describe('GET /movements', () => {
       expect((await list()).rows[0]).toMatchObject({ id: row.id, customFields: { gate: 'North' }, pricePending: true, unitPrice: null, unitCost: null });
     });
 
+    it('names the entry of several items a row is a line of, and nothing on a single one (D-244)', async () => {
+      const doc = (
+        await post('/movements/receipts', { projectId: projectA, occurredAt: ago(2), lines: [{ itemId, qty: '1' }, { itemId: otherItemId, qty: '2' }] }).expect(201)
+      ).body as { id: string };
+      const alone = await raw({ occurredAt: new Date(ago(1)) });
+      expect((await list()).rows.map((r) => [r.id === alone.id, r.documentId])).toEqual([[true, null], [false, doc.id], [false, doc.id]]);
+    });
+
     it('sorts by business date, not by entry: a back-dated row sits at its own day', async () => {
       const today = await raw({ occurredAt: new Date(ago(1)) });
       const backdated = await raw({ occurredAt: new Date(ago(100)) });

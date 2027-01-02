@@ -19,7 +19,7 @@ const row = (id: string, over: Partial<MovementListRow> = {}): MovementListRow =
   project: { id: P1, name: 'Westlands' }, item: { id: ITEM, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' },
   qty: '100', unitPrice: '800', unitCost: '800', totalValue: '80000', pricePending: false,
   supplier: null, docNo: null, block: null, floor: null, apartment: null, element: null, supervisor: null, customFields: null,
-  voided: false, voidReason: null, reason: null, returnReason: null, returnNote: null, transferId: null, ...over,
+  voided: false, voidReason: null, reason: null, returnReason: null, returnNote: null, transferId: null, documentId: null, ...over,
 });
 const page = (rows: MovementListRow[], nextCursor: string | null = null) => reply(200, { rows, nextCursor });
 const session = (role: string) =>
@@ -121,7 +121,7 @@ describe('Movements, the rows', () => {
     expect(within(pending!).getAllByText('—')).toHaveLength(2);
   });
 
-  it('links a transfer, shows the supplier and a return reason, and offers no row action', async () => {
+  it('links a transfer, shows the supplier and a return reason, and offers only a receipt\'s note (D-244)', async () => {
     open('STORES_MANAGER', {
       '/movements': page([
         row('a', { type: 'TRANSFER_IN', transferId: 't1' }),
@@ -133,7 +133,26 @@ describe('Movements, the rows', () => {
     const table = screen.getByRole('table');
     expect(table).toHaveTextContent('Supplier: Bamburi · Delivery note number: DN-42');
     expect(table).toHaveTextContent('Reason: Other · Wrong size');
-    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('button').map((b) => b.textContent)).toEqual(['Print note']);
+    expect(within(table).getAllByRole('row')[2]).toContainElement(within(table).getByRole('button'));
+  });
+
+  it('names a receipt and an issue by the reference on their note, the shared one for an entry of several items (D-244)', async () => {
+    const ONE = '1a2b3c4d-0000-4000-8000-000000000001';
+    const DOC = '9f8e7d6c-0000-4000-8000-000000000002';
+    open('STORES_MANAGER', {
+      '/movements': page([
+        row(ONE, { voided: true }),
+        row('b2b2b2b2-0000-4000-8000-000000000003', { type: 'ISSUE', direction: 'OUT', documentId: DOC }),
+        row('c3c3c3c3-0000-4000-8000-000000000004', { type: 'ADJUSTMENT' }),
+      ]),
+    });
+    await screen.findByRole('table');
+    const [receipt, issue, adjustment] = bodyRows();
+    expect(receipt).toHaveTextContent('Reference: 1A2B3C4D');
+    expect(issue).toHaveTextContent('Reference: 9F8E7D6C');
+    expect(issue).not.toHaveTextContent('B2B2B2B2');
+    expect(adjustment).not.toHaveTextContent('Reference');
   });
 
   it('shows the values of active custom fields alone, in the reader\'s language', async () => {

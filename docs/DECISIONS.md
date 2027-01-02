@@ -35,6 +35,39 @@ and sent the same entries again for ever. Nothing was lost or doubled (the ids a
 
 **Consequences.** A field made required after the phone last read the company's fields is still refused when the entry syncs, and then shown.
 
+## D-244 — A receipt, an issue and a transfer print as a note to sign (M38)
+
+**Date:** 2027-01-01
+**Status:** Decided (agent's rulings; the owner asked for the gap closed). Extends D-033, D-130 and D-240.
+
+**Context.** Sites work with a signed paper for goods that come in, go out or move. The app printed reports and item cards, nothing to sign.
+
+**Decision.**
+- **No prices, values or currency.** The paper goes with the driver. Cost if wrong: an office that wants a priced copy uses the item card.
+- **One note for the whole entry** when it has several items, with what is left of it after corrections. An entry voided whole, or a cancelled transfer,
+  still prints, marked so.
+- **A transfer on its way has an empty Received column,** filled in by hand. After the receipt it shows what has arrived so far.
+- **The reference is the first eight characters of the entry's id.** There is no running number: that needs a counter per company. Cost if wrong: a
+  company that must number its papers writes its own number in the delivery note field, which the note shows.
+- **The reference leads back to the entry.** All movements and the transfer page show it, and the search takes it: exactly eight hexadecimal characters
+  are also read as a range of ids, which the existing indexes serve under RLS. A single entry that is corrected gets a new reference; the first one still
+  finds the entry, marked as voided, on the item's card.
+- **A signed sheet can be tied to its goods.** Every page names the note in its corner (a CSS page margin box, because Chromium's own footer cannot use the
+  document's Arabic font), and the signatures stay with the last two lines.
+- **A note printed after a correction says so,** and a corrected line keeps its place. Otherwise two papers with one reference would differ without a word.
+- **A word of 30 characters or more may break anywhere,** in every PDF, so a long code never pushes the quantity off the paper. Only such words are
+  marked: a rule on every cell would change how ordinary reports look. On a note, where several shorter ones side by side would
+  do the same, a word of 13 characters or more may break once the longest words of its columns pass 36 together. Words joined by no-break spaces
+  (pasted text) count as one word, as the browser takes them.
+- **Each part of a place keeps its own direction,** as on the item card's PDF (D-237), so an Arabic floor stays between a Latin block and the apartment
+  number. Together they run in the note's direction, as on screen: an Arabic note starts from the block on the right, even when it is a number.
+- **Whoever may read the entry may print it,** in their own language. It is a file like the others: refused in read-only mode, rate-limited, and one audit
+  row (`NOTE_EXPORTED`), which is not counted as a report.
+- **Only receipts, issues and transfers.** Returns have no note yet.
+- **Print note is on the confirmation, on All movements and on the transfer.** An entry still waiting to sync has none.
+
+**Consequences.** `PrintableReport.signed` turns the report template into a note. All movements now has one button on a row, which changes nothing (D-241).
+
 ## D-243 — A stock count compares each item with the books at the moment it was counted (M38)
 
 **Date:** 2027-01-01

@@ -75,6 +75,11 @@ describe('TransferDetail', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
+  it('shows the reference that is printed on its note (D-244)', async () => {
+    open({ '/transfers/t1': get(view({ id: '1a2b3c4d-0000-4000-8000-000000000001' })) });
+    expect((await screen.findByText('Reference')).nextElementSibling).toHaveTextContent(/^1A2B3C4D$/);
+  });
+
   it('has one page heading', async () => {
     open({ '/transfers/t1': get(view()) });
     await screen.findByLabelText(/Received quantity for/);

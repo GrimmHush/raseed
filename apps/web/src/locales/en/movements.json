@@ -1,4 +1,5 @@
 {
+  "note": { "print": "Print note", "printFor": "Print note: {{name}}", "reference": "Reference" },
   "types": {
     "OPENING_BALANCE": "Opening balance",
     "RECEIPT": "Receipt",

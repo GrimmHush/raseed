@@ -283,8 +283,10 @@ export function readPdfText(pdf: Buffer): PdfTextResult {
           const props = operands.find((o) => o.t === 'dict')?.v ?? '';
           const actual = /\/ActualText\s*<([0-9A-Fa-f]*)>/.exec(props);
           const reversed = operands[0]?.v === 'ReversedChars';
-          if (/\/ActualText\s*\(/.test(props)) throw new Error('pdf-text: literal ActualText is unsupported');
-          marks.push({ reversed, actual: actual ? utf16be(actual[1]!).replace(/^\uFEFF/, '') : null });
+          // A Latin ligature ("fi") is written as plain characters.
+          const plain = /\/ActualText\s*\(([^()\\]*)\)/.exec(props);
+          if (!plain && /\/ActualText\s*\(/.test(props)) throw new Error('pdf-text: an escaped literal ActualText is unsupported');
+          marks.push({ reversed, actual: actual ? utf16be(actual[1]!).replace(/^\uFEFF/, '') : (plain?.[1] ?? null) });
           if (reversed) sinks.push([]);
           break;
         }

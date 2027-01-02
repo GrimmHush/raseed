@@ -22,6 +22,12 @@ They are recorded together or not at all. If one item is refused, for example be
 
 An issue beyond the plan that needs approval is recorded on its own, not in a list.
 
+# A note to sign
+
+After you record a receipt or an issue, choose **Print note** for a PDF with the items and room for the signatures. You can print it again later from [All movements](/movements). An entry of several items is one note. It shows no prices. Printing needs a connection.
+
+Every page carries the note's **Reference**, eight letters and digits. The same reference is on the row in [All movements](/movements), and management and stores managers can find the entry by typing it in the search at the top. If the entry was corrected after you first recorded it, a new copy says so.
+
 # Dates
 
 The date is today unless you change it. It cannot be in the future. A date before today is recorded as back-dated, and the screen says so. Your company sets a back-dating limit in days on the [Company settings](/settings/company) screen, starting at 7. A date older than the limit is refused, and a stores manager records it for you; a stores manager is not held to the limit.

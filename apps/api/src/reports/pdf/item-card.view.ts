@@ -1,7 +1,7 @@
 import { dayInZone, formatMoney, formatQty, ownField, type FieldDefinitionDto, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
 import { localName, reportLabels } from '../report-labels';
 import type { ReportColumn, ReportFilters } from '../report.types';
-import { isolated, type PrintableReport } from './report.template';
+import { isolated, isolatedLtr, type PrintableReport } from './report.template';
 
 type BalanceOut = { qty: string; avgCost: string; value: string };
 
@@ -142,7 +142,7 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
     totalLabel: labels.closing,
     provisional: card.balance.provisional,
     notes: [
-      `${labels.opening}: ${formatQty(card.openingBalance.qty, locale)} ${item.unit} · ${formatMoney(card.openingBalance.value, locale)}`,
+      `${labels.opening}: ${isolated(`${formatQty(card.openingBalance.qty, locale)} ${item.unit}`)} · ${isolatedLtr(formatMoney(card.openingBalance.value, locale))}`,
     ],
   };
 }

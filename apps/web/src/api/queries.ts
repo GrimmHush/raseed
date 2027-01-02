@@ -650,8 +650,8 @@ export function createApi(fetcher: Fetcher) {
     // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
     createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
     createIssue: (input: IssueBody, options?: FetchOptions) => fetcher<Movement>('/movements/issue', json('POST', input), options),
-    createReceiptLines: (input: ReceiptLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/receipts', json('POST', input), options),
-    createIssueLines: (input: IssueLinesBody, options?: FetchOptions) => fetcher<unknown>('/movements/issues', json('POST', input), options),
+    createReceiptLines: (input: ReceiptLinesBody, options?: FetchOptions) => fetcher<{ id: string; movements: Movement[] }>('/movements/receipts', json('POST', input), options),
+    createIssueLines: (input: IssueLinesBody, options?: FetchOptions) => fetcher<{ id: string; movements: Movement[] }>('/movements/issues', json('POST', input), options),
     createOpeningBalance: (input: OpeningBalanceBody, options?: FetchOptions) => fetcher<Movement>('/movements/opening-balance', json('POST', input), options),
     createReturnFromSite: (input: ReturnFromSiteBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-from-site', json('POST', input), options),
     createReturnToSupplier: (input: ReturnToSupplierBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input), options),
@@ -730,6 +730,8 @@ export function createApi(fetcher: Fetcher) {
     /** The same report as a file; the server names it (Content-Disposition). */
     downloadReport: (id: ReportIdValue, format: 'pdf' | 'xlsx', params: ReportQuery = {}) =>
       fetcher<DownloadedFile>(`/reports/${id}.${format}${qs({ ...params })}`),
+    /** The note of a receipt, an issue or a transfer, to be signed (D-244). */
+    downloadNote: (of: 'movements' | 'transfers', id: string) => fetcher<DownloadedFile>(`/${of}/${id}/note.pdf`),
     /** The item card as a PDF with the card's filters (D-033). No cursor: the PDF is the window. */
     downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor' | 'order'> = {}) =>
       fetcher<DownloadedFile>(`/items/${itemId}/card.pdf${qs({ ...params })}`),

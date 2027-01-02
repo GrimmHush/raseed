@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, TransferStatus, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, noteReference, receiveRestSchema, receiveTransferSchema, Role, SyncCommandType, TransferStatus, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -11,6 +11,7 @@ import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
+import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { instantFor, isValidReason, nearBackdateLimit } from '../components/movementBody';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
@@ -190,7 +191,7 @@ function TransferPage({ id }: { id: string }) {
         {!view && !loadError && <LoadingStatus shape="record" />}
         {view && (
           <>
-            <Header view={view} locale={locale} />
+            <Header view={view} locale={locale} offline={offline} />
             <LinesTable view={view} locale={locale} />
             {view.canReceive && !queued && (
               <ReceiveForm
@@ -233,8 +234,8 @@ function TransferPage({ id }: { id: string }) {
   );
 }
 
-function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
-  const { t } = useTranslation('transfers');
+function Header({ view, locale, offline }: { view: TransferView; locale: LocaleValue; offline: boolean }) {
+  const { t } = useTranslation(['transfers', 'movements']);
   const timeZone = useCompanyTimeZone();
   const row = (label: string, value: string | null) =>
     value ? (
@@ -254,6 +255,7 @@ function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
           {row(t('detail.from'), view.from.name)}
           {row(t('detail.to'), view.to.name)}
           {row(t('detail.date'), dayInZone(view.occurredAt, timeZone))}
+          {row(t('movements:note.reference'), noteReference(view.id))}
           {row(t('detail.docNo'), view.docNo)}
           {row(t('detail.note'), view.note)}
           {row(t('detail.dispatchedBy'), view.dispatchedBy.name)}
@@ -263,6 +265,7 @@ function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
           {row(t('detail.cancelReason'), view.cancelReason)}
           {view.hasDiscrepancy && row(t('detail.discrepancy'), formatMoney(view.discrepancyValue, locale))}
         </dl>
+        {!offline && <div className="mt-4"><PrintNote of="transfers" id={view.id} /></div>}
       </Card>
     </div>
   );

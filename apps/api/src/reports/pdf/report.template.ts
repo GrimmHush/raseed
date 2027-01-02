@@ -17,6 +17,16 @@ export type PrintableReport = Omit<ReportResult, 'id'> & {
   totalLabel?: string;
   companyWide?: boolean;
   currency?: CurrencyValue;
+  /**
+   * A note to be signed (D-244): its facts above the table and its signature lines below. It has no amounts, so the header
+   * names no currency; what it is about is in the facts, so the header names no project either.
+   */
+  signed?: {
+    facts: { label: string; value: string; kind: 'text' | 'date' }[];
+    signatures: string[];
+    /** Names the note at the foot of every page, so that a signed sheet can be tied to its goods once the pages are apart. */
+    footer: string;
+  };
 };
 
 /** What the header needs beyond the report: who it is for and the zone its time is read in. */
@@ -40,10 +50,51 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 }
 
+/**
+ * A word this long may break anywhere, so it can never push the columns after it off the paper. Only such a word is marked:
+ * a rule on every cell would let the table squeeze ordinary words too, and change reports that fit as they are. A space is
+ * already a place to break, and so is a hyphen, except before a digit. A no-break space is part of the word: `\s` takes it
+ * for a space, but the browser does not break there.
+ */
+const IN_WORD = String.raw`(?:[^\s-]|[\u00a0\u2007\u202f\ufeff]|-(?=\d))`;
+const LONG_WORD = new RegExp(`${IN_WORD}{30,}`, 'gu');
+
+/**
+ * A note is read for its quantities, and several words just under that length push them off a portrait page together. When
+ * the longest words of its text columns add up to more than `WORDS_SIDE_BY_SIDE`, those over a third of that may break too.
+ */
+const WORDS_SIDE_BY_SIDE = 36;
+const LONG_WORD_SIDE_BY_SIDE = new RegExp(`${IN_WORD}{13,}`, 'gu');
+const WHOLE_WORD = new RegExp(`${IN_WORD}+`, 'gu');
+
+function longWordOf(report: PrintableReport, rows: PrintableReport['rows']): RegExp {
+  if (!report.signed) return LONG_WORD;
+  const longest = report.columns
+    .filter((c) => c.kind === 'text')
+    .map((c) => Math.max(0, ...rows.flatMap((r) => [...(r[c.key] ?? '').matchAll(WHOLE_WORD)].map((m) => m[0].length))));
+  return longest.reduce((sum, n) => sum + n, 0) > WORDS_SIDE_BY_SIDE ? LONG_WORD_SIDE_BY_SIDE : LONG_WORD;
+}
+
+/** Escaped words, with each long one free to wrap. */
+function words(value: string, long = LONG_WORD): string {
+  let html = '';
+  let at = 0;
+  for (const m of value.matchAll(long)) {
+    html += `${escapeHtml(value.slice(at, m.index))}<span class="long">${escapeHtml(m[0])}</span>`;
+    at = m.index + m[0].length;
+  }
+  return html + escapeHtml(value.slice(at));
+}
+
 /** User text of unknown direction, isolated so a Latin code or name inside Arabic keeps its own order. */
-const text = (value: string) => `<bdi>${escapeHtml(value)}</bdi>`;
-/** The same isolate as characters, for one value of several inside a text, where no `<bdi>` can go. The workbook leaves them out. */
+const text = (value: string, long = LONG_WORD) => `<bdi>${words(value, long)}</bdi>`;
+/**
+ * The isolates as characters, for a line that is escaped as a whole (a note), where no `<bdi>` can go. Without them a
+ * quantity beside a Latin unit changes its order inside an Arabic line.
+ */
 export const isolated = (value: string): string => `\u2068${value}\u2069`;
+export const isolatedLtr = (value: string): string => `\u2066${value}\u2069`;
+export const isolatedRtl = (value: string): string => `\u2067${value}\u2069`;
 /** A number or a date: always left to right, so a sign or a date keeps its place inside an Arabic line. */
 const ltr = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
@@ -54,11 +105,11 @@ const isNumeric = (kind: ReportColumnKind) => kind === 'qty' || kind === 'money'
  * digits and thousands separators in both languages, HANDOVER section 12), days and times print as
  * the server sent them.
  */
-function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: LocaleValue): string {
+function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: LocaleValue, long = LONG_WORD): string {
   if (raw === null || raw === undefined || raw === '') return '';
   switch (kind) {
     case 'text':
-      return text(raw);
+      return text(raw, long);
     case 'qty':
       return ltr(formatQty(raw, locale));
     case 'money':
@@ -77,12 +128,17 @@ function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: Lo
 // A date is one word: a wide text column beside it must not break it at a hyphen.
 const cls = (c: ReportColumn) => (isNumeric(c.kind) ? ' class="num"' : c.kind === 'date' || c.kind === 'datetime' ? ' class="day"' : '');
 
-function table(report: PrintableReport, rows: PrintableReport['rows'], withTotals: boolean): string {
+/** The rows a note's signatures stay with: a page that is signed always shows some of what it is signed for (D-244). */
+const ROWS_WITH_SIGNATURES = 2;
+
+/** `end` closes the table of a note: it is printed with the last rows, on one page. */
+function table(report: PrintableReport, rows: PrintableReport['rows'], withTotals: boolean, end = ''): string {
   const labels = reportLabels(report.locale);
-  const head = report.columns.map((c) => `<th${cls(c)}>${escapeHtml(c.label)}</th>`).join('');
+  const long = longWordOf(report, rows);
+  const head = report.columns.map((c) => `<th${cls(c)}>${words(c.label)}</th>`).join('');
   const body = rows.map((r) => {
     const kind = r.rowKind === 'SUBTOTAL' ? ' class="subtotal"' : '';
-    return `<tr${kind}>${report.columns.map((c) => `<td${cls(c)}>${cell(c.kind, r[c.key], report.locale)}</td>`).join('')}</tr>`;
+    return `<tr${kind}>${report.columns.map((c) => `<td${cls(c)}>${cell(c.kind, r[c.key], report.locale, long)}</td>`).join('')}</tr>`;
   });
   if (rows.length === 0) {
     body.push(`<tr><td class="empty" colspan="${report.columns.length}">${escapeHtml(labels.words.noRows)}</td></tr>`);
@@ -95,7 +151,9 @@ function table(report: PrintableReport, rows: PrintableReport['rows'], withTotal
     const cells = report.columns.map((c, i) => `<td${cls(c)}>${i === labelAt ? escapeHtml(label) : cell(c.kind, totals[c.key], report.locale)}</td>`);
     body.push(`<tr class="total">${cells.join('')}</tr>`);
   }
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body.join('')}</tbody></table>`;
+  const last = end ? body.splice(-ROWS_WITH_SIGNATURES) : [];
+  const tail = end ? `<tbody class="end">${last.join('')}<tr><td colspan="${report.columns.length}">${end}</td></tr></tbody>` : '';
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body.join('')}</tbody>${tail}</table>`;
 }
 
 /**
@@ -111,14 +169,43 @@ function generatedByLine(label: string, name: string, stamp: string): string {
 function filtersInWords(report: PrintableReport, ctx: PrintContext): string {
   const labels = reportLabels(report.locale);
   const f = report.filters;
-  const parts = report.companyWide
+  const parts = report.companyWide || report.signed
     ? []
     : [`${escapeHtml(labels.columns.project)}: ${f.projectName === null ? escapeHtml(labels.words.allProjects) : text(f.projectName)}`];
   if (f.from) parts.push(`${escapeHtml(labels.columns.from)}: ${ltr(f.from)}`);
   if (f.to) parts.push(`${escapeHtml(labels.columns.to)}: ${ltr(f.to)}`);
   parts.push(generatedByLine(labels.words.generatedBy, ctx.generatedBy, zonedStamp(new Date(report.generatedAt), ctx.timezone)));
-  parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[report.currency ?? ctx.currency])}`);
+  if (!report.signed) parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[report.currency ?? ctx.currency])}`);
   return parts.map((p) => `<span>${p}</span>`).join('');
+}
+
+/** A note's facts, one "label: value" each (D-244). */
+function factsOf(report: PrintableReport): string {
+  const facts = report.signed?.facts ?? [];
+  if (facts.length === 0) return '';
+  return `<dl class="facts">${facts.map((f) => `<div><dt>${words(f.label)}</dt><dd>${f.kind === 'date' ? ltr(f.value) : text(f.value)}</dd></div>`).join('')}</dl>`;
+}
+
+/** Who signs, each with room for a name, a signature and a date (D-244). */
+function signaturesOf(report: PrintableReport): string {
+  const people = report.signed?.signatures ?? [];
+  if (people.length === 0) return '';
+  const { name, signature, date } = reportLabels(report.locale).note;
+  const lines = [name, signature, date].map((l) => `<div class="line"><span>${escapeHtml(l)}</span><i></i></div>`).join('');
+  return `<div class="signatures">${people.map((p) => `<section><h2>${escapeHtml(p)}</h2>${lines}</section>`).join('')}</div>`;
+}
+
+/** A string inside a style sheet. */
+const cssString = (value: string) => `"${value.replace(/["\\<\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+/**
+ * The note's name in the corner of every page, beside the page number Chromium puts in the middle (D-244). A margin box of
+ * the page itself and not Chromium's footer, which cannot use the document's fonts: Arabic there depends on the server's.
+ */
+function pageFooter(report: PrintableReport): string {
+  if (!report.signed) return '';
+  const corner = report.locale === 'ar' ? 'right' : 'left';
+  return `@page { @bottom-${corner} { content: ${cssString(report.signed.footer)}; font-family: ${FONT_STACK}; font-size: 8pt; color: #111; white-space: nowrap; } }`;
 }
 
 const STYLE = `
@@ -136,12 +223,23 @@ thead { display: table-header-group; }
 tr { break-inside: avoid; }
 th, td { border: 0.5pt solid #9a9a9a; padding: 2pt 4pt; text-align: start; vertical-align: top; }
 th { background: #ececec; font-weight: 700; }
+.long { overflow-wrap: anywhere; }
 .num { text-align: end; white-space: nowrap; }
 .day { white-space: nowrap; }
 tr.subtotal td { font-weight: 700; background: #f5f5f5; }
 tr.total td { font-weight: 700; border-block-start: 1.5pt solid #111; }
 td.empty { text-align: center; color: #555; }
 .note { font-style: italic; margin-block: 4pt; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3pt 16pt; margin-block: 6pt 8pt; font-size: 10pt; }
+.facts div { display: flex; gap: 6pt; }
+.facts dt { font-weight: 700; flex: none; max-inline-size: 60%; overflow-wrap: anywhere; }
+.facts dd { margin: 0; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+tbody.end { break-inside: avoid; }
+tbody.end > tr:last-child > td { border: 0; padding: 0; }
+.signatures { display: flex; gap: 20pt; margin-block-start: 18pt; }
+.signatures section { flex: 1; }
+.signatures .line { display: flex; align-items: flex-end; gap: 4pt; block-size: 24pt; }
+.signatures .line i { flex: 1; border-block-end: 0.5pt solid #111; }
 `;
 
 /**
@@ -152,6 +250,12 @@ td.empty { text-align: center; color: #555; }
 export function renderReportHtml(report: PrintableReport, ctx: PrintContext): string {
   const labels = reportLabels(report.locale);
   const dir = report.locale === 'ar' ? 'rtl' : 'ltr';
+  const after = [
+    ...(report.provisional ? [labels.words.provisional] : []),
+    ...(report.notes ?? []),
+  ].map((n) => `<p class="note">${words(n)}</p>`);
+  // A note ends with what was added to it and its signatures, kept with its last rows.
+  const end = report.signed ? `${after.join('')}${signaturesOf(report)}` : '';
   const body = report.sections?.length
     ? report.sections
         .map(
@@ -163,11 +267,7 @@ export function renderReportHtml(report: PrintableReport, ctx: PrintContext): st
             )}`,
         )
         .join('')
-    : table(report, report.rows, true);
-  const after = [
-    ...(report.provisional ? [labels.words.provisional] : []),
-    ...(report.notes ?? []),
-  ].map((n) => `<p class="note">${escapeHtml(n)}</p>`);
+    : table(report, report.rows, true, end);
   return `<!doctype html>
 <html lang="${report.locale}" dir="${dir}">
 <head>
@@ -176,6 +276,7 @@ export function renderReportHtml(report: PrintableReport, ctx: PrintContext): st
 <style>
 ${fontFaceCss()}
 ${STYLE}
+${pageFooter(report)}
 </style>
 </head>
 <body>
@@ -185,8 +286,9 @@ ${STYLE}
 ${report.subtitle ? `<div class="subtitle">${text(report.subtitle)}</div>` : ''}
 <div class="filters">${filtersInWords(report, ctx)}</div>
 </header>
+${factsOf(report)}
 ${body}
-${after.join('\n')}
+${end ? '' : after.join('\n')}
 </body>
 </html>`;
 }

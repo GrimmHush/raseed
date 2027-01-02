@@ -27,6 +27,7 @@ import { useAvailable, useEntrySettings, useProjectLists } from '../components/e
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { recentItems } from '../components/recentItems';
+import { PrintNote } from '../components/PrintNote';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
 import { ISSUE_TAGS, IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
@@ -259,6 +260,8 @@ interface Confirmation {
   item: { id: string; code: string; name: string; unit: string };
   projectId: string;
   qty: string;
+  /** The movement recorded, for its note (D-244). */
+  movementId?: string;
   /** The ledger's balance read again after the save; undefined while it is read, null when the read failed. */
   balance?: string | null;
 }
@@ -690,7 +693,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         // with USER_CHANGED (shown, nothing queued) rather than recording it under their name.
         const as = userId ? { expectUserId: userId } : undefined;
         let unreachable = false;
-        const ok = await send(() => {
+        let movementId: string | undefined;
+        const create = () => {
           switch (built.type) {
             case MovementType.ISSUE: return api.createIssue(body as IssueBody, as);
             case MovementType.RECEIPT: return api.createReceipt(body as ReceiptBody, as);
@@ -699,13 +703,14 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             case MovementType.ADJUSTMENT: return api.createAdjustment(body as AdjustmentBody, as);
             default: return api.createOpeningBalance(body as OpeningBalanceBody, as);
           }
-        }, offlineCtx ? () => { unreachable = true; } : undefined);
+        };
+        const ok = await send(async () => { movementId = (await create())?.id; }, offlineCtx ? () => { unreachable = true; } : undefined);
         if (unreachable) {
           // The POST may have landed before the connection dropped, so the early check cannot refuse it here.
           if (!(await queue(built.type, built.body, id, false))) return;
         } else {
           if (!ok) return;
-          confirm(built.type, built.body);
+          confirm(built.type, built.body, movementId);
         }
       }
       remember(built.body.projectId);
@@ -733,7 +738,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
    * the server's figure, never one worked out here; if it fails, the confirmation stands without it. Its result is
    * announced once, through the app's live region, and the focus moves to "Record another".
    */
-  function confirm(entryType: EntryType, body: EntryBody) {
+  function confirm(entryType: EntryType, body: EntryBody, movementId?: string) {
     if (!item) return;
     const run = ++confirmRun.current;
     const snapshot: Confirmation = {
@@ -741,6 +746,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       item: { id: item.id, code: item.code, name: displayName(item, locale), unit: item.unit },
       projectId: body.projectId,
       qty: body.qty,
+      movementId,
     };
     markUsed();
     setConfirmation(snapshot);
@@ -935,6 +941,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             {t('movements:entry.confirm.openCard')}
           </Link>
         </div>
+        {confirmation.movementId && (confirmation.type === MovementType.RECEIPT || confirmation.type === MovementType.ISSUE) && <PrintNote of="movements" id={confirmation.movementId} />}
       </section>
     );
   }

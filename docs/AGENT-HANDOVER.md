@@ -22,6 +22,8 @@ from it.
 >   `apps/web/palette.ts`. One migration, expand-only. Owed before the Paddle go-live: one real switch each way in test mode.
 > - **M36** (D-234, `docs/M36-CLOSEOUT.md`), PR #104: live as `release-2026-12-27.2`. **M37** (D-235, `docs/M37-CLOSEOUT.md`), PR #105: live as
 >   `release-2027-01-01` = master `ac94b0db`. One migration, expand-only.
+> - **M38** (D-237 to D-244, `docs/M38-CLOSEOUT.md`), PR #109 to #115, stacked: built, not merged, not released. Ten feature gaps. Three migrations,
+>   expand-only. Before any new index on `movements`, read D-241.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no
