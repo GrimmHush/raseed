@@ -85,7 +85,9 @@ export function Login() {
       }
       setFormError(forError(error));
       // Final review I3: a proxy's 502/503/504 is the API not being there, as NETWORK is the network not being there.
-      setUnreachable((error instanceof ApiError && error.code === NETWORK_ERROR) || isGatewayError(error));
+      // SERVER_BUSY is the API itself, short of time: nothing about working offline helps.
+      const code = error instanceof ApiError ? error.code : null;
+      setUnreachable(code === NETWORK_ERROR || (isGatewayError(error) && code !== ERROR_CODES.SERVER_BUSY));
     }
   }
 

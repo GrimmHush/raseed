@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-117 codes.
+121 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -44,8 +44,8 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |
 | `ITEM_INACTIVE` | 409 | This item is inactive, so no stock can come in. A stores manager can make it active again. | هذا الصنف غير مُفعَّل، فلا يمكن إدخال مخزون إليه. يستطيع مدير المخازن تفعيله من جديد. | (text only) |
-| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx`, `routes/SyncIssues.tsx` |
-| `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
+| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `components/stock-count/CountReview.tsx`, `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx`, `routes/SyncIssues.tsx` |
+| `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | `components/stock-count/CountReview.tsx`, `components/stock-count/useCountDrafts.ts` |
 | `PROJECT_NOT_ARCHIVED` | 409 | This project is not archived. Reload the page. | هذا المشروع غير مؤرشف. أعد تحميل الصفحة. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `components/severalBody.ts`, `routes/SyncIssues.tsx` |
 | `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx`, `routes/MovementSeveral.tsx` |
@@ -136,6 +136,10 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
 | `USER_DE_IDENTIFIED` | 409 | This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user. | تم محو بيانات هذا الشخص، لذا لا يمكن استعادة بيانات التواصل أو الاسم أو صلاحية الدخول. لمنحه صلاحية الدخول مجددًا، أضفه كمستخدم جديد. | (text only) |
 | `VALUE_TOO_LARGE` | 422 | The quantity or the price is too large to record. Check both for an extra digit or a scanned barcode. | الكمية أو السعر أكبر مما يمكن تسجيله. تأكد من عدم وجود رقم زائد أو باركود ممسوح في الحقل. | (text only) |
+| `STOCK_COUNT_ALREADY_OPEN` | 409 | This project already has an open stock count. Open it from the list, or cancel it to start another. | لهذا المشروع جرد مفتوح بالفعل. افتحه من القائمة، أو ألغه لبدء جرد آخر. | (text only) |
+| `STOCK_COUNT_CLOSED` | 409 | This stock count is already posted or cancelled, so it can no longer be changed. | هذا الجرد مُرحّل أو ملغى بالفعل، لذا لم يعد بالإمكان تغييره. | `components/stock-count/CountReview.tsx`, `components/stock-count/useCountDrafts.ts` |
+| `STOCK_COUNT_CHANGED` | 409 | The count or the stock changed since you reviewed it, so nothing was posted. | تغيّر الجرد أو المخزون منذ أن راجعته، لذا لم يُرحَّل شيء. | `components/stock-count/CountReview.tsx` |
+| `SERVER_BUSY` | 503 | The server is busy. Wait a moment, then try again. | الخادم مشغول الآن. انتظر لحظة، ثم حاول مرة أخرى. | `routes/Login.tsx` |
 
 ## Client-side keys
 

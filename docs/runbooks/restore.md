@@ -268,7 +268,9 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
      (21, 'edit_requests',            'id',                    'row',     2),
      (22, 'movements',                'id',                    'row',     2),
      (23, 'sync_commands',            '"companyId", id',       'row',     3),
-     (24, 'audit_logs',               'id',                    'row',     3);
+     (24, 'audit_logs',               'id',                    'row',     3),
+     (25, 'stock_counts',             'id',                    'row',     3),
+     (26, 'stock_count_lines',        'id',                    'row',     3);   -- names its count, item and movement
    DO $create$
    DECLARE t text;
    BEGIN

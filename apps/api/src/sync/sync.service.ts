@@ -25,6 +25,7 @@ import type { AccessPayload } from '../auth/token.service';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { SubscriptionService } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
+import { isLockTimeout } from '../common/errors/busy';
 import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
@@ -211,7 +212,9 @@ export class SyncService {
    * request (401) before any command runs, and again inside every command's transaction. Then, per
    * command in order: its own `runInTenant` (15 s) whose audit rows carry `<request id>:<command id>`.
    * A refusal becomes REJECTED and the next command runs; an unexpected error stops the batch, and
-   * the commands from it on get no result (they stay queued on the client).
+   * the commands from it on get no result (they stay queued on the client). A first command that only waited too long for
+   * a lock answers the whole request SERVER_BUSY (D-243): left without a result, the client would count it towards the
+   * three runs after which it sets an entry aside (Ruling F-1), and nothing is wrong with this one.
    *
    * D-049: inside each command's transaction, after the session check and before the ledger, the
    * subscription is resolved; in READ_ONLY or CANCELLED the command is REJECTED SUBSCRIPTION_READ_ONLY
@@ -263,6 +266,7 @@ export class SyncService {
             results.push(rejected);
             continue;
           }
+          if (results.length === 0 && isLockTimeout(error)) throw error;
           this.logger.error(
             `[${base.requestId ?? 'no-request-id'}] sync command ${command.id} (${type.data}) failed unexpectedly; batch stopped`,
             // Never the raw message: a Prisma error's prints the call's argument values (M9).

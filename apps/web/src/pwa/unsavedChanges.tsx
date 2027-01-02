@@ -16,10 +16,14 @@ export { suppressUnloadWarning } from './dirtyForm';
  *   ... allowLeave(); void navigate('/next');   // the form's own navigation after a save is never blocked
  *   return <>...{guard}</>;                       // rendered once, outside the <form>
  *
+ * A form that saves by itself passes `settling`, true while a save is on its way: a link pressed meanwhile waits for it, and
+ * is followed as soon as nothing is left unsaved. It is asked about only when something is. A form that does not pass it asks
+ * until it is answered.
+ *
  * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first. Log out asks the same
  * question (SignOutButton); a session that ends by itself does not.
  */
-export function useUnsavedChanges(dirty: boolean): { allowLeave(): void; guard: ReactNode } {
+export function useUnsavedChanges(dirty: boolean, settling?: boolean): { allowLeave(): void; guard: ReactNode } {
   useDirtyForm(dirty);
   const { session } = useAuth();
   const [allowed, setAllowed] = useState(false);
@@ -46,20 +50,22 @@ export function useUnsavedChanges(dirty: boolean): { allowLeave(): void; guard: 
     setAllowed(true);
   }, []);
 
-  return { allowLeave, guard: <UnsavedChangesGuard when={active} leaveAllowed={allowedRef} /> };
+  return { allowLeave, guard: <UnsavedChangesGuard when={active} leaveAllowed={allowedRef} settling={settling} /> };
 }
+
+interface GuardProps { when: boolean; leaveAllowed?: { readonly current: boolean }; settling?: boolean }
 
 /**
  * Asks before an in-app navigation to another path while `when` holds. Renders nothing outside a data router, so a
  * form under a test's MemoryRouter behaves as before. `leaveAllowed`, when given, is read at the moment of the
  * navigation (see useUnsavedChanges).
  */
-export function UnsavedChangesGuard({ when, leaveAllowed }: { when: boolean; leaveAllowed?: { readonly current: boolean } }) {
+export function UnsavedChangesGuard({ when, leaveAllowed, settling }: GuardProps) {
   const dataRouter = useContext(UNSAFE_DataRouterContext);
-  return dataRouter ? <BlockerPrompt when={when} leaveAllowed={leaveAllowed} /> : null;
+  return dataRouter ? <BlockerPrompt when={when} leaveAllowed={leaveAllowed} settling={settling} /> : null;
 }
 
-function BlockerPrompt({ when, leaveAllowed }: { when: boolean; leaveAllowed?: { readonly current: boolean } }) {
+function BlockerPrompt({ when, leaveAllowed, settling }: GuardProps) {
   const { t } = useTranslation('common');
   const whenRef = useRef(when);
   // A layout effect, so the ref is current before any passive effect of the same commit navigates (RequireAuth's
@@ -67,17 +73,33 @@ function BlockerPrompt({ when, leaveAllowed }: { when: boolean; leaveAllowed?: {
   useLayoutEffect(() => {
     whenRef.current = when;
   }, [when]);
+  const savesItself = settling !== undefined;
   // A stable function that reads the refs when the router asks: the registered blocker is the last committed one.
   // A new query is leaving too: /movements/new?retry=<id> and /movements/new are different forms (the entry form is
   // keyed by the retried issue and remounts). Only a change of the hash alone stays.
   const shouldBlock = useCallback(
-    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) =>
-      whenRef.current && !leaveAllowed?.current
-      && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
-    [leaveAllowed],
+    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) => {
+      const block = whenRef.current && !leaveAllowed?.current
+        && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search);
+      // Back leaves the focus in a box, and leaving the box is what saves it: that save comes first, as it does for a link.
+      if (block && savesItself && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return block;
+    },
+    [leaveAllowed, savesItself],
   );
   const blocker = useBlocker(shouldBlock);
-  if (blocker.state !== 'blocked') return null;
+  const allSaved = savesItself && !when;
+  useEffect(() => {
+    if (blocker.state === 'blocked' && allSaved) blocker.proceed();
+  }, [blocker, allSaved]);
+  // Once asked, it stays until it is answered or all is saved: what failed is sent again meanwhile.
+  const [asking, setAsking] = useState(false);
+  const ask = blocker.state === 'blocked' && !settling;
+  useEffect(() => {
+    if (ask) setAsking(true);
+    else if (blocker.state !== 'blocked') setAsking(false);
+  }, [ask, blocker.state]);
+  if (blocker.state !== 'blocked' || allSaved || (settling && !asking)) return null;
   return (
     <ConfirmDialog
       title={t('unsaved.title')}

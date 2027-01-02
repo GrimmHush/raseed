@@ -629,6 +629,7 @@ export class MovementsService {
     await this.valuation.assertNoNewNegatives({ keys: [key], insertedIds: [id], voidedIds: [], replaces: [] });
   }
 
+  /** The MOVEMENT_CREATED row of one entry, as `read` answers it after the replay. */
   private async auditCreated(movement: ReturnType<typeof toResponse>): Promise<void> {
     await this.audit.record({
       action: 'MOVEMENT_CREATED',
@@ -740,7 +741,8 @@ export class MovementsService {
   }
 
   /**
-   * D-043: the MOVEMENTS and OPENING_BALANCES imports' bulk write. Each row is mapped by the pure
+   * D-043: the MOVEMENTS and OPENING_BALANCES imports' bulk write, and a posted stock count's (D-243, with no job: it
+   * holds its items only as long as it must). Each row is mapped by the pure
    * `entryFor` and built by `movementRow`, the very builder `insertMovement` uses, so an imported row
    * equals, column for column, what `create` writes for the same input (A4): `direction`,
    * `pricePending`, the per-type columns, `customFields`, `createdById` (the caller), and
@@ -755,7 +757,7 @@ export class MovementsService {
    * caller recomputes every touched ledger once afterwards (`recompute`, or `assertNoNewNegatives`
    * with the written ids), then writes its own audit row.
    */
-  async insertImportedMovements(rows: readonly ImportedMovement[], importJobId: string): Promise<number> {
+  async insertImportedMovements(rows: readonly ImportedMovement[], importJobId: string | null): Promise<number> {
     const userId = requireUserId();
     let written = 0;
     for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
@@ -859,6 +861,15 @@ export class MovementsService {
     if (!project.storekeeperCanEnterPrices) {
       throw new DomainException(ERROR_CODES.PRICE_NOT_ALLOWED, HttpStatus.FORBIDDEN, { projectId });
     }
+  }
+
+  /**
+   * The same row for each of `ids`, for a caller that wrote several entries through `insertMovement` in one request (a
+   * stock count's posting, D-243). Called after their ledgers are recomputed, so each row carries its stored valuation.
+   */
+  async auditCreatedAll(ids: readonly string[]): Promise<void> {
+    const rows = await this.prisma.db.movement.findMany({ where: { id: { in: [...ids] } }, select: MOVEMENT_SELECT });
+    for (const row of rows) await this.auditCreated(toResponse(row));
   }
 
   /** Read back after the replay, so the response carries the stored valuation, not a predicted one. */

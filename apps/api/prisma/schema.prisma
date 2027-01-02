@@ -72,6 +72,12 @@ enum TransferStatus {
   CANCELLED
 }
 
+enum StockCountStatus {
+  OPEN
+  POSTED
+  CANCELLED
+}
+
 enum EditRequestKind {
   VOID
   CORRECT
@@ -151,6 +157,8 @@ model Company {
   transfers         Transfer[]
   transferLines     TransferLine[]
   editRequests      EditRequest[]
+  stockCounts       StockCount[]
+  stockCountLines   StockCountLine[]
 
   projectListEntries      ProjectListEntry[]
   planLines               PlanLine[]
@@ -291,6 +299,7 @@ model Project {
   transfersOut      Transfer[]         @relation("TransferFrom")
   transfersIn       Transfer[]         @relation("TransferTo")
   editRequests      EditRequest[]
+  stockCounts       StockCount[]
 
   listEntries      ProjectListEntry[]
   planLines        PlanLine[]
@@ -366,6 +375,10 @@ model User {
   transfersCancelled      Transfer[]               @relation("TransferCancelledBy")
   editRequestsMade        EditRequest[]            @relation("EditRequestRequestedBy")
   editRequestsDecided     EditRequest[]            @relation("EditRequestDecidedBy")
+  stockCountsStarted      StockCount[]             @relation("StockCountStartedBy")
+  stockCountsPosted       StockCount[]             @relation("StockCountPostedBy")
+  stockCountsCancelled    StockCount[]             @relation("StockCountCancelledBy")
+  stockCountLinesCounted  StockCountLine[]
   assetsIssued            AssetAssignment[]        @relation("AssetAssignmentIssuedBy")
   assetsReturned          AssetAssignment[]        @relation("AssetAssignmentReturnedBy")
   importsCreated          ImportJob[]              @relation("ImportJobCreatedBy")
@@ -470,6 +483,7 @@ model Item {
   transferLines     TransferLine[]
   planLines         PlanLine[]
   projectSettings   ProjectItemSetting[]
+  stockCountLines   StockCountLine[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -564,6 +578,7 @@ model Movement {
   replacementForRequests EditRequest[]      @relation("EditRequestReplacement")
   importJob              ImportJob?         @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
   ledgerCheckpoints      LedgerCheckpoint[]
+  stockCountLines        StockCountLine[]
 
   @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
@@ -714,6 +729,70 @@ model TransferLine {
   @@unique([companyId, id])
   @@index([companyId, itemId])
   @@map("transfer_lines")
+}
+
+/// M38 (D-243): one count of a project's stock. At most one OPEN count per project: the stock_counts_one_open partial
+/// unique index, which Prisma cannot express, lives in the m38_stock_counts migration with the CHECKs. The app role may
+/// INSERT and SELECT, and UPDATE only the columns that close it.
+model StockCount {
+  id            String           @id @default(uuid()) @db.Uuid
+  companyId     String           @db.Uuid
+  projectId     String           @db.Uuid
+  status        StockCountStatus @default(OPEN)
+  note          String?          @db.VarChar(500)
+  startedById   String           @db.Uuid
+  createdAt     DateTime         @default(now())
+  postedAt      DateTime?
+  postedById    String?          @db.Uuid
+  cancelledAt   DateTime?
+  cancelledById String?          @db.Uuid
+  updatedAt     DateTime         @updatedAt
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project     Project          @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  startedBy   User             @relation("StockCountStartedBy", fields: [companyId, startedById], references: [companyId, id], onDelete: NoAction)
+  postedBy    User?            @relation("StockCountPostedBy", fields: [companyId, postedById], references: [companyId, id], onDelete: NoAction)
+  cancelledBy User?            @relation("StockCountCancelledBy", fields: [companyId, cancelledById], references: [companyId, id], onDelete: NoAction)
+  lines       StockCountLine[]
+
+  // Target of the lines' composite (companyId, countId) foreign key.
+  @@unique([companyId, id])
+  // The list, newest first, for the whole company and for one project.
+  @@index([companyId, createdAt])
+  @@index([companyId, projectId, createdAt])
+  @@index([startedById])
+  @@index([postedById])
+  @@index([cancelledById])
+  @@map("stock_counts")
+}
+
+/// One item on a count sheet. `countedQty`, `countedAt` (the server's time at the save) and `countedById` are null
+/// together until the item is counted. The book quantity is never stored: it is worked out from the ledger at the
+/// review and at the posting. The app role may INSERT and SELECT, and UPDATE only the count and its adjustment.
+model StockCountLine {
+  id                   String    @id @default(uuid()) @db.Uuid
+  companyId            String    @db.Uuid
+  countId              String    @db.Uuid
+  itemId               String    @db.Uuid
+  countedQty           Decimal?  @db.Decimal(18, 3)
+  countedAt            DateTime?
+  countedById          String?   @db.Uuid
+  /// The edit version a save names (409 STALE_WRITE otherwise) and bumps, so two people cannot overwrite each other.
+  version              Int       @default(0)
+  /// The ADJUSTMENT the posting wrote; null while open, and when the count equalled the book.
+  adjustmentMovementId String?   @db.Uuid
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  count      StockCount @relation(fields: [companyId, countId], references: [companyId, id], onDelete: NoAction)
+  item       Item       @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  countedBy  User?      @relation(fields: [companyId, countedById], references: [companyId, id], onDelete: NoAction)
+  adjustment Movement?  @relation(fields: [companyId, adjustmentMovementId], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([countId, itemId])
+  @@index([companyId, itemId])
+  @@index([countedById])
+  @@index([adjustmentMovementId])
+  @@map("stock_count_lines")
 }
 
 /// A request to void or correct a movement, or (M3a) to approve an over-plan issue. At most one

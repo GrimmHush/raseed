@@ -4,6 +4,7 @@ import {
   deleteLedgerFixture,
   insertLedgerFixture,
   insertM3aFixture,
+  insertStockCountFixture,
   insertTransferFixture,
   type LedgerFixture,
   type M3aFixture,
@@ -205,6 +206,30 @@ describe('cross-tenant references are refused by the database', () => {
       await expect(insertBalance(b.projectId, a.itemId)).rejects.toThrow(FK);
       await expect(insertBalance(a.projectId, b.itemId)).rejects.toThrow(FK);
       await expect(insertBalance(a.projectId, a.itemId)).resolves.toBe(1);
+    });
+  });
+
+  describe('stock counts (M38, D-243)', () => {
+    it('stock_counts: refuses another company project or person, accepts its own', async () => {
+      const insert = (over: Partial<{ projectId: string; startedById: string; cancelledById: string }> = {}) =>
+        admin.$executeRaw`INSERT INTO stock_counts (id, "companyId", "projectId", status, "startedById", "cancelledAt", "cancelledById", "updatedAt")
+          VALUES (gen_random_uuid(), ${a.companyId}::uuid, ${over.projectId ?? a.projectId}::uuid, 'CANCELLED', ${over.startedById ?? a.userId}::uuid,
+            now(), ${over.cancelledById ?? a.userId}::uuid, now())`;
+      for (const over of [{ projectId: b.projectId }, { startedById: b.userId }, { cancelledById: b.userId }]) await expect(insert(over)).rejects.toThrow(FK);
+      await expect(insert()).resolves.toBe(1);
+    });
+
+    it('stock_count_lines: refuses another company count, item, counter or adjustment, accepts its own', async () => {
+      const own = await insertStockCountFixture(admin, a);
+      const other = await insertStockCountFixture(admin, b);
+      const count = (over: Partial<{ countId: string; itemId: string; countedById: string; movementId: string }>) =>
+        admin.$executeRaw`UPDATE stock_count_lines SET "countId" = ${over.countId ?? own.countId}::uuid, "itemId" = ${over.itemId ?? a.itemId}::uuid,
+            "countedQty" = 1, "countedAt" = now(), "countedById" = ${over.countedById ?? a.userId}::uuid,
+            "adjustmentMovementId" = ${over.movementId ?? a.movementId}::uuid WHERE id = ${own.lineId}::uuid`;
+      for (const over of [{ countId: other.countId }, { itemId: b.itemId }, { countedById: b.userId }, { movementId: b.movementId }]) {
+        await expect(count(over)).rejects.toThrow(FK);
+      }
+      await expect(count({})).resolves.toBe(1);
     });
   });
 

@@ -76,6 +76,8 @@ export const FULL_EXPORT_SHEETS: readonly SheetSpec[] = [
   },
   { name: 'Transfers', model: 'Transfer', delegate: 'transfer', orderBy: createdThenId, cursorOf: byId },
   { name: 'Transfer lines', model: 'TransferLine', delegate: 'transferLine', orderBy: [{ transferId: 'asc' }, { id: 'asc' }], cursorOf: byId },
+  { name: 'Stock counts', model: 'StockCount', delegate: 'stockCount', orderBy: createdThenId, cursorOf: byId },
+  { name: 'Stock count lines', model: 'StockCountLine', delegate: 'stockCountLine', orderBy: [{ countId: 'asc' }, { id: 'asc' }], cursorOf: byId },
   { name: 'Plan lines', model: 'PlanLine', delegate: 'planLine', orderBy: createdThenId, cursorOf: byId },
   // Ruling T6-b: company data D-053's first list missed. Import jobs and sync commands stay out (technical metadata).
   { name: 'Project list entries', model: 'ProjectListEntry', delegate: 'projectListEntry', orderBy: createdThenId, cursorOf: byId },

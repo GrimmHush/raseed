@@ -1,14 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Component, isValidElement, type ReactNode } from 'react';
 import { MemoryRouter, RouterProvider, createMemoryRouter, matchRoutes, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { App, AppRoutes, OFFLINE_SCREENS, RethrowRouteError, appRoutes, preloadOfflineRoutes, rootRoutes } from './App';
 import { RequireAuth } from './auth/RequireAuth';
-import { AuthProvider } from './auth/AuthProvider';
+import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
 import { initI18n, setLocale } from './i18n';
 import { db } from './offline/db';
+import { COUNT, countSession, countView } from './test/stockCountFixtures';
 import { reply, stubApi } from './test/stubApi';
 import { HOME_H1 } from './test/roleHome';
 import { seedReference, seedSnapshot } from './test/offlineFixtures';
@@ -68,7 +69,7 @@ describe('offline screens (M12 Task 2)', () => {
       .filter((element) => isValidElement<{ offlineOk?: boolean }>(element) && element.type === RequireAuth && element.props.offlineOk === true)
       .map(screenOf);
     // Control: the walk finds the six screens D-046, M8 and D-240 mark, not an empty list.
-    expect(offlineOk).toHaveLength(6);
+    expect(offlineOk).toHaveLength(7);
     expect(new Set(offlineOk)).toEqual(new Set(OFFLINE_SCREENS));
   });
 
@@ -501,4 +502,31 @@ describe('a render crash under the data router (M22 Task 5)', () => {
     expect(screen.getByText('Unexpected Application Error!')).toBeInTheDocument();
     expect(screen.queryByText(/reached the root/)).not.toBeInTheDocument();
   });
+});
+
+describe('a lost signal on an open screen', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the count sheet, and what is typed on it, when the server goes out of reach (D-243)', async () => {
+    const gone = () => Promise.reject(new TypeError('offline'));
+    stubApi({
+      '/auth/refresh': countSession('STOREKEEPER'),
+      [`/stock-counts/${COUNT}`]: reply(200, countView()),
+      [`/stock-counts/${COUNT}/lines`]: gone,
+      '/health/live': gone,
+    });
+    const Mode = () => <output data-testid="mode">{useAuth().offline ? 'offline' : 'online'}</output>;
+    render(<AuthProvider><Mode /><MemoryRouter initialEntries={[`/stock-counts/${COUNT}`]}><AppRoutes /></MemoryRouter></AuthProvider>);
+    fireEvent.change(await screen.findByRole('textbox', { name: /CEM-01/ }), { target: { value: '97' } });
+    fireEvent.blur(screen.getByRole('textbox', { name: /CEM-01/ }));
+    // Two failed pings, about 3 s apart, make it offline mode.
+    await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'), { timeout: 8000 });
+    expect(screen.getByRole('textbox', { name: /CEM-01/ })).toHaveValue('97');
+    expect(screen.getByRole('button', { name: 'Save 1 count' })).toBeInTheDocument();
+  }, 15000);
 });

@@ -24,6 +24,13 @@ describe('per-transaction statement_timeout (M13-a)', () => {
     expect(await show({ timeoutMs: 120_000 })).toBe('2min');
   });
 
+  it('an ordinary transaction gives up a lock wait before it dies; a long one waits as long as it may run (M38, D-243)', async () => {
+    const lock = (opts?: { timeoutMs?: number }) =>
+      prisma.runInTenant(tenant(), async (db) => (await db.$queryRaw<{ lock_timeout: string }[]>`SHOW lock_timeout`)[0]?.lock_timeout, opts);
+    expect(await lock()).toBe('13s');
+    expect(await lock({ timeoutMs: 120_000 })).toBe('0');
+  });
+
   it('a statement past the timeout is cancelled server-side', async () => {
     const probe = 'm13-timeout-probe';
     const started = Date.now();

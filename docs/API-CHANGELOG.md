@@ -54,6 +54,20 @@ Routes are written without the `/api` prefix the web origin adds.
 - A `cursor` whose date is outside years 1 to 9999 is 422 `VALIDATION_FAILED` here and on the item card, `/transfers` and `/edit-requests`, which answered 500.
   So is one whose id is no uuid on `/transfers`, `/edit-requests` and `/catalog/items`.
 
+### Stock counts (D-243)
+
+`CLIENT_LEVEL` stays 2. No existing route changes its shape.
+
+- New routes: `GET` and `POST /stock-counts`; `GET /stock-counts/:id`, `/:id/review`, `/:id/sheet.pdf` and `/:id/sheet.xlsx`; `POST /stock-counts/:id/items`;
+  `PATCH /stock-counts/:id/lines`; `POST /stock-counts/:id/post` (`{ reviewKey }`) and `POST /stock-counts/:id/cancel`.
+- New codes, all 409: `STOCK_COUNT_ALREADY_OPEN`, `STOCK_COUNT_CLOSED`, `STOCK_COUNT_CHANGED`.
+- A saved line may carry `countedAgoMs`, how long ago it was counted; left out, it was counted just now. The save may carry `sentAt`, when it was sent in
+  the server's time, worked out from the `serverTime` in the answers of `GET /stock-counts/:id` and of a save.
+- New code `SERVER_BUSY` (503), on every route: the request waited too long for others to finish and wrote nothing. Send it again. It was 500
+  `INTERNAL`. `POST /sync/commands` answers it when the first command waited too long for a lock; that command was left without a result before.
+- `STALE_WRITE` on the lines route: `details.current` is a list of lines. `INSUFFICIENT_STOCK` on the post route: `details` is
+  `{ projectId, items: [{ itemId, itemCode }] }`.
+
 ### Several items on one receipt or issue (D-240)
 
 `CLIENT_LEVEL` stays 2. Release the API before the web.

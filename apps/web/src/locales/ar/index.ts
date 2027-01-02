@@ -7,6 +7,7 @@ import settings from './settings.json';
 import catalog from './catalog.json';
 import movements from './movements.json';
 import transfers from './transfers.json';
+import counts from './counts.json';
 import plan from './plan.json';
 import assets from './assets.json';
 import alerts from './alerts.json';
@@ -19,4 +20,4 @@ import platform from './platform.json';
 import landing from './landing.json';
 import legal from './legal.json';
 
-export default { common, auth, errors, settings, catalog, movements, transfers, plan, assets, alerts, reports, imports, guide, offline, billing, platform, landing, legal };
+export default { common, auth, errors, settings, catalog, movements, transfers, counts, plan, assets, alerts, reports, imports, guide, offline, billing, platform, landing, legal };

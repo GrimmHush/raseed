@@ -243,6 +243,18 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /sync/commands': tenant('ANY'),
   'GET /sync/reference': tenant('ANY'),
 
+  // M38 (D-243): the stores manager owns a count; the storekeeper counts; everyone in scope reads it.
+  'GET /stock-counts': tenant('ANY'),
+  'POST /stock-counts': tenant([SM]),
+  'GET /stock-counts/:id': tenant('ANY'),
+  'GET /stock-counts/:id/sheet.pdf': tenant('ANY'),
+  'GET /stock-counts/:id/sheet.xlsx': tenant('ANY'),
+  'POST /stock-counts/:id/items': tenant([SM, SK]),
+  'PATCH /stock-counts/:id/lines': tenant([SM, SK]),
+  'GET /stock-counts/:id/review': tenant([SM]),
+  'POST /stock-counts/:id/post': tenant([SM]),
+  'POST /stock-counts/:id/cancel': tenant([SM]),
+
   'GET /transfers': tenant('ANY'),
   'POST /transfers': tenant([SM, SK]),
   'GET /transfers/:id': tenant('ANY'),

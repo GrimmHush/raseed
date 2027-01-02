@@ -420,6 +420,14 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
       expect(body.details.canDeactivate).toBe(true);
     });
 
+    it('ITEM_IN_USE through a stock count line (D-243)', async () => {
+      const id = await imported('ITEMS', items(['NEW-001'], 'Imported cat'), null);
+      const item = await ctx.owner.item.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id } });
+      const count = await ctx.owner.stockCount.create({ data: { companyId: a.companyId, projectId: a.projectId, startedById: smId } });
+      await ctx.owner.stockCountLine.create({ data: { companyId: a.companyId, countId: count.id, itemId: item.id } });
+      await expectUnsafe(id, [{ code: 'ITEM_IN_USE', itemCode: 'NEW-001' }]);
+    });
+
     it('an item edited since the commit refuses with ITEM_EDITED (no deactivate offer); an untouched job still undoes', async () => {
       const id = await imported('ITEMS', items(['NEW-001', 'NEW-002'], 'Imported cat'), null);
       const [n1] = await ctx.owner.item.findMany({ where: { companyId: a.companyId, importJobId: id }, orderBy: { code: 'asc' } });

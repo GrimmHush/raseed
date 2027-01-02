@@ -31,6 +31,8 @@ const EXPECTED_SHEETS = [
   'Balances',
   'Transfers',
   'Transfer lines',
+  'Stock counts',
+  'Stock count lines',
   'Plan lines',
   'Project list entries',
   'Project item settings',
@@ -97,6 +99,8 @@ describe('platform full export (D-053)', () => {
     await o.itemBalance.create({ data: { companyId, projectId: project.id, itemId: item.id, qty: '100.5', avgCost: '800', value: '80400' } });
     const transfer = await o.transfer.create({ data: { companyId, fromProjectId: project.id, toProjectId: project2.id, occurredAt: new Date(), dispatchedById: founderId } });
     await o.transferLine.create({ data: { companyId, transferId: transfer.id, itemId: item.id, sentQty: '10' } });
+    const count = await o.stockCount.create({ data: { companyId, projectId: project.id, startedById: founderId } });
+    await o.stockCountLine.create({ data: { companyId, countId: count.id, itemId: item.id } });
     await o.planLine.create({ data: { companyId, projectId: project.id, itemId: item.id, plannedQty: '500' } });
     await o.projectListEntry.create({ data: { companyId, projectId: project.id, kind: 'BLOCK', value: 'Block A' } });
     await o.projectItemSetting.create({ data: { companyId, projectId: project.id, itemId: item.id, minQty: '20' } });
@@ -129,6 +133,8 @@ describe('platform full export (D-053)', () => {
       Balances: await o.itemBalance.count(w),
       Transfers: await o.transfer.count(w),
       'Transfer lines': await o.transferLine.count(w),
+      'Stock counts': await o.stockCount.count(w),
+      'Stock count lines': await o.stockCountLine.count(w),
       'Plan lines': await o.planLine.count(w),
       'Project list entries': await o.projectListEntry.count(w),
       'Project item settings': await o.projectItemSetting.count(w),

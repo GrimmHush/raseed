@@ -24,7 +24,9 @@ Open [Plan](/plan) and choose the project. Add a line for each item with the qua
 
 # 4. What only you can record
 
-On [Record movement](/movements/new) you also have **Adjustment**, for a difference found in a stock count, and **Opening balance**, for what was in the store on the first day. You may also record a date older than the company's limit, which a storekeeper cannot.
+On [Record movement](/movements/new) you also have **Adjustment**, to put a wrong quantity right, and **Opening balance**, for what was in the store on the first day. You may also record a date older than the company's limit, which a storekeeper cannot.
+
+To check the shelves against the books, start a [stock count](/stock-counts). You and the storekeeper type what you counted; you review the differences and post them. See [counting the stock](/help/movements).
 
 # Read more
 

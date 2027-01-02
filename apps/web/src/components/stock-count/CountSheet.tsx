@@ -1,0 +1,357 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { dayInZone, formatInt, formatQtyUnit, searchFold, timeInZone, type LocaleValue, type StockCountLine, type StockCountView } from '@raseed/shared';
+import { ApiError } from '../../api/client';
+import { useApi, type ItemSummary } from '../../api/queries';
+import { useCompanyTimeZone } from '../../auth/AuthProvider';
+import { useErrorText } from '../../auth/formErrors';
+import { useCanWrite } from '../../auth/useSubscription';
+import { useUnsavedChanges } from '../../pwa/unsavedChanges';
+import { ItemPicker } from '../ItemPicker';
+import { displayName } from '../itemName';
+import { ReadOnlyReason } from '../ReadOnlyReason';
+import { Alert } from '../ui/Alert';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Field } from '../ui/Field';
+import { FieldError } from '../ui/FieldError';
+import { Quantity } from '../ui/Figures';
+import { Input } from '../ui/Input';
+import { westernDigits } from '../westernDigits';
+import { toServer } from './serverClock';
+import { useCountDrafts } from './useCountDrafts';
+
+/** Rows drawn at once: a phone with a thousand boxes on it types slowly. The search finds the rest. */
+const PAGE = 100;
+/** How often counts that failed to save are sent again, beside the moment the connection returns. */
+const RESEND_MS = 15_000;
+/** Keys that move the caret: the number in the box is being changed, not typed anew. */
+const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+/** A press on a button must not take the focus from the box first: leaving it saves, and what that moves swallows the press. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+/** No answer, too many at once, or the server could not: the same save may go through later. Anything else is for the person. */
+const mayPass = (failure: unknown) =>
+  failure !== null && !(failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 408 && failure.status !== 429);
+
+/** An instant as a `datetime-local` value in the company's zone, and back. */
+const toLocal = (at: number | string, zone: string) => `${dayInZone(new Date(at), zone)}T${timeInZone(new Date(at), zone)}`;
+function fromLocal(value: string, zone: string): number {
+  const wall = Date.parse(`${value}:00Z`);
+  if (Number.isNaN(wall)) return NaN;
+  const offset = (at: number) => Date.parse(`${toLocal(at, zone)}:00Z`) - at;
+  // Twice: near a clock change the first guess reads the offset on its wrong side.
+  return wall - offset(wall - offset(wall));
+}
+
+/** The items to count, one line each. Nobody sees the book quantity here; a reader who may not count sees the counts only. */
+export function CountSheet({ view, paper, onPaper, onLines, onClosed, onReview }: {
+  view: StockCountView;
+  /** Typing in a paper sheet: null while counting on the screen, else when the paper was counted. */
+  paper: string | null;
+  onPaper: (at: string | null) => void;
+  onLines: (lines: StockCountLine[]) => void;
+  onClosed: (error: unknown) => void;
+  /** Offered to the stores manager, once everything typed is saved. */
+  onReview?: () => void;
+}) {
+  const { t, i18n } = useTranslation('counts');
+  const locale = i18n.language as LocaleValue;
+  const api = useApi();
+  const { forError } = useErrorText();
+  const editable = useCanWrite() && view.canCount;
+  const zone = useCompanyTimeZone();
+  const { drafts, marks, failure, saving, slow, setDraft, discard, save, enter, leave, marked, hasDrafts } = useCountDrafts({ countId: view.id, lines: view.lines, onLines, onClosed });
+  const { guard } = useUnsavedChanges(editable && Object.keys(drafts).length > 0, saving && !slow);
+  const [search, setSearch] = useState('');
+  const [onlyUncounted, setOnlyUncounted] = useState(false);
+  // Counted while only the uncounted show: such a line stays until the filter is set again, so nothing moves under the finger.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [limit, setLimit] = useState(PAGE);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // A line to bring into view and focus: an added item, or the one that held the review back (said beside the button).
+  const [target, setTarget] = useState<{ lineId: string } | null>(null);
+  useEffect(() => { if (target) document.getElementById(`count-${target.lineId}`)?.focus(); }, [target]);
+  const [held, setHeld] = useState(false);
+  /** The button whose saving is awaited. */
+  const [busy, setBusy] = useState<'retry' | 'review' | null>(null);
+  const paperAt = paper === null ? null : fromLocal(paper, zone);
+  const paperOk = paperAt === null || (paperAt >= fromLocal(toLocal(view.createdAt, zone), zone) && paperAt <= toServer(Date.now()));
+
+  const keys = useMemo(
+    () => new Map(view.lines.map(({ id, item }) => [id, searchFold([item.code, item.nameEn, item.nameAr].join('\n'))])),
+    [view.lines],
+  );
+  const wanted = searchFold(search);
+  const matching = view.lines.filter((line) =>
+    keys.get(line.id)!.includes(wanted) && (!onlyUncounted || line.countedQty === null || line.id in drafts || kept.has(line.id)));
+  const unsaved = Object.keys(drafts).length;
+
+  // What failed is sent again by itself.
+  const waiting = view.canCount && mayPass(failure) && unsaved > Object.keys(marks).length;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const resend = () => void save();
+    window.addEventListener('online', resend);
+    const timer = setInterval(resend, RESEND_MS);
+    return () => { window.removeEventListener('online', resend); clearInterval(timer); };
+  }, [waiting, save]);
+
+  /** Enter saves and goes on to the next box. */
+  function next(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const boxes = [...(list.current?.querySelectorAll('input') ?? [])];
+    const after = boxes[boxes.indexOf(event.currentTarget) + 1];
+    if (after) after.focus();
+    else event.currentTarget.blur();
+  }
+
+  async function add(item: ItemSummary) {
+    setAddError(null);
+    try {
+      const line = await api.addStockCountItem(view.id, { itemId: item.id });
+      onLines([line]);
+      setAdding(false);
+      setOnlyUncounted(false);
+      setSearch(item.code);
+      setTarget({ lineId: line.id });
+    } catch (error) {
+      setAddError(forError(error));
+    }
+  }
+
+  async function retry() {
+    setBusy('retry');
+    await save({ all: true });
+    setBusy(null);
+  }
+
+  async function review() {
+    setBusy('review');
+    await save({ all: true });
+    setBusy(null);
+    if (!hasDrafts()) {
+      onReview?.();
+      return;
+    }
+    // The search, the filter or the end of the page may hide the line that holds the review back.
+    const at = view.lines.findIndex((line) => marked().includes(line.id));
+    if (at === -1) return;
+    setSearch('');
+    setOnlyUncounted(false);
+    setLimit(Math.ceil((at + 1) / PAGE) * PAGE);
+    setHeld(true);
+    setTarget({ lineId: view.lines[at]!.id });
+  }
+
+  return (
+    <Card title={t('sheet.title')}>
+      <div className="space-y-4">
+        {view.canCount && <p className="text-sm text-ink-muted">{t('sheet.hint')}</p>}
+        {view.canCount && <ReadOnlyReason />}
+        <Field id="count-search" label={t('sheet.search')}>
+          <Input type="search" autoComplete="off" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(PAGE); }} />
+        </Field>
+        <label className="flex min-h-11 w-fit items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="size-5 accent-brand-700"
+            checked={onlyUncounted}
+            onChange={(event) => { setOnlyUncounted(event.target.checked); setKept(new Set()); setLimit(PAGE); }}
+          />
+          {t('sheet.uncounted')}
+        </label>
+        {editable && (
+          <label className="flex min-h-11 w-fit items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              className="size-5 accent-brand-700"
+              checked={paper !== null}
+              onChange={(event) => onPaper(event.target.checked ? '' : null)}
+            />
+            {t('sheet.paper')}
+          </label>
+        )}
+        {paper !== null && (
+          <Field id="count-paper-at" label={t('sheet.paperAt')} hint={t('sheet.paperHint')} error={paper !== '' && !paperOk ? t('sheet.paperInvalid') : undefined}>
+            <Input type="datetime-local" ltr value={paper} min={toLocal(view.createdAt, zone)} max={toLocal(toServer(Date.now()), zone)} onChange={(event) => onPaper(event.target.value)} />
+          </Field>
+        )}
+
+        {matching.length === 0 && (
+          <p className="text-sm text-ink-muted">{t(onlyUncounted && !wanted && view.total > 0 ? 'sheet.allCounted' : 'sheet.none')}</p>
+        )}
+        <ul ref={list} className="divide-y divide-slate-100">
+          {matching.slice(0, limit).map((line) => (
+            <CountLine
+              key={line.id}
+              line={line}
+              locale={locale}
+              editable={editable}
+              zone={zone}
+              draft={view.canCount ? drafts[line.id]?.text : undefined}
+              mark={view.canCount ? marks[line.id] : undefined}
+              unsaved={view.canCount && (failure !== null || slow) && line.id in drafts}
+              disabled={!paperOk}
+              onType={(text) => { setDraft(line.id, text, { at: paperAt ?? Date.now(), onPaper: paperAt !== null }); if (onlyUncounted) setKept((ids) => new Set(ids).add(line.id)); }}
+              onEnter={() => enter(line.id)}
+              onLeave={leave}
+              onKeyDown={next}
+              onMine={() => void save({ over: line.id })}
+              onTheirs={() => discard(line.id)}
+            />
+          ))}
+        </ul>
+        {matching.length > limit && (
+          <Button variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>{t('sheet.more')}</Button>
+        )}
+
+        {editable && (
+          <div className="space-y-3">
+            {addError && <Alert>{addError}</Alert>}
+            {adding
+              ? <ItemPicker inputId="count-add" selected={null} onSelect={(item) => void add(item)} onClear={() => undefined} />
+              : <Button variant="ghost" onClick={() => setAdding(true)}>{t('sheet.add')}</Button>}
+          </div>
+        )}
+        {view.canCount && failure !== null && unsaved > 0 && (
+          <Alert>
+            <p>{forError(failure)}</p>
+            <Button variant="secondary" className="mt-2" loading={busy === 'retry'} onMouseDown={keepFocus} onClick={() => void retry()}>
+              {t('sheet.retry', { count: unsaved, n: formatInt(unsaved, locale) })}
+            </Button>
+          </Alert>
+        )}
+        {view.canCount && held && Object.keys(marks).length > 0 && <Alert>{t('sheet.held')}</Alert>}
+        {onReview && (
+          <Button loading={busy === 'review'} onMouseDown={keepFocus} disabled={view.counted === 0 && unsaved === 0} onClick={() => void review()}>{t('review.open')}</Button>
+        )}
+      </div>
+      {guard}
+    </Card>
+  );
+}
+
+function CountLine({ line, locale, zone, editable, disabled, draft, mark, unsaved, onType, onEnter, onLeave, onKeyDown, onMine, onTheirs }: {
+  line: StockCountLine;
+  locale: LocaleValue;
+  zone: string;
+  editable: boolean;
+  /** No time of counting yet for a paper sheet. */
+  disabled: boolean;
+  draft: string | undefined;
+  mark: 'invalid' | 'stale' | undefined;
+  /** It was typed while counts could not be saved, or its save takes long. */
+  unsaved: boolean;
+  onType: (text: string) => void;
+  onEnter: () => void;
+  onLeave: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onMine: () => void;
+  onTheirs: () => void;
+}) {
+  const { t } = useTranslation('counts');
+  const { item, countedQty, countedAt, countedBy } = line;
+  const box = `count-${line.id}`;
+  const note = `${box}-note`;
+  const input = useRef<HTMLInputElement>(null);
+  // Going into a box selects its number, and the first digit typed there begins a new one. The selection only shows it:
+  // Safari puts the caret down after the click is over, and the other browsers drop a selection that is pressed on. The
+  // press that brought the person here leaves the box 'entered'; the next one places the caret, to change the number in it.
+  const entered = useRef<'entered' | 'pressed' | null>(null);
+  // The window lost the focus, not the box (another app, a locked phone): coming back goes on where it was left.
+  const away = useRef(false);
+  const shown = draft ?? countedQty ?? '';
+  // The answer to a save may write the number in a shorter form under the person who came back to it.
+  useLayoutEffect(() => {
+    if (entered.current !== null && document.activeElement === input.current) input.current?.select();
+  }, [shown]);
+  function typed(event: FormEvent<HTMLInputElement>) {
+    const box = event.currentTarget;
+    const { data } = event.nativeEvent as InputEvent;
+    if (entered.current !== null && data) box.value = data;
+    entered.current = null;
+    onType(westernDigits(box.value));
+  }
+  function pressed() {
+    entered.current = entered.current === 'entered' ? 'pressed' : null;
+    setTimeout(() => {
+      const box = input.current;
+      if (entered.current === null || !box || document.activeElement !== box) return;
+      // Part of the number was selected by hand: that part is what will be replaced.
+      const { selectionStart: from, selectionEnd: to, value } = box;
+      if (from !== to && !(from === 0 && to === value.length)) entered.current = null;
+      else box.select();
+    });
+  }
+  const name = (
+    <>
+      <span className="block font-mono text-xs font-semibold text-ink"><bdi>{item.code}</bdi></span>
+      <span className="block text-md text-ink"><bdi>{displayName(item, locale)}</bdi></span>
+      <span className="block text-xs text-ink-muted"><bdi>{item.unit}</bdi></span>
+    </>
+  );
+  return (
+    <li className="space-y-1 py-3">
+      <div className="flex items-center justify-between gap-3">
+        {editable ? <label htmlFor={box} className="min-w-0 flex-1">{name}</label> : <div className="min-w-0 flex-1">{name}</div>}
+        {editable ? (
+          <div className="w-28 shrink-0">
+            <Input
+              id={box}
+              inputMode="decimal"
+              autoComplete="off"
+              enterKeyHint="next"
+              invalid={mark !== undefined}
+              aria-describedby={note}
+              ref={input}
+              value={shown}
+              disabled={disabled}
+              // onInput too: the same digit typed over the selected one is a recount, and React has no change to report.
+              onInput={typed}
+              onChange={(event) => onType(westernDigits(event.target.value))}
+              onFocus={(event) => {
+                if (!away.current) { entered.current = 'entered'; event.currentTarget.select(); }
+                away.current = false;
+                onEnter();
+              }}
+              onClick={pressed}
+              onBlur={(event) => { away.current = document.activeElement === event.currentTarget; onLeave(); }}
+              onKeyDown={(event) => {
+                if (CARET_KEYS.has(event.key)) entered.current = null;
+                onKeyDown(event);
+              }}
+            />
+          </div>
+        ) : (
+          <span className="shrink-0 text-md text-ink">
+            {countedQty === null ? <span className="text-ink-muted">{t('sheet.notCounted')}</span> : <Quantity value={countedQty} unit={item.unit} />}
+          </span>
+        )}
+      </div>
+      <div id={note}>
+        {mark === 'invalid' && <FieldError id={`${box}-error`}>{t('sheet.invalid')}</FieldError>}
+        {mark === 'stale' && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-warning-700">
+            <span>
+              {countedQty === null
+                ? t('sheet.staleCleared')
+                : t('sheet.stale', { name: `⁨${countedBy?.name ?? ''}⁩`, qty: formatQtyUnit(countedQty, item.unit, locale) })}
+            </span>
+            <Button variant="secondary" size="sm" onClick={onMine}>{t('sheet.mine')}</Button>
+            <Button variant="ghost" size="sm" onClick={onTheirs}>{t('sheet.theirs')}</Button>
+          </div>
+        )}
+        {mark === undefined && unsaved && <p className="text-sm text-warning-700">{t('sheet.unsaved')}</p>}
+        {mark === undefined && draft === undefined && countedBy && countedAt && (
+          <p className="text-xs text-ink-muted">
+            {t('sheet.by', { name: `⁨${countedBy.name}⁩`, when: `⁦${dayInZone(countedAt, zone)} ${timeInZone(countedAt, zone)}⁩` })}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}

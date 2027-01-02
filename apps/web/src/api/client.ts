@@ -19,7 +19,8 @@ export const USER_CHANGED = 'USER_CHANGED';
 
 /**
  * A proxy (Caddy, Railway) answering 502/503/504 for an API that is not there: the same doubt as NETWORK, never an
- * answer from the API itself (M13-h fix round 1, T5-b; final review I3).
+ * answer from the API itself (M13-h fix round 1, T5-b; final review I3). The API's own SERVER_BUSY (D-243) counts as
+ * one too: it wrote nothing, and the same request works a moment later.
  */
 export function isGatewayError(error: unknown): boolean {
   return error instanceof ApiError && [502, 503, 504].includes(error.status);

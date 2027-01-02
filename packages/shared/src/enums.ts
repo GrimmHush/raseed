@@ -148,6 +148,10 @@ export const TransferStatus = {
 } as const;
 export type TransferStatusValue = (typeof TransferStatus)[keyof typeof TransferStatus];
 
+/** M38 (D-243): a stock count is counted while OPEN; POSTED wrote its adjustments, CANCELLED wrote nothing. */
+export const StockCountStatus = { OPEN: 'OPEN', POSTED: 'POSTED', CANCELLED: 'CANCELLED' } as const;
+export type StockCountStatusValue = (typeof StockCountStatus)[keyof typeof StockCountStatus];
+
 /**
  * ISSUE (M3a): a storekeeper's over-plan issue, held for a manager's approval. It names no
  * movement yet -- the issue is written on approval -- so its `movementId` is null.

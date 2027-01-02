@@ -124,6 +124,23 @@ export async function insertM3aFixture(admin: PrismaClient, f: LedgerFixture): P
   return m;
 }
 
+export interface StockCountFixture {
+  countId: string;
+  lineId: string;
+}
+
+/** M38 (D-243): an OPEN count of the fixture project with its one item, not counted. Raw SQL as insertLedgerFixture. */
+export async function insertStockCountFixture(admin: PrismaClient, f: LedgerFixture): Promise<StockCountFixture> {
+  const s: StockCountFixture = { countId: randomUUID(), lineId: randomUUID() };
+  await admin.$transaction(async (tx) => {
+    await tx.$executeRaw`INSERT INTO stock_counts (id, "companyId", "projectId", "startedById", "updatedAt")
+      VALUES (${s.countId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.userId}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO stock_count_lines (id, "companyId", "countId", "itemId")
+      VALUES (${s.lineId}::uuid, ${f.companyId}::uuid, ${s.countId}::uuid, ${f.itemId}::uuid)`;
+  });
+  return s;
+}
+
 /** Removes everything insertLedgerFixture created, children first (admin bypasses RLS and the grants). */
 export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture): Promise<void> {
   await admin.$transaction(async (tx) => {
@@ -138,6 +155,9 @@ export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture)
     await tx.$executeRaw`DELETE FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid`;
     // M24: checkpoints reference movements, so they go first; harmless when there are none.
     await tx.$executeRaw`DELETE FROM ledger_checkpoints WHERE "companyId" = ${f.companyId}::uuid`;
+    // M38: count lines reference movements and items; harmless when there are none.
+    await tx.$executeRaw`DELETE FROM stock_count_lines WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM stock_counts WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM movements WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM transfers WHERE "companyId" = ${f.companyId}::uuid`;
